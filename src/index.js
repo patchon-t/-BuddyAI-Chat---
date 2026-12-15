@@ -1,7 +1,7 @@
 import { BUDDIES, findBuddy } from './buddies.js';
-import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt } from './prompt.js';
+import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote } from './prompt.js';
 import { activeModel, chatWithFallback, configuredProviders } from './providers.js';
-import { check, forceFormat, isSafetyMessage, normalize } from './format.js';
+import { check, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, normalize } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
 import {
@@ -202,8 +202,22 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   if (last.role === 'user') last.content += formatReminder(buddy, userName);
 
   const system = buildSystemPrompt(buddy, userName, level);
-  const result = await chatWithFallback(env, system, messages);
+  let result = await chatWithFallback(env, system, messages);
   let text = normalize(result.text, buddy.name);
+
+  // หลุดบทหรือสั้นเกินไป: ขอคำตอบใหม่ 1 ครั้ง (ข้อความช่วยเหลือ 1323 ไม่นับ)
+  if (!isSafetyMessage(text) && (isOutOfCharacter(text) || isTooShort(text))) {
+    const reason = isOutOfCharacter(text) ? 'ooc' : 'short';
+    try {
+      const retryMessages = messages.slice(0, -1).concat({ ...last, content: last.content + retryNote(buddy, userName, reason) });
+      const again = await chatWithFallback(env, system, retryMessages);
+      const candidate = normalize(again.text, buddy.name);
+      const better = isSafetyMessage(candidate) || (!isOutOfCharacter(candidate) && (reason === 'ooc' || !isTooShort(candidate)));
+      if (better) { result = again; text = candidate; }
+    } catch {
+      // ใช้คำตอบแรกต่อไป
+    }
+  }
 
   // คำตอบหลุดรูปแบบ: ให้ AI จัดรูปแบบใหม่ 1 ครั้ง ถ้ายังไม่ผ่านค่อยซ่อมเอง
   if (!check(text).ok && !isSafetyMessage(text)) {

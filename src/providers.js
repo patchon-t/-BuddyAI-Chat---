@@ -160,7 +160,7 @@ async function callOpenAICompatible(p, model, system, messages, opts) {
       model,
       messages: [{ role: 'system', content: system }, ...messages],
       temperature: opts.temperature ?? 0.9,
-      max_tokens: opts.maxTokens ?? 1024,
+      max_tokens: opts.maxTokens ?? 2048,
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });

@@ -54,6 +54,16 @@ export function check(text) {
 
 export const isSafetyMessage = (text) => SAFETY.test(text);
 
+// คำตอบที่หลุดบท: พูดเหมือน AI หรือผู้ช่วย
+const OOC = /(ในฐานะ\s*(?:AI|เอไอ|ผู้ช่วย|โมเดล|ปัญญาประดิษฐ์)|โมเดลภาษา|language model|as an ai|I'?m an AI|(?:ฉัน|ผม|ข้า)เป็น(?:แค่|เพียง)?\s*(?:AI|เอไอ|ปัญญาประดิษฐ์|ผู้ช่วย)|ผู้ช่วย AI|AI assistant)/i;
+export const isOutOfCharacter = (text) => OOC.test(text);
+
+// สั้นเกินไป: น้อยกว่า 4 บรรทัด หรือรวมแล้วไม่ถึง 120 ตัวอักษร
+export const isTooShort = (text) => {
+  const lines = text.split('\n').filter(Boolean);
+  return lines.length < 4 || text.length < 120;
+};
+
 // ซ่อมแบบไม่ต้องเรียก AI (ใช้เมื่อเรียกซ่อมแล้วยังไม่ผ่าน)
 const NARRATION_START = /^(เขา|เธอ|ร่าง|เสียง|มือ|สายตา|ดวงตา|ใบหน้า|แสง|ลม|ฝน|ประตู|ห้อง|รอยยิ้ม|ทันใดนั้น|จู่ๆ|ครู่หนึ่ง|หลังจาก|ขณะ|พลาง)/;
 
