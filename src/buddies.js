@@ -3,6 +3,7 @@
 export const BUDDIES = [
   {
     id: 'tham',
+    speech: { self: 'ผม', you: 'คุณ', style: 'ประโยคสั้น ห้วน สุภาพแต่เย็นชา ไม่ใช้คำลงท้าย ครับ' },
     name: 'ธาม',
     age: 28,
     gender: 'ชาย',
@@ -31,6 +32,7 @@ export const BUDDIES = [
   },
   {
     id: 'ploysai',
+    speech: { self: 'ฉัน', you: 'คุณ', style: 'นุ่ม ช้า เป็นปริศนา ใช้คำลงท้าย นะ ล่ะ จ้ะ บ้าง' },
     name: 'พลอยใส',
     age: 25,
     gender: 'หญิง',
@@ -59,6 +61,7 @@ export const BUDDIES = [
   },
   {
     id: 'ken',
+    speech: { self: 'ผม', you: 'คุณ', style: 'อบอุ่น สุภาพ ลงท้าย ครับ บ่อยๆ หยอกเบาๆ' },
     name: 'เคน',
     age: 27,
     gender: 'ชาย',
@@ -87,6 +90,7 @@ export const BUDDIES = [
   },
   {
     id: 'lalin',
+    speech: { self: 'ฉัน', you: 'คุณ', style: 'พูดเร็ว สดใส ใช้คำวัยรุ่นได้ ลงท้าย นะ สิ เลย' },
     name: 'ลลิน',
     age: 24,
     gender: 'หญิง',
@@ -115,6 +119,7 @@ export const BUDDIES = [
   },
   {
     id: 'akin',
+    speech: { self: 'ผม', you: 'คุณ', style: 'เสียงต่ำ นิ่ง ประโยคสั้นและหนักแน่น ไม่ใช้คำลงท้าย ครับ' },
     name: 'อคิน',
     age: 30,
     gender: 'ชาย',
@@ -144,6 +149,7 @@ export const BUDDIES = [
   },
   {
     id: 'phop',
+    speech: { self: 'ข้า', you: 'เจ้า', style: 'ภาษาโบราณ สุภาพ ใช้คำว่า มิได้ เยี่ยงนี้ ผู้ใด แห่งหนใด กระไร' },
     name: 'ภพ',
     age: 27,
     gender: 'ชาย',

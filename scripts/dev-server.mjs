@@ -4,6 +4,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import worker from '../src/index.js';
 
 const root = resolve(import.meta.dirname, '..');
@@ -21,6 +22,27 @@ if (existsSync(varsFile)) {
     if (m && m[2]) env[m[1]] = m[2].replace(/^"(.*)"$/, '$1');
   }
 }
+
+// D1 จำลองด้วย SQLite ของ Node (ข้อมูลเก็บที่ .dev-data.sqlite)
+class D1Statement {
+  constructor(db, sql, params = []) { this.db = db; this.sql = sql; this.params = params; }
+  bind(...params) { return new D1Statement(this.db, this.sql, params); }
+  stmt() { return this.db.prepare(this.sql); }
+  async first() { return this.stmt().get(...this.params) ?? null; }
+  async all() { return { results: this.stmt().all(...this.params), success: true }; }
+  async run() { const r = this.stmt().run(...this.params); return { success: true, meta: { changes: r.changes } }; }
+  exec() { return /^\s*(select|with)/i.test(this.sql) ? this.stmt().all(...this.params) : this.stmt().run(...this.params); }
+}
+class D1Shim {
+  constructor(file) { this.db = new DatabaseSync(file); }
+  prepare(sql) { return new D1Statement(this.db, sql); }
+  async batch(stmts) {
+    this.db.exec('BEGIN');
+    try { const out = stmts.map((s) => s.exec()); this.db.exec('COMMIT'); return out; }
+    catch (e) { this.db.exec('ROLLBACK'); throw e; }
+  }
+}
+env.DB = new D1Shim(process.env.DEV_DB || join(root, '.dev-data.sqlite'));
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' };
 

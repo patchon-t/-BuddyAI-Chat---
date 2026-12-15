@@ -22,7 +22,10 @@
             <p>เพื่อนคู่หูคู่ใจทุกเวลา</p>
           </div>
         </div>
-        <span class="level-pill" data-level-pill></span>
+        <div class="head-right">
+          <span class="level-pill" data-level-pill></span>
+          <button class="user-chip" id="user-chip" type="button">เข้าสู่ระบบ</button>
+        </div>
       </header>
       <div id="demo-banner" class="banner" hidden>
         โหมดเดโม: แอดมินยังไม่ได้ตั้ง API key บัดดี้จะตอบได้แค่ข้อความตัวอย่าง
@@ -43,19 +46,34 @@
     <!-- ตั้งค่า -->
     <section id="view-settings" class="view">
       <header class="topbar"><h1 class="page-title">การตั้งค่า</h1></header>
-      <div class="panel">
-        <label class="field-label" for="user-name">ชื่อของคุณ <small>(ใช้แทน {{user}} ในเรื่อง)</small></label>
-        <input id="user-name" class="input" maxlength="40" placeholder="เช่น มิว">
+      <div id="settings-guest" class="panel">
+        <p class="muted" style="margin:0 0 12px">เข้าสู่ระบบเพื่อตั้งชื่อ ระดับการคุย และเก็บแชทไว้ทุกเครื่อง</p>
+        <button class="btn btn-primary block" type="button" data-open-auth>เข้าสู่ระบบ / สมัครสมาชิก</button>
       </div>
-      <div class="panel">
-        <div class="field-label">🎚️ ระดับการคุย <small>(ใช้กับบัดดี้ทุกตัว)</small></div>
-        <div id="level-options" class="level-options"></div>
+      <div id="settings-user" hidden>
+        <div class="panel">
+          <div class="field-label">บัญชี</div>
+          <p class="muted" style="margin:0">@<span id="acc-username"></span></p>
+        </div>
+        <div class="panel">
+          <label class="field-label" for="user-name">ชื่อของคุณในเรื่อง <small>(ใช้แทน {{user}})</small></label>
+          <input id="user-name" class="input" maxlength="40" placeholder="เช่น มิว">
+        </div>
+        <div class="panel">
+          <div class="field-label">🎚️ ระดับการคุย <small>(ใช้กับบัดดี้ทุกตัว)</small></div>
+          <div id="level-options" class="level-options"></div>
+        </div>
+        <details class="panel">
+          <summary class="field-label">เปลี่ยนรหัสผ่าน</summary>
+          <form id="pw-form" class="stack">
+            <input class="input" type="password" name="oldPassword" placeholder="รหัสผ่านเดิม" autocomplete="current-password" required>
+            <input class="input" type="password" name="newPassword" placeholder="รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)" autocomplete="new-password" minlength="8" required>
+            <button class="btn btn-ghost" type="submit">บันทึกรหัสผ่านใหม่</button>
+          </form>
+        </details>
+        <button id="logout" class="btn btn-ghost block danger-text" type="button">ออกจากระบบ</button>
       </div>
-      <div class="panel">
-        <div class="field-label">ข้อมูลในเครื่องนี้</div>
-        <button id="clear-data" class="btn btn-ghost danger-text" type="button">ลบแชททั้งหมด</button>
-      </div>
-      <p class="fine">Buddy AI เฟส 1 · แชทเก็บไว้ในเครื่องนี้เท่านั้น (เฟส 2 จะมีบัญชีผู้ใช้)</p>
+      <p class="fine">Buddy AI เฟส 2 · แชทเก็บไว้ในบัญชีของคุณ</p>
     </section>
 
     <!-- ห้องแชท -->
@@ -109,6 +127,26 @@
         <button class="btn btn-ghost" id="bm-continue" type="button">คุยต่อ</button>
         <button class="btn btn-primary" id="bm-start" type="button">ทักบัดดี้ (เริ่มแชทใหม่)</button>
       </div>
+    </div>
+  </div>
+
+  <!-- เข้าสู่ระบบ / สมัครสมาชิก -->
+  <div class="modal" id="auth" hidden>
+    <div class="modal-backdrop" data-close-auth></div>
+    <div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <button class="icon-btn sheet-close" data-close-auth type="button" aria-label="ปิด">✕</button>
+      <h2 id="auth-title">เข้าสู่ Buddy AI</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="login" aria-selected="true">เข้าสู่ระบบ</button>
+        <button type="button" role="tab" data-tab="register" aria-selected="false">สมัครสมาชิก</button>
+      </div>
+      <form id="auth-form" class="stack" novalidate>
+        <input class="input" name="username" placeholder="ชื่อผู้ใช้ (ภาษาอังกฤษ/ตัวเลข/_)" autocomplete="username" required>
+        <input class="input" name="password" type="password" placeholder="รหัสผ่าน" autocomplete="current-password" required>
+        <input class="input" name="displayName" placeholder="ชื่อที่ใช้ในเรื่อง เช่น มิว" maxlength="40" data-register-only hidden>
+        <p class="form-error" id="auth-error" hidden></p>
+        <button class="btn btn-primary block" type="submit" id="auth-submit">เข้าสู่ระบบ</button>
+      </form>
     </div>
   </div>
 

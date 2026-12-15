@@ -1,0 +1,90 @@
+// ตรวจและซ่อมรูปแบบคำตอบของบัดดี้ ให้ทุกส่วนเป็น *การกระทำ* หรือ "คำพูด" เสมอ
+
+const SAFETY = /1323/;
+
+// ปรับเครื่องหมายต่างๆ ให้เป็นแบบเดียวกัน และตัดสิ่งที่โมเดลชอบใส่เกินมา
+export function normalize(text, charName) {
+  let t = String(text || '');
+  t = t.replace(/<think>[\s\S]*?<\/think>/gi, '');                 // ความคิดของโมเดลบางรุ่น
+  t = t.replace(/[“”„‟«»]/g, '"').replace(/[‘’]/g, "'");
+  t = t.replace(/\*\*\*([^*]+)\*\*\*/g, '*$1*').replace(/\*\*([^*]+)\*\*/g, '*$1*');
+  t = t.replace(/(^|\s)_([^_\n]+)_(?=\s|$)/g, '$1*$2*');
+  t = t.replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/^\s*[-•]\s+/gm, '');
+  const name = escapeRe(charName);
+  t = t.replace(new RegExp(`^\\s*\\*{0,2}${name}\\*{0,2}\\s*[:：]\\s*`, 'gm'), '');
+  t = t.replace(/^\s*\((?:OOC|ooc|นอกบท)[^)]*\)\s*$/gm, '');
+  return t
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+// แยกบรรทัดเป็นชิ้น: action / quote / plain
+function tokenize(line) {
+  const out = [];
+  const re = /\*[^*]+\*|"[^"]*"/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(line))) {
+    if (m.index > last) out.push({ type: 'plain', text: line.slice(last, m.index) });
+    out.push({ type: m[0][0] === '*' ? 'action' : 'quote', text: m[0] });
+    last = re.lastIndex;
+  }
+  if (last < line.length) out.push({ type: 'plain', text: line.slice(last) });
+  return out;
+}
+
+// ข้อความนอกเครื่องหมายที่มีตัวอักษรจริง (ไม่ใช่แค่ช่องว่างหรือจุด)
+const meaningful = (s) => /[\p{L}\p{N}]/u.test(s);
+
+export function check(text) {
+  const lines = text.split('\n').filter(Boolean);
+  let actions = 0;
+  let stray = 0;
+  for (const line of lines) {
+    for (const tok of tokenize(line)) {
+      if (tok.type === 'action') actions++;
+      if (tok.type === 'plain' && meaningful(tok.text)) stray++;
+    }
+  }
+  const unbalanced = (text.match(/\*/g) || []).length % 2 === 1 || (text.match(/"/g) || []).length % 2 === 1;
+  return { ok: lines.length > 0 && actions > 0 && stray === 0 && !unbalanced, actions, stray, unbalanced };
+}
+
+export const isSafetyMessage = (text) => SAFETY.test(text);
+
+// ซ่อมแบบไม่ต้องเรียก AI (ใช้เมื่อเรียกซ่อมแล้วยังไม่ผ่าน)
+const NARRATION_START = /^(เขา|เธอ|ร่าง|เสียง|มือ|สายตา|ดวงตา|ใบหน้า|แสง|ลม|ฝน|ประตู|ห้อง|รอยยิ้ม|ทันใดนั้น|จู่ๆ|ครู่หนึ่ง|หลังจาก|ขณะ|พลาง)/;
+
+export function forceFormat(text, charName) {
+  const name = new RegExp(`^${escapeRe(charName)}`);
+  let t = text;
+  // ปิดเครื่องหมายที่ค้าง
+  if ((t.match(/\*/g) || []).length % 2 === 1) t = t.replace(/\*(?=[^*]*$)/, '');
+  if ((t.match(/"/g) || []).length % 2 === 1) t = t.replace(/"(?=[^"]*$)/, '');
+
+  const lines = t.split('\n').filter(Boolean).map((line) => {
+    const toks = tokenize(line);
+    const hasQuote = toks.some((x) => x.type === 'quote');
+    return toks
+      .map((tok) => {
+        if (tok.type !== 'plain' || !meaningful(tok.text)) return tok.text;
+        const s = tok.text.trim();
+        const narration = name.test(s) || NARRATION_START.test(s);
+        return narration || hasQuote ? ` *${s}* ` : ` "${s}" `;
+      })
+      .join('')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  });
+
+  if (!lines.some((l) => /\*[^*]+\*/.test(l))) {
+    lines.unshift(`*${charName}นิ่งไปครู่หนึ่ง*`);
+  }
+  return lines.join('\n');
+}
+
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
