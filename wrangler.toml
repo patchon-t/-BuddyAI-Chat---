@@ -14,10 +14,14 @@ run_worker_first = ["/api/*"]
 [vars]
 # ลำดับเจ้าที่ใช้ก่อนหลัง (ถ้าเจ้าแรกล่มจะข้ามไปเจ้าถัดไป)
 PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"
+# Client ID ของ Google ไม่ใช่ความลับ (แสดงในลิงก์ล็อกอินอยู่แล้ว) จึงเก็บไว้ที่นี่ได้
+# ส่วน GOOGLE_CLIENT_SECRET ต้องใส่เป็น Secret ใน Cloudflare เท่านั้น ห้ามใส่ในไฟล์นี้
+GOOGLE_CLIENT_ID = "197215038943-11osipvvvq85jvkj7i5b7s9tge49ec06.apps.googleusercontent.com"
 
 # ค่าสำหรับเว็บทดลอง (preview) ที่ Cloudflare สร้างให้ทุก Pull Request
 [previews.vars]
 PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"
+GOOGLE_CLIENT_ID = "197215038943-11osipvvvq85jvkj7i5b7s9tge49ec06.apps.googleusercontent.com"
 
 # ฐานข้อมูล D1 — ไม่ต้องใส่ database_id: wrangler จะสร้างฐานข้อมูลให้เองตอน deploy ครั้งแรก
 [[d1_databases]]
