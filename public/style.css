@@ -69,6 +69,10 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .search input:focus { border-color: var(--accent); }
 .section-title { font-family: 'Mitr', sans-serif; font-size: 18px; margin: 20px 0 12px; }
+.sort-tabs { display: flex; gap: 6px; overflow-x: auto; margin: -4px 0 14px; padding-bottom: 2px; scrollbar-width: none; }
+.sort-tabs::-webkit-scrollbar { display: none; }
+.sort-tabs button { font: inherit; font-size: 13px; white-space: nowrap; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: #ffffff0a; color: var(--muted); cursor: pointer; }
+.sort-tabs button.active { background: var(--accent); border-color: var(--accent); color: #141019; font-weight: 700; }
 
 /* การ์ดบัดดี้ */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; }

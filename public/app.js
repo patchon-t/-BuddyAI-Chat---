@@ -223,9 +223,22 @@ function bondChip(bond) {
   return `<span>${bond.emoji} ${esc(bond.name)}</span>`;
 }
 
+// เฟส 6: เรียงลานบัดดี้
+let sortMode = 'all';
+function sortBuddies(list, mode) {
+  const by = (f) => [...list].sort((a, b) => f(b) - f(a));
+  if (mode === 'hot') return by((b) => b.chats || 0);
+  if (mode === 'new') return by((b) => b.createdAt || b.updatedAt || 0).filter((b) => b.userMade);
+  if (mode === 'bond') return by((b) => b.bond?.points || 0).filter((b) => (b.bond?.points || 0) > 0);
+  if (mode === 'award') return by((b) => b.chats || 0).filter((b) => b.badge);
+  return list;
+}
+
 function renderGrid() {
   const q = $('#search').value.trim().toLowerCase();
-  const list = buddies.filter((b) => !q || [b.name, b.job, b.tagline, ...b.tags].join(' ').toLowerCase().includes(q));
+  let list = buddies.filter((b) => !q || [b.name, b.job, b.tagline, ...b.tags].join(' ').toLowerCase().includes(q));
+  list = sortBuddies(list, sortMode);
+  const emptyMsg = { bond: 'ยังไม่สนิทกับบัดดี้ตัวไหน ลองทักไปคุยดูสิ', award: 'ยังไม่มีบัดดี้ที่ได้ 👑 หรือ ✅ มาช่วยกันคุยกันเถอะ', new: 'ยังไม่มีบัดดี้ที่ปั้นใหม่ ไปปั้นที่ 🧪 Buddy Lab ได้เลย' }[sortMode];
   $('#buddy-grid').innerHTML = list.length
     ? list.map((b) => `
       <button class="card" data-buddy="${b.id}" type="button">
@@ -237,7 +250,7 @@ function renderGrid() {
           <div class="card-stats"><span>💬 ${(b.chats || 0).toLocaleString()}</span>${bondChip(b.bond)}</div>
         </div>
       </button>`).join('')
-    : '<p class="empty">ไม่พบบัดดี้ที่ค้นหา</p>';
+    : `<p class="empty">${q ? 'ไม่พบบัดดี้ที่ค้นหา' : emptyMsg || 'ยังไม่มีบัดดี้'}</p>`;
 }
 
 /* ---------- หน้าต่างแนะนำบัดดี้ ---------- */
@@ -271,6 +284,8 @@ function openBuddy(id) {
   $('#bm-continue').hidden = !prev;
   $('#bm-continue').dataset.chat = prev ? prev.id : '';
   $('#bm-start').dataset.id = b.id;
+  $('#bm-share').dataset.id = b.id;
+  $('#bm-share').hidden = b.userMade && b.visibility !== 'public';
   $('#buddy-modal').hidden = false;
 }
 function closeModal() { $('#buddy-modal').hidden = true; }
@@ -1017,6 +1032,14 @@ function bindEvents() {
   $('#auth-form').addEventListener('submit', submitAuth);
 
   $('#search').addEventListener('input', renderGrid);
+  $('#sort-tabs').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-sort]');
+    if (!t) return;
+    sortMode = t.dataset.sort;
+    document.querySelectorAll('#sort-tabs [data-sort]').forEach((x) => x.classList.toggle('active', x === t));
+    renderGrid();
+  });
+  $('#bm-share').addEventListener('click', (e) => shareBuddy(e.currentTarget.dataset.id));
   $('#buddy-grid').addEventListener('click', (e) => {
     const c = e.target.closest('[data-buddy]');
     if (c) openBuddy(c.dataset.buddy);
@@ -1096,6 +1119,7 @@ function bindEvents() {
     local.seenGate = true;
     saveLocal();
     $('#gate').hidden = true;
+    if (pendingBuddy) { openBuddy(pendingBuddy); pendingBuddy = null; }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -1123,6 +1147,37 @@ async function init() {
   renderGrid();
   await refreshChats();
   handleGoogleReturn();
+  handleBuddyLink();
+}
+
+// เฟส 6: แชร์ลิงก์บัดดี้ (เปิดลิงก์แล้วเด้งหน้าแนะนำบัดดี้ตัวนั้น)
+let pendingBuddy = null;
+async function shareBuddy(id) {
+  const b = buddies.find((x) => x.id === id);
+  if (!b) return;
+  const link = `${location.origin}/?buddy=${encodeURIComponent(id)}`;
+  const text = `มาคุยกับ ${b.name} บน Buddy AI กัน!`;
+  try {
+    if (navigator.share) return await navigator.share({ title: b.name, text, url: link });
+    await navigator.clipboard.writeText(link);
+    toast('คัดลอกลิงก์แล้ว ส่งให้เพื่อนได้เลย 🔗');
+  } catch (e) {
+    if (e?.name !== 'AbortError') prompt('คัดลอกลิงก์นี้', link);
+  }
+}
+
+function handleBuddyLink() {
+  const q = new URLSearchParams(location.search);
+  const id = q.get('buddy');
+  if (!id) return;
+  history.replaceState(null, '', location.pathname);
+  if (buddies.some((b) => b.id === id)) {
+    // ยังไม่ได้อ่านหน้าคำเตือน 13+: เปิดบัดดี้หลังกด "เข้าใจแล้ว"
+    if (!$('#gate').hidden) pendingBuddy = id;
+    else openBuddy(id);
+  } else {
+    toast('ไม่พบบัดดี้ในลิงก์นี้ อาจถูกลบหรือเป็นบัดดี้ส่วนตัว');
+  }
 }
 
 // กลับมาจากหน้า Google: แสดงผลแล้วลบพารามิเตอร์ออกจากลิงก์
