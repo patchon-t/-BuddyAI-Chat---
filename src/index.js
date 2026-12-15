@@ -1,7 +1,7 @@
 import { BUDDIES, findBuddy } from './buddies.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote } from './prompt.js';
 import { activeModel, chatWithFallback, configuredProviders } from './providers.js';
-import { check, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, normalize } from './format.js';
+import { check, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, stripTimeSkip } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
@@ -243,15 +243,24 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   let result = await chatWithFallback(env, system, messages);
   let text = normalize(result.text, buddy.name);
 
-  // หลุดบทหรือสั้นเกินไป: ขอคำตอบใหม่ 1 ครั้ง (ข้อความช่วยเหลือ 1323 ไม่นับ)
-  if (!isSafetyMessage(text) && (isOutOfCharacter(text) || isTooShort(text))) {
-    const reason = isOutOfCharacter(text) ? 'ooc' : 'short';
+  // หลุดบท ข้ามเวลาเอง หรือสั้นเกินไป: ขอคำตอบใหม่ 1 ครั้ง
+  const userText = history[history.length - 1]?.role === 'user' ? history[history.length - 1].content : '';
+  const problem = (t) =>
+    isSafetyMessage(t) ? null
+      : isOutOfCharacter(t) ? 'ooc'
+      : isUnwantedTimeSkip(t, userText) ? 'skip'
+      : isTooShort(t) ? 'short'
+      : null;
+  const reason = problem(text);
+  if (reason) {
     try {
       const retryMessages = messages.slice(0, -1).concat({ ...last, content: last.content + retryNote(buddy, userName, reason) });
       const again = await chatWithFallback(env, system, retryMessages);
       const candidate = normalize(again.text, buddy.name);
-      const better = isSafetyMessage(candidate) || (!isOutOfCharacter(candidate) && (reason === 'ooc' || !isTooShort(candidate)));
+      const left = problem(candidate);
+      const better = !left || (reason !== 'short' && left === 'short');
       if (better) { result = again; text = candidate; }
+      if (problem(text) === 'skip') text = stripTimeSkip(text);
     } catch {
       // ใช้คำตอบแรกต่อไป
     }

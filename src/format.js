@@ -58,6 +58,11 @@ export const isSafetyMessage = (text) => SAFETY.test(text);
 const OOC = /(ในฐานะ\s*(?:AI|เอไอ|ผู้ช่วย|โมเดล|ปัญญาประดิษฐ์)|โมเดลภาษา|language model|as an ai|I'?m an AI|(?:ฉัน|ผม|ข้า)เป็น(?:แค่|เพียง)?\s*(?:AI|เอไอ|ปัญญาประดิษฐ์|ผู้ช่วย)|ผู้ช่วย AI|AI assistant)/i;
 export const isOutOfCharacter = (text) => OOC.test(text);
 
+// บัดดี้ข้ามเวลาเอง เช่น "— เช้าวันต่อมา —" (ใช้ตรวจเฉพาะเมื่อผู้เล่นไม่ได้ขอข้ามเวลา)
+const TIME_SKIP = /(เช้าวัน(?:ต่อมา|รุ่งขึ้น|ใหม่)|รุ่งเช้า|วันรุ่งขึ้น|วันต่อมา|คืนต่อมา|(?:หลาย|ไม่กี่|สอง|สาม)\s*(?:ชั่วโมง|วัน|สัปดาห์)(?:ต่อมา|ผ่านไป)|เวลาผ่านไป|—\s*[^—\n]{0,20}ต่อมา\s*—)/;
+const ASK_SKIP = /(ข้าม|ตัด|ต่อมา|พรุ่งนี้|เช้า|คืนนี้|ตื่น|นอน|ฝันดี|ราตรี|เจอกันใหม่|บ๊ายบาย|บาย)/;
+export const isUnwantedTimeSkip = (reply, userText) => TIME_SKIP.test(reply) && !ASK_SKIP.test(String(userText || ''));
+
 // สั้นเกินไป: น้อยกว่า 4 บรรทัด หรือรวมแล้วไม่ถึง 120 ตัวอักษร
 export const isTooShort = (text) => {
   const lines = text.split('\n').filter(Boolean);
@@ -97,4 +102,13 @@ export function forceFormat(text, charName) {
 
 function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// ตัดบรรทัดตัดฉากแบบ "*— เช้าวันต่อมา —*" ทิ้ง (ใช้เมื่อขอใหม่แล้วยังข้ามเวลาอยู่)
+export function stripTimeSkip(text) {
+  const out = text
+    .split('\n')
+    .filter((l) => !(/^\*?\s*[—–-]{1,3}[^*"]{0,40}[—–-]{1,3}\s*\*?$/.test(l.trim()) && TIME_SKIP.test(l)))
+    .join('\n');
+  return out.trim() || text;
 }
