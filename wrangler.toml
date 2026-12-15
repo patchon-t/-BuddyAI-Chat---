@@ -21,7 +21,5 @@ PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom
 binding = "DB"
 database_name = "buddyai-db"
 
-# ฐานข้อมูลแยกสำหรับเว็บทดลอง (preview) ไม่ปนกับข้อมูลจริง
-[[previews.d1_databases]]
-binding = "DB"
-database_name = "buddyai-db-preview"
+# หมายเหตุ: เว็บทดลอง (preview) ของ Pull Request ไม่มีฐานข้อมูล
+# เพราะ wrangler preview ยังสร้าง D1 ให้อัตโนมัติไม่ได้ จึงใช้ดูหน้าตาได้อย่างเดียว ล็อกอินไม่ได้
