@@ -211,17 +211,28 @@ function cardBadge(b) {
   return '';
 }
 
+function awardHtml(b) {
+  if (!b.badge) return '';
+  return `<span class="award ${b.badge.id}">${b.badge.emoji} ${esc(b.badge.name)}</span>`;
+}
+
+function bondChip(bond) {
+  if (!bond || !bond.points) return '';
+  return `<span>${bond.emoji} ${esc(bond.name)}</span>`;
+}
+
 function renderGrid() {
   const q = $('#search').value.trim().toLowerCase();
   const list = buddies.filter((b) => !q || [b.name, b.job, b.tagline, ...b.tags].join(' ').toLowerCase().includes(q));
   $('#buddy-grid').innerHTML = list.length
     ? list.map((b) => `
       <button class="card" data-buddy="${b.id}" type="button">
-        <div class="card-img">${portrait(b, 'card')}<span class="age">${b.age} ปี</span>${cardBadge(b)}</div>
+        <div class="card-img">${portrait(b, 'card')}<span class="age">${b.age} ปี</span>${cardBadge(b)}${awardHtml(b)}</div>
         <div class="card-body">
           <div class="card-name">${esc(b.name)}</div>
           <div class="card-job">${esc(b.job)}</div>
           <div class="card-tagline">${esc(fillVars(b.tagline, b.name))}</div>
+          <div class="card-stats"><span>💬 ${(b.chats || 0).toLocaleString()}</span>${bondChip(b.bond)}</div>
         </div>
       </button>`).join('')
     : '<p class="empty">ไม่พบบัดดี้ที่ค้นหา</p>';
@@ -238,6 +249,10 @@ function openBuddy(id) {
   $('#bm-meta').textContent = `${b.gender} · ${b.age} ปี · ${b.job}`;
   $('#bm-tagline').textContent = fillVars(b.tagline, b.name);
   $('#bm-tags').innerHTML = b.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('');
+  $('#bm-stats').innerHTML =
+    `<span class="stat-chip">💬 ${(b.chats || 0).toLocaleString()} แชท</span>` +
+    (b.badge ? `<span class="stat-chip ${b.badge.id === 'verified' ? 'green' : 'gold'}">${b.badge.emoji} ${esc(b.badge.name)}</span>` : '') +
+    (b.bond ? `<span class="stat-chip">${b.bond.emoji} ${esc(b.bond.name)} · ${b.bond.points}</span>` : '');
   $('#bm-gallery').innerHTML = b.gallery.map((c, i) => sceneArt(b, c, i)).join('');
   $('#bm-gallery').previousElementSibling.hidden = b.gallery.length === 0;
   $('#bm-info').textContent = fillVars(b.publicInfo, b.name);
@@ -273,17 +288,18 @@ async function startNewChat(buddyId) {
 async function openChat(chatId) {
   if (!me) return openAuth('login', () => openChat(chatId));
   try {
-    const { chat, buddy } = await api(`/api/chats/${chatId}`);
-    enterChat(chat, buddy);
+    const { chat, buddy, bond } = await api(`/api/chats/${chatId}`);
+    enterChat(chat, buddy, bond);
   } catch (e) {
     toast(e.message);
   }
 }
 
-function enterChat(chat, fallback = null) {
+function enterChat(chat, fallback = null, bond = null) {
   const buddy = buddies.find((x) => x.id === chat.buddyId) || fallback;
   if (!buddy) return toast('ไม่พบบัดดี้ตัวนี้');
   current = { buddy, chat };
+  renderBond(bond || buddy.bond || { points: 0, emoji: '👋', name: 'คนรู้จัก' });
   closeModal();
   $('#chat-avatar').innerHTML = portrait(buddy, 'head');
   $('#chat-name').textContent = buddy.name;
@@ -330,6 +346,8 @@ async function runReply(request) {
   try {
     const data = await request();
     current.chat = data.chat;
+    if (data.bond) onBond(data.bond);
+    if (data.count) onCount(data.count);
     const row = chats.find((c) => c.id === data.chat.id);
     if (row) { row.preview = data.chat.preview; row.updatedAt = data.chat.updatedAt; }
     sending = false;
@@ -354,6 +372,57 @@ function sendMessage(e) {
   // แสดงข้อความของเราทันที ระหว่างรอบัดดี้ตอบ
   current.chat.messages.push({ role: 'user', content: text });
   runReply(() => api(`/api/chats/${current.chat.id}/messages`, { method: 'POST', body: { text } }));
+}
+
+/* ---------- เฟส 4: Buddy Bond + ยอดแชท ---------- */
+function renderBond(bond, bump = false) {
+  const el = $('#chat-bond');
+  if (!bond) { el.hidden = true; return; }
+  const pct = Math.min(50, Math.abs(bond.points) / 2);
+  const bar = bond.points >= 0
+    ? `<i class="pos" style="left:50%;width:${pct}%"></i>`
+    : `<i class="neg" style="left:${50 - pct}%;width:${pct}%"></i>`;
+  el.innerHTML = `${bond.emoji} ${esc(bond.name)} <span class="bar">${bar}</span>`;
+  el.hidden = false;
+  if (bump) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+}
+
+function onBond(bond) {
+  const b = buddies.find((x) => x.id === current.buddy.id);
+  if (b) b.bond = bond;
+  current.buddy.bond = bond;
+  renderBond(bond, !!bond.delta);
+  renderGrid();
+  if (bond.changed === 'up') toast(`💞 ความสนิทเพิ่มขึ้น! ตอนนี้เป็น ${bond.emoji} ${bond.name}`);
+  if (bond.changed === 'down') toast(`💢 ความสัมพันธ์เปลี่ยนไป… ตอนนี้เป็น ${bond.emoji} ${bond.name}`);
+}
+
+function onCount(count) {
+  if (!count.counted) return;
+  const b = buddies.find((x) => x.id === current.buddy.id);
+  if (b) { b.chats = count.chats; if (count.newBadge) b.badge = count.newBadge; }
+  renderGrid();
+  if (count.newBadge) toast(`${count.newBadge.emoji} ${current.buddy.name} ได้รับ ${count.newBadge.name} แล้ว! ขอบคุณที่ช่วยกันคุยนะ`);
+}
+
+let bondInfo = null;
+async function showBondInfo() {
+  if (!current) return;
+  try { bondInfo = bondInfo || await api('/api/progress/info'); } catch (e) { return toast(e.message); }
+  const now = current.buddy.bond || { id: 'known', points: 0 };
+  openInfoSheet(
+    `💞 ความสนิทกับ ${esc(current.buddy.name)}: ${now.points} แต้ม`,
+    `<p class="hint">คุยอย่างใส่ใจ ความสนิทจะเพิ่มขึ้น ถ้ากวนหรือพูดแรง ความสัมพันธ์จะลดลง บัดดี้จะเปลี่ยนท่าทีตามระดับ</p>
+     <table class="bond-table">${bondInfo.bondLevels.map((l) => `
+       <tr class="${l.id === now.id ? 'now' : ''}"><td>${l.emoji}</td><td>${esc(l.name)}</td><td>${l.at > 0 ? '+' + l.at : l.at}</td><td>${esc(l.desc)}</td></tr>`).join('')}
+     </table>`,
+  );
+}
+
+function openInfoSheet(title, html) {
+  $('#info-title').innerHTML = title;
+  $('#info-body').innerHTML = html;
+  $('#info-modal').hidden = false;
 }
 
 // ใช้ได้ทั้ง "ตอบใหม่" และ "ลองอีกครั้ง" (ข้อความของเราถูกบันทึกไว้แล้ว)
@@ -417,9 +486,17 @@ function renderLab() {
     ? mine.map((b) => `
       <button class="card" data-edit="${b.id}" type="button">
         <div class="card-img">${portrait(b, 'lab')}<span class="age">${b.age} ปี</span>${cardBadge(b)}</div>
-        <div class="card-body"><div class="card-name">${esc(b.name)}</div><div class="card-job">✏️ แตะเพื่อแก้ไข</div></div>
+        <div class="card-body"><div class="card-name">${esc(b.name)}</div><div class="card-job">✏️ แตะเพื่อแก้ไข</div>${labProgress(b)}</div>
       </button>`).join('')
     : '<p class="empty">ยังไม่มีบัดดี้ที่คุณปั้น กด "ปั้นบัดดี้ใหม่" ได้เลย</p>';
+}
+
+function labProgress(b) {
+  const chats = b.chats || 0;
+  if (!b.next) return `<div class="progress-line">💬 ${chats.toLocaleString()} แชท · ได้รางวัลครบแล้ว ✅</div>`;
+  const pct = Math.round((chats / b.next.min) * 100);
+  return `<div class="progress-line">💬 ${chats.toLocaleString()} / ${b.next.min} → ${b.next.emoji} ${esc(b.next.name)}
+    <div class="track"><i style="width:${pct}%"></i></div></div>`;
 }
 
 async function openEditor(id = null) {
@@ -780,6 +857,10 @@ function bindEvents() {
   $('#bm-continue').addEventListener('click', (e) => openChat(e.currentTarget.dataset.chat));
   $('#chat-back').addEventListener('click', () => show('chats'));
   $('#chat-info').addEventListener('click', () => openBuddy(current.buddy.id));
+  $('#chat-bond').addEventListener('click', showBondInfo);
+  $('#info-modal').addEventListener('click', (e) => {
+    if (e.target.closest('[data-close-info]') || e.target === e.currentTarget) $('#info-modal').hidden = true;
+  });
   $('#composer').addEventListener('submit', sendMessage);
   $('#insert-action').addEventListener('click', insertAction);
   $('#input').addEventListener('input', autosize);

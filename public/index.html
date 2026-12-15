@@ -198,6 +198,7 @@
         <div class="chat-head-info">
           <div class="chat-head-name" id="chat-name"></div>
           <span class="level-pill small" data-level-pill></span>
+          <button class="bond-pill" id="chat-bond" type="button" title="ความสนิท (Buddy Bond)" hidden></button>
         </div>
         <button class="icon-btn" id="chat-info" type="button" aria-label="ข้อมูลบัดดี้">ⓘ</button>
       </header>
@@ -230,6 +231,7 @@
         <p class="meta" id="bm-meta"></p>
         <p class="tagline" id="bm-tagline"></p>
         <div class="tags" id="bm-tags"></div>
+        <div class="bm-stats" id="bm-stats"></div>
         <h3>รูปประกอบ</h3>
         <div class="gallery" id="bm-gallery"></div>
         <h3>เรื่องราวของบัดดี้</h3>
@@ -250,6 +252,16 @@
   </div>
 
   <!-- เข้าสู่ระบบ / สมัครสมาชิก -->
+  <!-- หน้าต่างข้อมูลทั่วไป (Buddy Bond ฯลฯ) -->
+  <div class="modal" id="info-modal" hidden>
+    <div class="modal-backdrop" data-close-info></div>
+    <div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="info-title">
+      <button class="icon-btn sheet-close" data-close-info type="button" aria-label="ปิด">✕</button>
+      <h2 id="info-title"></h2>
+      <div id="info-body"></div>
+    </div>
+  </div>
+
   <div class="modal" id="auth" hidden>
     <div class="modal-backdrop" data-close-auth></div>
     <div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">

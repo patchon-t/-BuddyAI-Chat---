@@ -7,6 +7,10 @@ import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retr
 import { activeModel, chatWithFallback, configuredProviders } from './providers.js';
 import { check, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, stripTimeSkip } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
+import {
+  BOND_LEVELS, BADGES, COUNT_PER_WINDOW, addBond, badgeFor, bondPromptSection, bondView, countChat, getBond, getBonds,
+  getChatCounts, nextBadge, scoreMessage,
+} from './progress.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
 import {
@@ -83,7 +87,24 @@ async function handleApi(request, env, url) {
 
   // บัดดี้ของระบบ + บัดดี้สาธารณะที่ผู้ใช้ปั้น + บัดดี้ของฉัน (ดูได้โดยไม่ต้องล็อกอิน)
   if (path === '/api/buddies' && method === 'GET') {
-    return json({ buddies: await listBuddies(db, env, user) });
+    const buddies = await listBuddies(db, env, user);
+    const counts = await getChatCounts(db, buddies.map((b) => b.id));
+    const bonds = user ? await getBonds(db, user.id) : {};
+    return json({
+      buddies: buddies.map((b) => {
+        const chats = counts[b.id] || 0;
+        return { ...b, chats, badge: badgeFor(chats), next: b.mine ? nextBadge(chats) : undefined, bond: user ? bonds[b.id] || bondView(0) : undefined };
+      }),
+    });
+  }
+
+  // ตารางระดับความสนิทและรางวัล (ให้หน้าเว็บแสดงคำอธิบาย)
+  if (path === '/api/progress/info' && method === 'GET') {
+    return json({
+      bondLevels: BOND_LEVELS.map(({ guide, ...l }) => l),
+      badges: BADGES,
+      countPerWindow: COUNT_PER_WINDOW,
+    });
   }
 
   if (!user) throw httpError(401, 'กรุณาเข้าสู่ระบบก่อน');
@@ -218,7 +239,12 @@ async function handleApi(request, env, url) {
     if (!buddy && method !== 'DELETE') throw httpError(404, 'บัดดี้ตัวนี้ถูกลบหรือถูกซ่อนไปแล้ว');
 
     if (!action && method === 'GET') {
-      return json({ chat: await chatWithMessages(db, chatId), buddy: publicBuddy(buddy, user) });
+      const chats = (await getChatCounts(db, [buddy.id]))[buddy.id] || 0;
+      return json({
+        chat: await chatWithMessages(db, chatId),
+        buddy: { ...publicBuddy(buddy, user), chats, badge: badgeFor(chats) },
+        bond: bondView(await getBond(db, user.id, buddy.id)),
+      });
     }
 
     if (!action && method === 'DELETE') {
@@ -236,7 +262,14 @@ async function handleApi(request, env, url) {
       await enforceDailyLimit(db, env, user.id);
       await db.prepare('INSERT INTO messages (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)')
         .bind(chatId, 'user', text, now()).run();
-      return json(await replyAndSave(db, env, user, buddy, chatId));
+      // ให้แต้มความสนิทไปพร้อมกับสร้างคำตอบ (ไม่ต้องรอกัน)
+      const [out, delta, count] = await Promise.all([
+        replyAndSave(db, env, user, buddy, chatId),
+        scoreMessage(env, buddy.name, text),
+        countChat(db, user, buddy).catch((e) => { console.error(e); return { counted: false }; }),
+      ]);
+      const bond = await addBond(db, user.id, buddy.id, delta);
+      return json({ ...out, bond, count });
     }
 
     if (action === '/regenerate' && method === 'POST') {
@@ -266,6 +299,7 @@ async function replyAndSave(db, env, user, buddy, chatId) {
   const history = results.reverse();
   const userName = user.display_name;
   const custom = await customPrompts(db, buddy);
+  custom.bond = bondPromptSection(await getBond(db, user.id, buddy.id), userName);
   const reply = await generateReply(env, buddy, userName, user.level, history, results.length === MAX_HISTORY, custom);
   const t = now();
   await db.batch([
