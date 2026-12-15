@@ -1,6 +1,6 @@
 import { BUDDIES, findBuddy } from './buddies.js';
 import { LEVELS, buildSystemPrompt, fillVars } from './prompt.js';
-import { chatWithFallback, configuredProviders } from './providers.js';
+import { activeModel, chatWithFallback, configuredProviders } from './providers.js';
 
 const MAX_HISTORY = 30;      // ส่งให้ AI เฉพาะข้อความล่าสุด (เฟส 4 จะเพิ่มระบบสรุปความจำ)
 const MAX_MESSAGE_LEN = 2000;
@@ -27,7 +27,7 @@ async function handleApi(request, env, url) {
   }
 
   if (path === '/api/status' && request.method === 'GET') {
-    const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: p.model }));
+    const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: activeModel(p) }));
     return json({ providers, demo: providers.length === 0, levels: LEVELS });
   }
 

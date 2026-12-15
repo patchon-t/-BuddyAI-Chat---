@@ -1,4 +1,4 @@
-name = "buddy-ai"
+name = "buddyai-chat"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
@@ -10,4 +10,8 @@ run_worker_first = ["/api/*"]
 
 [vars]
 # ลำดับเจ้าที่ใช้ก่อนหลัง (ถ้าเจ้าแรกล่มจะข้ามไปเจ้าถัดไป)
+PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"
+
+# ค่าสำหรับเว็บทดลอง (preview) ที่ Cloudflare สร้างให้ทุก Pull Request
+[previews.vars]
 PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"

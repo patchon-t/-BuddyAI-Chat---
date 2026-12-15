@@ -50,7 +50,7 @@ npm run dev                      # เปิด http://localhost:8787
    ```bash
    npm run deploy
    ```
-   จะได้ลิงก์แบบ `https://buddy-ai.<ชื่อบัญชี>.workers.dev`
+   จะได้ลิงก์แบบ `https://buddyai-chat.<ชื่อบัญชี>.workers.dev`
 
 ## 📁 โครงสร้าง
 ```
