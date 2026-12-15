@@ -24,6 +24,7 @@
         </div>
         <div class="head-right">
           <span class="level-pill" data-level-pill></span>
+          <button class="coin-chip" id="coin-chip" type="button" title="เหรียญบัดดี้ · เช็กอินรายวัน" hidden></button>
           <button class="user-chip" id="user-chip" type="button">เข้าสู่ระบบ</button>
         </div>
       </header>
@@ -181,13 +182,17 @@
             <pre id="prompt-preview-text">กดเปิดเพื่อโหลด...</pre>
           </details>
         </div>
+        <div class="panel" id="admin-panel" hidden>
+          <div class="field-label">📊 แผงแอดมิน <small>(เฉพาะผู้พัฒนา)</small></div>
+          <div id="admin-stats"></div>
+        </div>
         <div class="panel" id="reports-panel" hidden>
           <div class="field-label">🚩 บัดดี้ที่ถูกรายงาน <small>(เฉพาะผู้พัฒนา · ครบ 5 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
           <div id="reports-list"></div>
         </div>
         <button id="logout" class="btn btn-ghost block danger-text" type="button">ออกจากระบบ</button>
       </div>
-      <p class="fine">Buddy AI เฟส 3 · Buddy Lab</p>
+      <p class="fine">Buddy AI เฟส 5 · เหรียญ · Arcade · ความจำ</p>
     </section>
 
     <!-- ห้องแชท -->
@@ -200,6 +205,8 @@
           <span class="level-pill small" data-level-pill></span>
           <button class="bond-pill" id="chat-bond" type="button" title="ความสนิท (Buddy Bond)" hidden></button>
         </div>
+        <button class="icon-btn" id="chat-gift" type="button" aria-label="ให้ของขวัญ" title="ให้ของขวัญ">🎁</button>
+        <button class="icon-btn" id="chat-arcade" type="button" aria-label="Buddy Arcade" title="เล่นเกมกับบัดดี้">🎮</button>
         <button class="icon-btn" id="chat-info" type="button" aria-label="ข้อมูลบัดดี้">ⓘ</button>
       </header>
       <div class="chat-scroll" id="chat-scroll">

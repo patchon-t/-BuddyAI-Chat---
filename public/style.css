@@ -345,6 +345,29 @@ select.input option { background: var(--card); color: inherit; }
 .bond-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .bond-table td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .bond-table tr.now td { background: #ffffff12; font-weight: 700; }
+
+/* เฟส 5: เหรียญ เช็กอิน ของขวัญ Arcade แอดมิน */
+.coin-chip { font: inherit; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 1px solid #ffd54a66; background: #ffd54a14; color: #ffe27a; cursor: pointer; position: relative; }
+.coin-chip.ready::after { content: ''; position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: #ff5c8a; box-shadow: 0 0 0 2px var(--bg); }
+.streak { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 14px 0; }
+.streak div { text-align: center; padding: 8px 2px; border-radius: 10px; border: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+.streak div b { display: block; font-size: 13px; color: var(--text, #fff); }
+.streak div.done { background: #ffd54a22; border-color: #ffd54a88; color: #ffe27a; }
+.streak div.today { outline: 2px solid #ff9db5; }
+.pick-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.pick-grid.two { grid-template-columns: 1fr 1fr; }
+.pick { font: inherit; padding: 12px 8px; border-radius: 14px; border: 1px solid var(--line); background: #ffffff0d; color: inherit; cursor: pointer; text-align: center; }
+.pick:hover { background: #ffffff1a; }
+.pick .big { font-size: 30px; display: block; }
+.pick small { color: var(--muted); display: block; }
+.pick.right { border-color: #6fe3a6; background: #6fe3a622; }
+.pick.wrong { border-color: #ff6b6b; background: #ff6b6b22; }
+.game-result { text-align: center; padding: 10px; border-radius: 12px; background: #ffffff0d; margin: 8px 0; }
+.game-result .vs { font-size: 34px; letter-spacing: 6px; }
+.stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 12px; }
+.stat-grid div { padding: 10px; border-radius: 12px; background: #ffffff0d; text-align: center; font-size: 11px; color: var(--muted); }
+.stat-grid b { display: block; font-size: 20px; color: var(--text, #fff); }
+.admin-list { font-size: 13px; margin: 0 0 10px; padding-left: 18px; }
 .verified { color: #60a5fa; }
 
 /* Buddy Lab */
@@ -371,3 +394,8 @@ select.input option { background: var(--card); color: inherit; }
 .report-row:first-child { border-top: 0; }
 .report-row .why { color: var(--muted); }
 .chat-scroll.has-bg { background-size: cover; background-position: center; }
+.coin-chip, .user-chip { white-space: nowrap; }
+@media (max-width: 460px) {
+  #view-home .head-right .level-pill { display: none; }
+  .brand p { display: none; }
+}

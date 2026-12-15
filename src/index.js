@@ -11,6 +11,11 @@ import {
   BOND_LEVELS, BADGES, COUNT_PER_WINDOW, addBond, badgeFor, bondPromptSection, bondView, countChat, getBond, getBonds,
   getChatCounts, nextBadge, scoreMessage,
 } from './progress.js';
+import {
+  ARCADE_REWARD_PER_DAY, CHECKIN_REWARDS, GIFTS, GIFTS_PER_DAY, answerQuiz, buyGift, checkIn, findGift, getWallet,
+  playRps, quizQuestion,
+} from './economy.js';
+import { loadMemory, memorySection, updateMemory } from './memory.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
 import {
@@ -82,7 +87,7 @@ async function handleApi(request, env, url) {
   const user = await currentUser(db, request);
 
   if (path === '/api/me' && method === 'GET') {
-    return json({ user: user ? { ...toUserView(user), isAdmin: isAdmin(env, user) } : null });
+    return json({ user: user ? { ...toUserView(user), isAdmin: isAdmin(env, user), wallet: await getWallet(db, user.id) } : null });
   }
 
   // บัดดี้ของระบบ + บัดดี้สาธารณะที่ผู้ใช้ปั้น + บัดดี้ของฉัน (ดูได้โดยไม่ต้องล็อกอิน)
@@ -158,6 +163,57 @@ async function handleApi(request, env, url) {
     await reportBuddy(db, user, reportMatch[1], body.reason);
     return json({ ok: true });
   }
+  // ---------- เฟส 5: เหรียญ เช็กอิน ของขวัญ Arcade ----------
+  if (path === '/api/shop' && method === 'GET') {
+    return json({ gifts: GIFTS, giftsPerDay: GIFTS_PER_DAY, checkinRewards: CHECKIN_REWARDS, arcadePerDay: ARCADE_REWARD_PER_DAY });
+  }
+  if (path === '/api/checkin' && method === 'POST') {
+    const out = await checkIn(db, user.id);
+    return json({ ...out, wallet: await getWallet(db, user.id) });
+  }
+
+  const arcadeMatch = path.match(/^\/api\/arcade\/(rps|quiz)$/);
+  if (arcadeMatch) {
+    const game = arcadeMatch[1];
+    const body = method === 'POST' ? await readJson(request) : {};
+    const buddy = await getBuddy(db, env, user, body.buddyId || url.searchParams.get('buddyId'));
+    if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+    if (game === 'quiz' && method === 'GET') return json(quizQuestion(buddy));
+    if (method !== 'POST') throw httpError(405, 'ไม่รองรับ');
+    const out = game === 'rps'
+      ? await playRps(db, user.id, body.pick)
+      : await answerQuiz(db, user.id, buddy, body.field, body.choice);
+    const bond = out.bond ? await addBond(db, user.id, buddy.id, out.bond) : null;
+    return json({ ...out, bond, wallet: await getWallet(db, user.id) });
+  }
+
+  // ---------- แผงแอดมิน ----------
+  if (path === '/api/admin/stats' && method === 'GET') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    const day = now() - 86400000;
+    const one = (sql, ...b) => db.prepare(sql).bind(...b).first();
+    const [users, newUsers, made, pub, msgs, active, top, recent] = await Promise.all([
+      one('SELECT COUNT(*) AS n FROM users'),
+      one('SELECT COUNT(*) AS n FROM users WHERE created_at > ?', day),
+      one('SELECT COUNT(*) AS n FROM buddies'),
+      one("SELECT COUNT(*) AS n FROM buddies WHERE visibility = 'public' AND status = 'active'"),
+      one("SELECT COUNT(*) AS n FROM messages WHERE role = 'user' AND created_at > ?", day),
+      one("SELECT COUNT(DISTINCT c.user_id) AS n FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.role = 'user' AND m.created_at > ?", day),
+      db.prepare('SELECT buddy_id, chats FROM buddy_stats ORDER BY chats DESC LIMIT 10').all(),
+      db.prepare('SELECT u.username, u.display_name, u.created_at, COALESCE(w.coins, 0) AS coins FROM users u LEFT JOIN wallets w ON w.user_id = u.id ORDER BY u.created_at DESC LIMIT 15').all(),
+    ]);
+    const topList = [];
+    for (const r of top.results) {
+      const b = await getBuddy(db, env, user, r.buddy_id);
+      topList.push({ id: r.buddy_id, name: b?.name || r.buddy_id, emoji: b?.emoji || '', chats: r.chats, badge: badgeFor(r.chats) });
+    }
+    return json({
+      users: users.n, newUsers: newUsers.n, buddies: made.n, publicBuddies: pub.n, messages24h: msgs.n, activeUsers24h: active.n,
+      top: topList,
+      recentUsers: recent.results.map((u) => ({ username: u.username, displayName: u.display_name, createdAt: u.created_at, coins: u.coins })),
+    });
+  }
+
   if (path === '/api/admin/reports' && method === 'GET') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
     return json({ reports: await listReports(db) });
@@ -230,7 +286,7 @@ async function handleApi(request, env, url) {
     return json({ chat: await chatWithMessages(db, id) }, 201);
   }
 
-  const chatMatch = path.match(/^\/api\/chats\/([a-f0-9]{24})(\/messages|\/regenerate)?$/);
+  const chatMatch = path.match(/^\/api\/chats\/([a-f0-9]{24})(\/messages|\/regenerate|\/gift)?$/);
   if (chatMatch) {
     const [, chatId, action] = chatMatch;
     const chat = await db.prepare('SELECT * FROM chats WHERE id = ? AND user_id = ?').bind(chatId, user.id).first();
@@ -251,6 +307,7 @@ async function handleApi(request, env, url) {
       await db.batch([
         db.prepare('DELETE FROM messages WHERE chat_id = ?').bind(chatId),
         db.prepare('DELETE FROM chats WHERE id = ?').bind(chatId),
+        db.prepare('DELETE FROM chat_memory WHERE chat_id = ?').bind(chatId),
       ]);
       return json({ ok: true });
     }
@@ -270,6 +327,20 @@ async function handleApi(request, env, url) {
       ]);
       const bond = await addBond(db, user.id, buddy.id, delta);
       return json({ ...out, bond, count });
+    }
+
+    // ให้ของขวัญบัดดี้: หักเหรียญ เพิ่มความสนิท แล้วบัดดี้ตอบรับในบท
+    if (action === '/gift' && method === 'POST') {
+      const body = await readJson(request);
+      const gift = findGift(body.item);
+      if (!gift) throw httpError(400, 'ไม่พบของขวัญชิ้นนี้');
+      await enforceDailyLimit(db, env, user.id);
+      await buyGift(db, user.id, buddy.id, gift);
+      await db.prepare('INSERT INTO messages (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)')
+        .bind(chatId, 'user', `*ยื่น${gift.emoji} ${gift.name}ให้ ${buddy.name}*`, now()).run();
+      const bond = await addBond(db, user.id, buddy.id, gift.bond);
+      const out = await replyAndSave(db, env, user, buddy, chatId);
+      return json({ ...out, bond, gift, wallet: await getWallet(db, user.id) });
     }
 
     if (action === '/regenerate' && method === 'POST') {
@@ -300,6 +371,7 @@ async function replyAndSave(db, env, user, buddy, chatId) {
   const userName = user.display_name;
   const custom = await customPrompts(db, buddy);
   custom.bond = bondPromptSection(await getBond(db, user.id, buddy.id), userName);
+  custom.memory = memorySection((await loadMemory(db, chatId)).summary, buddy.name, userName);
   const reply = await generateReply(env, buddy, userName, user.level, history, results.length === MAX_HISTORY, custom);
   const t = now();
   await db.batch([
@@ -307,6 +379,8 @@ async function replyAndSave(db, env, user, buddy, chatId) {
       .bind(chatId, 'assistant', reply.text, t),
     db.prepare('UPDATE chats SET preview = ?, updated_at = ? WHERE id = ?').bind(preview(reply.text), t, chatId),
   ]);
+  // สรุปข้อความเก่าเป็นความจำระยะยาว (พลาดได้ ไม่กระทบคำตอบ)
+  await updateMemory(db, env, chatId, buddy, userName, MAX_HISTORY).catch((e) => console.error('memory', e));
   return { reply: reply.text, provider: reply.provider, model: reply.model, chat: await chatWithMessages(db, chatId) };
 }
 
