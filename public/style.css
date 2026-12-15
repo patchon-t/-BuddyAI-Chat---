@@ -284,3 +284,27 @@ body[data-level="4"] .view-chat.active::after {
   .modal { place-items: center; }
   .sheet { border-radius: 24px; }
 }
+
+/* เฟส 2: บัญชีผู้ใช้ */
+.head-right { display: flex; align-items: center; gap: 8px; }
+.user-chip {
+  border: 1px solid var(--line); background: var(--card); border-radius: 999px;
+  padding: 4px 12px; font-size: 13px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.stack { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.tabs { display: flex; gap: 6px; background: var(--bg); padding: 4px; border-radius: 12px; margin-top: 4px; }
+.tabs button { flex: 1; border: 0; background: transparent; padding: 8px; border-radius: 9px; color: var(--muted); font-weight: 600; }
+.tabs button[aria-selected="true"] { background: var(--card); color: var(--text); }
+.form-error { color: #fca5a5; font-size: 13px; margin: 0; }
+details.panel summary { cursor: pointer; margin: 0; }
+.gate-card .sheet-close { position: absolute; top: 10px; right: 10px; }
+.loading { color: var(--muted); text-align: center; padding: 24px 0; }
+
+/* ปุ่ม Google */
+.google-btn {
+  display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 14px;
+  background: #fff; color: #1f1f1f; text-decoration: none; border: 1px solid #dadce0;
+}
+.google-btn:hover { background: #f8f9fa; }
+.divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin-top: 14px; }
+.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }

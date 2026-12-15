@@ -15,3 +15,11 @@ PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom
 # ค่าสำหรับเว็บทดลอง (preview) ที่ Cloudflare สร้างให้ทุก Pull Request
 [previews.vars]
 PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"
+
+# ฐานข้อมูล D1 — ไม่ต้องใส่ database_id: wrangler จะสร้างฐานข้อมูลให้เองตอน deploy ครั้งแรก
+[[d1_databases]]
+binding = "DB"
+database_name = "buddyai-db"
+
+# หมายเหตุ: เว็บทดลอง (preview) ของ Pull Request ไม่มีฐานข้อมูล
+# เพราะ wrangler preview ยังสร้าง D1 ให้อัตโนมัติไม่ได้ จึงใช้ดูหน้าตาได้อย่างเดียว ล็อกอินไม่ได้

@@ -1,9 +1,16 @@
 import { BUDDIES, findBuddy } from './buddies.js';
-import { LEVELS, buildSystemPrompt, fillVars } from './prompt.js';
+import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt } from './prompt.js';
 import { activeModel, chatWithFallback, configuredProviders } from './providers.js';
+import { check, forceFormat, isSafetyMessage, normalize } from './format.js';
+import { ensureSchema, newId, now } from './db.js';
+import { finishGoogleLogin, googleEnabled, startGoogleLogin } from './google.js';
+import {
+  changePassword, clearCookie, createSession, currentUser, login, logout, register, sessionCookie,
+} from './auth.js';
 
-const MAX_HISTORY = 30;      // ส่งให้ AI เฉพาะข้อความล่าสุด (เฟส 4 จะเพิ่มระบบสรุปความจำ)
+const MAX_HISTORY = 30;          // ส่งให้ AI เฉพาะข้อความล่าสุด (เฟส 5 จะเพิ่มระบบสรุปความจำ)
 const MAX_MESSAGE_LEN = 2000;
+const DEFAULT_DAILY_LIMIT = 300; // จำนวนข้อความต่อผู้ใช้ต่อ 24 ชม. (กันโควตา AI หมด)
 
 export default {
   async fetch(request, env) {
@@ -12,7 +19,8 @@ export default {
       try {
         return await handleApi(request, env, url);
       } catch (e) {
-        return json({ error: e.message || 'เซิร์ฟเวอร์ผิดพลาด' }, e.status || 500);
+        if (!e.status) console.error(e);
+        return json({ error: e.status ? e.message : 'เซิร์ฟเวอร์ผิดพลาด ลองใหม่อีกครั้ง' }, e.status || 500);
       }
     }
     return env.ASSETS.fetch(request);
@@ -21,80 +29,258 @@ export default {
 
 async function handleApi(request, env, url) {
   const path = url.pathname;
+  const method = request.method;
 
-  if (path === '/api/buddies' && request.method === 'GET') {
-    return json({ buddies: BUDDIES });
+  // กันเว็บอื่นส่งคำขอแทนผู้ใช้ (CSRF)
+  if (method !== 'GET') {
+    const origin = request.headers.get('Origin');
+    if (origin && new URL(origin).host !== url.host) throw httpError(403, 'ไม่อนุญาต');
   }
 
-  if (path === '/api/status' && request.method === 'GET') {
+  // ---------- ไม่ต้องใช้ฐานข้อมูล ----------
+  if (path === '/api/buddies' && method === 'GET') {
+    return json({ buddies: BUDDIES.map(publicBuddy) });
+  }
+  if (path === '/api/status' && method === 'GET') {
     const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: activeModel(p) }));
-    return json({ providers, demo: providers.length === 0, levels: LEVELS });
+    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env) });
   }
 
-  if (path === '/api/chat' && request.method === 'POST') {
-    const body = await request.json().catch(() => null);
-    if (!body) throw httpError(400, 'ข้อมูลที่ส่งมาไม่ถูกต้อง');
+  // ---------- บัญชีผู้ใช้ ----------
+  const db = env.DB;
+  await ensureSchema(db);
 
+  if (path === '/api/auth/google' && method === 'GET') return startGoogleLogin(request, env);
+  if (path === '/api/auth/google/callback' && method === 'GET') return finishGoogleLogin(request, env, db);
+
+  if (path === '/api/auth/register' && method === 'POST') {
+    const body = await readJson(request);
+    const userId = await register(db, body);
+    const token = await createSession(db, userId);
+    return json({ user: await userView(db, userId) }, 201, { 'Set-Cookie': sessionCookie(token, request) });
+  }
+  if (path === '/api/auth/login' && method === 'POST') {
+    const body = await readJson(request);
+    const userId = await login(db, body);
+    const token = await createSession(db, userId);
+    return json({ user: await userView(db, userId) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
+  }
+  if (path === '/api/auth/logout' && method === 'POST') {
+    await logout(db, request);
+    return json({ ok: true }, 200, { 'Set-Cookie': clearCookie(request) });
+  }
+
+  const user = await currentUser(db, request);
+
+  if (path === '/api/me' && method === 'GET') {
+    return json({ user: user ? toUserView(user) : null });
+  }
+
+  if (!user) throw httpError(401, 'กรุณาเข้าสู่ระบบก่อน');
+
+  if (path === '/api/me' && method === 'PATCH') {
+    const body = await readJson(request);
+    if (body.displayName !== undefined) {
+      const d = String(body.displayName).replace(/[{}<>]/g, '').trim();
+      if (d.length < 1 || d.length > 40) throw httpError(400, 'ชื่อที่ใช้ในเรื่องต้องยาว 1–40 ตัวอักษร');
+      await db.prepare('UPDATE users SET display_name = ? WHERE id = ?').bind(d, user.id).run();
+    }
+    if (body.level !== undefined) {
+      const lv = Number(body.level);
+      if (!LEVELS[lv]) throw httpError(400, 'ระดับการคุยไม่ถูกต้อง');
+      await db.prepare('UPDATE users SET level = ? WHERE id = ?').bind(lv, user.id).run();
+    }
+    return json({ user: await userView(db, user.id) });
+  }
+
+  if (path === '/api/me/password' && method === 'POST') {
+    const body = await readJson(request);
+    await changePassword(db, user.id, body.oldPassword, body.newPassword);
+    return json({ ok: true }, 200, { 'Set-Cookie': clearCookie(request) });
+  }
+
+  // ---------- แชท ----------
+  if (path === '/api/chats' && method === 'GET') {
+    const { results } = await db
+      .prepare('SELECT id, buddy_id, preview, created_at, updated_at FROM chats WHERE user_id = ? ORDER BY updated_at DESC LIMIT 100')
+      .bind(user.id)
+      .all();
+    return json({ chats: results.map(chatView) });
+  }
+
+  if (path === '/api/chats' && method === 'POST') {
+    const body = await readJson(request);
     const buddy = findBuddy(body.buddyId);
     if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+    const id = newId();
+    const t = now();
+    await db.batch([
+      db.prepare('INSERT INTO chats (id, user_id, buddy_id, preview, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(id, user.id, buddy.id, preview(fillVars(buddy.firstMessage, user.display_name, buddy.name)), t, t),
+      db.prepare('INSERT INTO messages (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)')
+        .bind(id, 'assistant', buddy.firstMessage, t),
+    ]);
+    return json({ chat: await chatWithMessages(db, id) }, 201);
+  }
 
-    const userName = cleanName(body.userName);
-    const level = LEVELS[body.level] ? Number(body.level) : 1;
-    const messages = cleanMessages(body.messages);
-    if (!messages.length || messages[messages.length - 1].role !== 'user') {
-      throw httpError(400, 'ต้องมีข้อความของผู้ใช้เป็นข้อความล่าสุด');
+  const chatMatch = path.match(/^\/api\/chats\/([a-f0-9]{24})(\/messages|\/regenerate)?$/);
+  if (chatMatch) {
+    const [, chatId, action] = chatMatch;
+    const chat = await db.prepare('SELECT * FROM chats WHERE id = ? AND user_id = ?').bind(chatId, user.id).first();
+    if (!chat) throw httpError(404, 'ไม่พบแชทนี้');
+    const buddy = findBuddy(chat.buddy_id);
+    if (!buddy) throw httpError(404, 'บัดดี้ตัวนี้ถูกลบไปแล้ว');
+
+    if (!action && method === 'GET') return json({ chat: await chatWithMessages(db, chatId) });
+
+    if (!action && method === 'DELETE') {
+      await db.batch([
+        db.prepare('DELETE FROM messages WHERE chat_id = ?').bind(chatId),
+        db.prepare('DELETE FROM chats WHERE id = ?').bind(chatId),
+      ]);
+      return json({ ok: true });
     }
 
-    const recent = messages.slice(-MAX_HISTORY);
-    // ใส่ข้อความแรกของบัดดี้ไว้เสมอ เพื่อให้ AI จำจุดเริ่มเรื่องได้แม้แชทยาว
-    const opening = { role: 'assistant', content: fillVars(buddy.firstMessage, userName, buddy.name) };
-    const history = messages.length > MAX_HISTORY ? [opening, ...recent] : recent;
-
-    if (configuredProviders(env).length === 0) {
-      return json({ reply: demoReply(buddy, userName, level), provider: 'demo', model: 'demo' });
+    if (action === '/messages' && method === 'POST') {
+      const body = await readJson(request);
+      const text = String(body.text || '').trim().slice(0, MAX_MESSAGE_LEN);
+      if (!text) throw httpError(400, 'พิมพ์ข้อความก่อนส่ง');
+      await enforceDailyLimit(db, env, user.id);
+      await db.prepare('INSERT INTO messages (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)')
+        .bind(chatId, 'user', text, now()).run();
+      return json(await replyAndSave(db, env, user, buddy, chatId));
     }
 
-    const system = buildSystemPrompt(buddy, userName, level);
-    const result = await chatWithFallback(env, system, history);
-    return json({ reply: cleanReply(result.text, buddy.name), provider: result.provider, model: result.model });
+    if (action === '/regenerate' && method === 'POST') {
+      const last = await db.prepare('SELECT id, role FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 2').bind(chatId).all();
+      const [newest, before] = last.results;
+      // ตอบใหม่ได้เฉพาะคำตอบล่าสุดของบัดดี้ (ไม่ใช่คำทักแรก) หรือเมื่อข้อความล่าสุดเป็นของผู้ใช้ที่ยังไม่มีคำตอบ
+      if (newest?.role === 'assistant' && before) {
+        await db.prepare('DELETE FROM messages WHERE id = ?').bind(newest.id).run();
+      } else if (newest?.role !== 'user') {
+        throw httpError(400, 'ยังไม่มีคำตอบให้สุ่มใหม่');
+      }
+      await enforceDailyLimit(db, env, user.id);
+      return json(await replyAndSave(db, env, user, buddy, chatId));
+    }
   }
 
   throw httpError(404, 'ไม่พบ API นี้');
 }
 
-function cleanName(name) {
-  const s = String(name || '').replace(/[{}]/g, '').trim().slice(0, 40);
-  return s || 'เพื่อน';
+/* ---------- สร้างคำตอบของบัดดี้ ---------- */
+
+async function replyAndSave(db, env, user, buddy, chatId) {
+  const { results } = await db
+    .prepare('SELECT role, content FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT ?')
+    .bind(chatId, MAX_HISTORY)
+    .all();
+  const history = results.reverse();
+  const userName = user.display_name;
+  const reply = await generateReply(env, buddy, userName, user.level, history, results.length === MAX_HISTORY);
+  const t = now();
+  await db.batch([
+    db.prepare('INSERT INTO messages (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)')
+      .bind(chatId, 'assistant', reply.text, t),
+    db.prepare('UPDATE chats SET preview = ?, updated_at = ? WHERE id = ?').bind(preview(reply.text), t, chatId),
+  ]);
+  return { reply: reply.text, provider: reply.provider, model: reply.model, chat: await chatWithMessages(db, chatId) };
 }
 
-function cleanMessages(list) {
-  if (!Array.isArray(list)) return [];
-  return list
-    .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-    .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_MESSAGE_LEN) }))
-    .filter((m) => m.content.trim());
+export async function generateReply(env, buddy, userName, level, history, truncated = false) {
+  const fill = (t) => fillVars(t, userName, buddy.name);
+  const messages = history.map((m) => ({ role: m.role, content: m.role === 'assistant' ? fill(m.content) : m.content }));
+
+  // แชทยาวจนตัดข้อความเก่าออก: ใส่คำทักแรกไว้ให้ AI ยังจำจุดเริ่มเรื่องได้
+  if (truncated || messages[0]?.role !== 'assistant') messages.unshift({ role: 'assistant', content: fill(buddy.firstMessage) });
+
+  if (configuredProviders(env).length === 0) {
+    return { text: demoReply(buddy, userName, level), provider: 'demo', model: 'demo' };
+  }
+
+  const last = messages[messages.length - 1];
+  if (last.role === 'user') last.content += formatReminder(buddy, userName);
+
+  const system = buildSystemPrompt(buddy, userName, level);
+  const result = await chatWithFallback(env, system, messages);
+  let text = normalize(result.text, buddy.name);
+
+  // คำตอบหลุดรูปแบบ: ให้ AI จัดรูปแบบใหม่ 1 ครั้ง ถ้ายังไม่ผ่านค่อยซ่อมเอง
+  if (!check(text).ok && !isSafetyMessage(text)) {
+    try {
+      const fixed = await chatWithFallback(env, repairPrompt(buddy, userName), [{ role: 'user', content: text }], { temperature: 0.2 });
+      const candidate = normalize(fixed.text, buddy.name);
+      if (check(candidate).ok) text = candidate;
+    } catch {
+      // ใช้ตัวซ่อมด้านล่างแทน
+    }
+    if (!check(text).ok) text = forceFormat(text, buddy.name);
+  }
+  return { text, provider: result.provider, model: result.model };
 }
 
-// ตัดชื่อตัวละครที่บางโมเดลชอบใส่นำหน้า เช่น "ธาม: ..."
-function cleanReply(text, charName) {
-  return text.replace(new RegExp(`^\\s*\\**${escapeRe(charName)}\\**\\s*[:：]\\s*`), '').trim();
+async function enforceDailyLimit(db, env, userId) {
+  const limit = Number(env.DAILY_MESSAGE_LIMIT) || DEFAULT_DAILY_LIMIT;
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM messages m JOIN chats c ON c.id = m.chat_id
+       WHERE c.user_id = ? AND m.role = 'user' AND m.created_at > ?`,
+    )
+    .bind(userId, now() - 86400000)
+    .first();
+  if (row.n >= limit) throw httpError(429, `วันนี้ส่งข้อความครบ ${limit} ข้อความแล้ว พักก่อนแล้วกลับมาคุยใหม่นะ`);
 }
 
-function escapeRe(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/* ---------- ตัวช่วย ---------- */
+
+function publicBuddy(b) {
+  const { speech, ...rest } = b;
+  return rest;
+}
+
+async function userView(db, id) {
+  const u = await db.prepare("SELECT id, username, display_name, level, pass_hash != '' AS has_password, google_sub IS NOT NULL AS has_google FROM users WHERE id = ?").bind(id).first();
+  return toUserView(u);
+}
+
+function toUserView(u) {
+  return { id: u.id, username: u.username, displayName: u.display_name, level: u.level, hasPassword: !!u.has_password, hasGoogle: !!u.has_google };
+}
+
+function chatView(c) {
+  return { id: c.id, buddyId: c.buddy_id, preview: c.preview, createdAt: c.created_at, updatedAt: c.updated_at };
+}
+
+async function chatWithMessages(db, chatId) {
+  const chat = await db.prepare('SELECT id, buddy_id, preview, created_at, updated_at FROM chats WHERE id = ?').bind(chatId).first();
+  const { results } = await db
+    .prepare('SELECT id, role, content, created_at FROM messages WHERE chat_id = ? ORDER BY id')
+    .bind(chatId)
+    .all();
+  return { ...chatView(chat), messages: results.map((m) => ({ id: m.id, role: m.role, content: m.content, createdAt: m.created_at })) };
+}
+
+function preview(text) {
+  return String(text).replace(/[*"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+async function readJson(request) {
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== 'object') throw httpError(400, 'ข้อมูลที่ส่งมาไม่ถูกต้อง');
+  return body;
 }
 
 // โหมดเดโม: ยังไม่ได้ตั้ง API key — ตอบตัวอย่างเพื่อให้ทดสอบหน้าตาแอปได้
 function demoReply(buddy, userName, level) {
   const lines = {
     1: `"${userName}... ดีใจนะที่มาคุยด้วย"`,
-    2: `"หึ... คิดว่าพูดแบบนั้นแล้วผมจะใจอ่อนเหรอ ${userName}"`,
-    3: `"มีเรื่องหนึ่งที่ฉันยังไม่เคยบอกเธอ ${userName}... แต่คืนนี้อาจถึงเวลาแล้ว"`,
+    2: `"หึ... คิดว่าพูดแบบนั้นแล้วจะใจอ่อนเหรอ ${userName}"`,
+    3: `"มีเรื่องหนึ่งที่ยังไม่เคยบอก ${userName}... แต่คืนนี้อาจถึงเวลาแล้ว"`,
     4: `"เงียบก่อน ${userName}... ได้ยินเสียงนั่นไหม มีคนตามเรามา"`,
   };
   return (
     `*${buddy.name} เอียงคอมองคุณครู่หนึ่ง แล้วยิ้มมุมปาก*\n` +
-    `${lines[level]}\n` +
+    `${lines[level] || lines[1]}\n` +
     `*(โหมดเดโม: แอดมินยังไม่ได้ตั้ง API key บัดดี้จึงตอบได้แค่ข้อความตัวอย่าง)*`
   );
 }
@@ -105,9 +291,9 @@ function httpError(status, message) {
   return e;
 }
 
-function json(data, status = 200) {
+function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers },
   });
 }
