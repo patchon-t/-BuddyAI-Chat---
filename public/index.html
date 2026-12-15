@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Buddy AI — เพื่อนคู่หูคู่ใจทุกเวลา</title>
   <meta name="theme-color" content="#141019">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Buddy AI">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&family=Mitr:wght@500;600&display=swap">
   <link rel="stylesheet" href="style.css">
@@ -35,6 +40,13 @@
         <input id="search" type="search" placeholder="ค้นหาบัดดี้ ชื่อ แท็ก หรืออาชีพ…" autocomplete="off">
       </div>
       <h2 class="section-title">ลานบัดดี้</h2>
+      <div class="sort-tabs" id="sort-tabs" role="tablist">
+        <button type="button" class="active" data-sort="all">✨ ทั้งหมด</button>
+        <button type="button" data-sort="hot">🔥 ยอดนิยม</button>
+        <button type="button" data-sort="new">🆕 มาใหม่</button>
+        <button type="button" data-sort="bond">💞 สนิทที่สุด</button>
+        <button type="button" data-sort="award">👑 ได้รางวัล</button>
+      </div>
       <div id="buddy-grid" class="grid"></div>
     </section>
 
@@ -249,6 +261,7 @@
         <div class="row-btns">
           <button class="btn btn-ghost" id="bm-edit" type="button" hidden>✏️ แก้ไขบัดดี้</button>
           <button class="btn btn-ghost" id="bm-report" type="button" hidden>🚩 รายงานบัดดี้</button>
+          <button class="btn btn-ghost" id="bm-share" type="button">🔗 แชร์บัดดี้</button>
         </div>
       </div>
       <div class="sheet-actions">
