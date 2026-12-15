@@ -299,7 +299,7 @@ function enterChat(chat, fallback = null, bond = null) {
   const buddy = buddies.find((x) => x.id === chat.buddyId) || fallback;
   if (!buddy) return toast('ไม่พบบัดดี้ตัวนี้');
   current = { buddy, chat };
-  renderBond(bond || buddy.bond || { points: 0, emoji: '👋', name: 'Stranger' });
+  renderBond(bond || buddy.bond || { points: 0, emoji: '👋', name: 'คนรู้จัก' });
   closeModal();
   $('#chat-avatar').innerHTML = portrait(buddy, 'head');
   $('#chat-name').textContent = buddy.name;
@@ -409,7 +409,7 @@ let bondInfo = null;
 async function showBondInfo() {
   if (!current) return;
   try { bondInfo = bondInfo || await api('/api/progress/info'); } catch (e) { return toast(e.message); }
-  const now = current.buddy.bond || { id: 'stranger', points: 0 };
+  const now = current.buddy.bond || { id: 'known', points: 0 };
   openInfoSheet(
     `💞 ความสนิทกับ ${esc(current.buddy.name)}: ${now.points} แต้ม`,
     `<p class="hint">คุยอย่างใส่ใจ ความสนิทจะเพิ่มขึ้น ถ้ากวนหรือพูดแรง ความสัมพันธ์จะลดลง บัดดี้จะเปลี่ยนท่าทีตามระดับ</p>
