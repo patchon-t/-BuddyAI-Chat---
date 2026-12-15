@@ -16,6 +16,7 @@ let current = null;     // { buddy, chat }
 let sending = false;
 let afterLogin = null;  // งานที่รอทำหลังล็อกอิน
 let authMode = 'login';
+let googleLogin = false;
 
 /* ---------- ข้อมูลในเครื่อง (แค่สถานะหน้าแจ้งเตือน) ---------- */
 function loadLocal() {
@@ -369,6 +370,12 @@ function renderSettings() {
   $('#settings-user').hidden = !me;
   if (!me) return;
   $('#acc-username').textContent = me.username;
+  $('#acc-google').hidden = !me.hasGoogle;
+  // บัญชี Google ที่ยังไม่มีรหัสผ่าน: ตั้งรหัสใหม่ได้โดยไม่ต้องใส่รหัสเดิม
+  const pw = $('#pw-form');
+  pw.oldPassword.hidden = !me.hasPassword;
+  pw.oldPassword.required = me.hasPassword;
+  $('#pw-title').textContent = me.hasPassword ? 'เปลี่ยนรหัสผ่าน' : 'ตั้งรหัสผ่าน (ใช้เข้าสู่ระบบด้วยชื่อผู้ใช้ได้ด้วย)';
   $('#user-name').value = me.displayName;
   $('#level-options').innerHTML = Object.entries(LEVELS).map(([id, lv]) => `
     <button class="level-opt" role="radio" aria-checked="${Number(id) === level()}" data-level="${id}" type="button">
@@ -481,6 +488,9 @@ async function init() {
     const [b, s, m] = await Promise.all([api('/api/buddies'), api('/api/status'), api('/api/me').catch(() => ({ user: null }))]);
     buddies = b.buddies || [];
     $('#demo-banner').hidden = !s.demo;
+    googleLogin = !!s.googleLogin;
+    $('#google-login').hidden = !googleLogin;
+    $('#google-divider').hidden = !googleLogin;
     setMe(m.user);
   } catch {
     $('#buddy-grid').innerHTML = '<p class="empty">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองรีเฟรชอีกครั้ง</p>';
@@ -488,6 +498,21 @@ async function init() {
   }
   renderGrid();
   await refreshChats();
+  handleGoogleReturn();
+}
+
+// กลับมาจากหน้า Google: แสดงผลแล้วลบพารามิเตอร์ออกจากลิงก์
+function handleGoogleReturn() {
+  const q = new URLSearchParams(location.search);
+  if (q.has('login') && me) toast(`ยินดีต้อนรับ ${me.displayName} 🎉`);
+  if (q.has('login_error')) openAuthWithError(q.get('login_error'));
+  if (q.has('login') || q.has('login_error')) history.replaceState(null, '', location.pathname);
+}
+
+function openAuthWithError(message) {
+  openAuth('login');
+  $('#auth-error').textContent = message;
+  $('#auth-error').hidden = false;
 }
 
 init();

@@ -69,6 +69,9 @@ export async function login(db, { username, password }) {
     await hashPassword(String(password || ''));   // ใช้เวลาเท่ากัน ไม่ให้เดาได้ว่ามีชื่อนี้ไหม
     throw httpError(401, 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
   }
+  if (!user.pass_hash) {
+    throw httpError(401, 'บัญชีนี้สมัครด้วย Google กรุณากด "เข้าสู่ระบบด้วย Google"');
+  }
   if (user.locked_until > now()) {
     const mins = Math.ceil((user.locked_until - now()) / 60000);
     throw httpError(429, `ใส่รหัสผิดหลายครั้ง ลองใหม่ในอีก ${mins} นาที`);
@@ -117,7 +120,7 @@ export async function currentUser(db, request) {
   if (!token) return null;
   const row = await db
     .prepare(
-      `SELECT u.id, u.username, u.display_name, u.level FROM sessions s
+      `SELECT u.id, u.username, u.display_name, u.level, u.pass_hash != '' AS has_password, u.google_sub IS NOT NULL AS has_google FROM sessions s
        JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`,
     )
     .bind(await sha256(token), now())
@@ -132,8 +135,11 @@ export async function logout(db, request) {
 
 export async function changePassword(db, userId, oldPassword, newPassword) {
   const user = await db.prepare('SELECT pass_hash, pass_salt FROM users WHERE id = ?').bind(userId).first();
-  const { hash } = await hashPassword(String(oldPassword || ''), user.pass_salt);
-  if (!safeEqual(hash, user.pass_hash)) throw httpError(401, 'รหัสผ่านเดิมไม่ถูกต้อง');
+  // บัญชีที่สมัครด้วย Google ยังไม่มีรหัสผ่าน: ตั้งรหัสใหม่ได้เลยโดยไม่ต้องใส่รหัสเดิม
+  if (user.pass_hash) {
+    const { hash } = await hashPassword(String(oldPassword || ''), user.pass_salt);
+    if (!safeEqual(hash, user.pass_hash)) throw httpError(401, 'รหัสผ่านเดิมไม่ถูกต้อง');
+  }
   const p = String(newPassword || '');
   if (p.length < 8 || p.length > 128) throw httpError(400, 'รหัสผ่านใหม่ต้องยาว 8–128 ตัวอักษร');
   const next = await hashPassword(p);

@@ -299,3 +299,12 @@ body[data-level="4"] .view-chat.active::after {
 details.panel summary { cursor: pointer; margin: 0; }
 .gate-card .sheet-close { position: absolute; top: 10px; right: 10px; }
 .loading { color: var(--muted); text-align: center; padding: 24px 0; }
+
+/* ปุ่ม Google */
+.google-btn {
+  display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 14px;
+  background: #fff; color: #1f1f1f; text-decoration: none; border: 1px solid #dadce0;
+}
+.google-btn:hover { background: #f8f9fa; }
+.divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin-top: 14px; }
+.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }

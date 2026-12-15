@@ -3,6 +3,7 @@ import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt } fro
 import { activeModel, chatWithFallback, configuredProviders } from './providers.js';
 import { check, forceFormat, isSafetyMessage, normalize } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
+import { finishGoogleLogin, googleEnabled, startGoogleLogin } from './google.js';
 import {
   changePassword, clearCookie, createSession, currentUser, login, logout, register, sessionCookie,
 } from './auth.js';
@@ -42,12 +43,15 @@ async function handleApi(request, env, url) {
   }
   if (path === '/api/status' && method === 'GET') {
     const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: activeModel(p) }));
-    return json({ providers, demo: providers.length === 0, database: !!env.DB });
+    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env) });
   }
 
   // ---------- บัญชีผู้ใช้ ----------
   const db = env.DB;
   await ensureSchema(db);
+
+  if (path === '/api/auth/google' && method === 'GET') return startGoogleLogin(request, env);
+  if (path === '/api/auth/google/callback' && method === 'GET') return finishGoogleLogin(request, env, db);
 
   if (path === '/api/auth/register' && method === 'POST') {
     const body = await readJson(request);
@@ -235,12 +239,12 @@ function publicBuddy(b) {
 }
 
 async function userView(db, id) {
-  const u = await db.prepare('SELECT id, username, display_name, level FROM users WHERE id = ?').bind(id).first();
+  const u = await db.prepare("SELECT id, username, display_name, level, pass_hash != '' AS has_password, google_sub IS NOT NULL AS has_google FROM users WHERE id = ?").bind(id).first();
   return toUserView(u);
 }
 
 function toUserView(u) {
-  return { id: u.id, username: u.username, displayName: u.display_name, level: u.level };
+  return { id: u.id, username: u.username, displayName: u.display_name, level: u.level, hasPassword: !!u.has_password, hasGoogle: !!u.has_google };
 }
 
 function chatView(c) {

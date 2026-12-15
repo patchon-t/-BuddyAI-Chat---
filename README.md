@@ -4,6 +4,7 @@
 
 ## ✅ เฟส 2 (เวอร์ชันนี้)
 - สมัครสมาชิก / เข้าสู่ระบบ / ออกจากระบบ / เปลี่ยนรหัสผ่าน
+- เข้าสู่ระบบด้วย Google (ปุ่มขึ้นเมื่อตั้งค่า Google แล้ว ดูหัวข้อด้านล่าง)
   (รหัสผ่านเข้ารหัสด้วย PBKDF2, ใส่รหัสผิด 5 ครั้งล็อก 15 นาที)
 - แชทเก็บในฐานข้อมูล D1 เปิดเครื่องไหนก็เห็นแชทเดิม
 - ชื่อในเรื่อง (`{{user}}`) และระดับการคุยเก็บในบัญชี
@@ -24,6 +25,18 @@
 - หน้าแจ้งเตือน 13+ ก่อนเข้าแอป
 - ยังไม่มี API key ก็เปิดดูได้ (โหมดเดโม)
 
+
+## 🔐 เปิดการเข้าสู่ระบบด้วย Google
+1. ไปที่ console.cloud.google.com → สร้างโปรเจกต์ (ชื่ออะไรก็ได้)
+2. **APIs & Services → OAuth consent screen**: เลือก External, ใส่ชื่อแอป Buddy AI และอีเมลติดต่อ แล้วกด **Publish app**
+3. **APIs & Services → Credentials → Create Credentials → OAuth client ID**
+   - Application type: **Web application**
+   - Authorized redirect URIs: `https://<ชื่อ worker>.<ชื่อบัญชี>.workers.dev/api/auth/google/callback`
+4. คัดลอก Client ID และ Client secret ไปใส่ใน Cloudflare (Settings → Variables and Secrets) แบบ **Secret**
+   - `GOOGLE_CLIENT_ID`
+   - `GOOGLE_CLIENT_SECRET`
+
+แอปขอข้อมูลจาก Google แค่ชื่อและรหัสบัญชี (ไม่เก็บอีเมล)
 
 ## 🗄️ ฐานข้อมูล
 ไม่ต้องสร้างเอง: ตอน deploy ครั้งแรก wrangler จะสร้าง D1 ชื่อ `buddyai-db` ให้อัตโนมัติ
@@ -71,6 +84,7 @@ npm run dev                      # เปิด http://localhost:8787
 ```
 src/index.js       เซิร์ฟเวอร์ (API: /api/auth/*, /api/me, /api/chats/*, /api/buddies, /api/status)
 src/auth.js        สมัคร / ล็อกอิน / session
+src/google.js      เข้าสู่ระบบด้วย Google
 src/db.js          สร้างตารางในฐานข้อมูล D1
 src/format.js      ตรวจและซ่อมรูปแบบ *การกระทำ* + "คำพูด"
 src/providers.js   ต่อ AI หลายเจ้า + สลับเจ้าอัตโนมัติ

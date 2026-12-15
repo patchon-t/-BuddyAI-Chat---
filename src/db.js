@@ -10,6 +10,7 @@ const SCHEMA = [
     level INTEGER NOT NULL DEFAULT 1,
     failed_logins INTEGER NOT NULL DEFAULT 0,
     locked_until INTEGER NOT NULL DEFAULT 0,
+    google_sub TEXT,
     created_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
@@ -47,7 +48,12 @@ export function ensureSchema(db) {
     throw e;
   }
   if (!ready) {
-    ready = db.batch(SCHEMA.map((sql) => db.prepare(sql))).catch((err) => {
+    ready = (async () => {
+      await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
+      // ฐานข้อมูลที่สร้างก่อนมีการล็อกอินด้วย Google: เพิ่มคอลัมน์ (ถ้ามีอยู่แล้วจะ error ซึ่งไม่เป็นไร)
+      try { await db.prepare('ALTER TABLE users ADD COLUMN google_sub TEXT').run(); } catch {}
+      await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
+    })().catch((err) => {
       ready = null;
       throw err;
     });
