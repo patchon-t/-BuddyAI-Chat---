@@ -1,0 +1,18 @@
+# คัดลอกไฟล์นี้เป็น .dev.vars แล้วใส่ key ของเจ้าที่มี (ไม่ต้องใส่ครบทุกเจ้า)
+# ห้ามอัปโหลด .dev.vars ขึ้น GitHub
+GEMINI_API_KEY=
+GROQ_API_KEY=
+OPENROUTER_API_KEY=
+CEREBRAS_API_KEY=
+MISTRAL_API_KEY=
+OPENAI_API_KEY=
+DEEPSEEK_API_KEY=
+
+# เจ้าอื่นที่เป็นแบบ OpenAI-compatible
+CUSTOM_API_KEY=
+CUSTOM_BASE_URL=
+CUSTOM_MODEL=
+
+# เปลี่ยนโมเดลได้ เช่น
+# GEMINI_MODEL=gemini-2.5-flash
+# GROQ_MODEL=llama-3.3-70b-versatile

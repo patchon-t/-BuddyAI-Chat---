@@ -1,0 +1,13 @@
+name = "buddy-ai"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# หน้าเว็บในโฟลเดอร์ public — ส่วน /api/* ให้ Worker ตอบก่อน
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[vars]
+# ลำดับเจ้าที่ใช้ก่อนหลัง (ถ้าเจ้าแรกล่มจะข้ามไปเจ้าถัดไป)
+PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"

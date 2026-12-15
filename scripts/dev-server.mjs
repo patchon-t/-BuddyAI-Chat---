@@ -1,0 +1,55 @@
+// เซิร์ฟเวอร์ทดสอบในเครื่อง (ไม่ต้องติดตั้งอะไร): npm run dev แล้วเปิด http://localhost:8787
+// อ่าน key จากไฟล์ .dev.vars เหมือน wrangler
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { extname, join, normalize, resolve } from 'node:path';
+import worker from '../src/index.js';
+
+const root = resolve(import.meta.dirname, '..');
+const publicDir = join(root, 'public');
+const PORT = Number(process.env.PORT) || 8787;
+
+const env = {};
+const toml = readFileSync(join(root, 'wrangler.toml'), 'utf8');
+const order = toml.match(/^PROVIDER_ORDER\s*=\s*"([^"]*)"/m);
+if (order) env.PROVIDER_ORDER = order[1];
+const varsFile = join(root, '.dev.vars');
+if (existsSync(varsFile)) {
+  for (const line of readFileSync(varsFile, 'utf8').split('\n')) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+    if (m && m[2]) env[m[1]] = m[2].replace(/^"(.*)"$/, '$1');
+  }
+}
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' };
+
+env.ASSETS = {
+  async fetch(req) {
+    let path = decodeURIComponent(new URL(req.url).pathname);
+    if (path.endsWith('/')) path += 'index.html';
+    const file = normalize(join(publicDir, path));
+    if (!file.startsWith(publicDir)) return new Response('Forbidden', { status: 403 });
+    try {
+      return new Response(await readFile(file), { headers: { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream' } });
+    } catch {
+      return new Response('Not found', { status: 404 });
+    }
+  },
+};
+
+http.createServer(async (req, res) => {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const request = new Request(`http://localhost:${PORT}${req.url}`, {
+    method: req.method,
+    headers: req.headers,
+    body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks),
+  });
+  const response = await worker.fetch(request, env);
+  res.writeHead(response.status, Object.fromEntries(response.headers));
+  res.end(Buffer.from(await response.arrayBuffer()));
+}).listen(PORT, () => {
+  const n = Object.keys(env).filter((k) => k.endsWith('_API_KEY')).length;
+  console.log(`Buddy AI: http://localhost:${PORT}  (${n ? n + ' API key' : 'โหมดเดโม ไม่มี API key'})`);
+});
