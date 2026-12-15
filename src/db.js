@@ -37,6 +37,13 @@ const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id, id)`,
   `CREATE INDEX IF NOT EXISTS idx_messages_time ON messages(created_at)`,
+  // System Prompt ที่แก้จากหน้าเว็บ: scope = 'global' (ผู้พัฒนา) หรือ 'buddy:<id>' (ผู้สร้างบัดดี้)
+  `CREATE TABLE IF NOT EXISTS prompts (
+    scope TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
 ];
 
 let ready = null;

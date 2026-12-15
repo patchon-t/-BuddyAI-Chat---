@@ -1,8 +1,9 @@
 import { BUDDIES, findBuddy } from './buddies.js';
-import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt } from './prompt.js';
+import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote } from './prompt.js';
 import { activeModel, chatWithFallback, configuredProviders } from './providers.js';
-import { check, forceFormat, isSafetyMessage, normalize } from './format.js';
+import { check, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, normalize } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
+import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
 import {
   changePassword, clearCookie, createSession, currentUser, login, logout, register, sessionCookie,
@@ -73,7 +74,7 @@ async function handleApi(request, env, url) {
   const user = await currentUser(db, request);
 
   if (path === '/api/me' && method === 'GET') {
-    return json({ user: user ? toUserView(user) : null });
+    return json({ user: user ? { ...toUserView(user), isAdmin: isAdmin(env, user) } : null });
   }
 
   if (!user) throw httpError(401, 'กรุณาเข้าสู่ระบบก่อน');
@@ -97,6 +98,42 @@ async function handleApi(request, env, url) {
     const body = await readJson(request);
     await changePassword(db, user.id, body.oldPassword, body.newPassword);
     return json({ ok: true }, 200, { 'Set-Cookie': clearCookie(request) });
+  }
+
+  // ---------- System Prompt (ผู้พัฒนา / ผู้สร้างบัดดี้) ----------
+  if (path === '/api/prompts' && method === 'GET') {
+    const admin = isAdmin(env, user);
+    const editable = BUDDIES.filter((b) => canEditBuddy(env, user, b));
+    if (!admin && editable.length === 0) throw httpError(403, 'เฉพาะผู้พัฒนาหรือผู้สร้างบัดดี้เท่านั้น');
+    const saved = Object.fromEntries((await listPrompts(db)).map((r) => [r.scope, r.text]));
+    return json({
+      maxLength: MAX_PROMPT_LEN,
+      global: admin ? { text: saved.global || '' } : null,
+      buddies: editable.map((b) => ({ id: b.id, name: b.name, emoji: b.emoji, text: saved[`buddy:${b.id}`] || '' })),
+    });
+  }
+  if (path === '/api/prompts' && method === 'PUT') {
+    const body = await readJson(request);
+    let scope;
+    if (body.scope === 'global') {
+      if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+      scope = 'global';
+    } else {
+      const buddy = findBuddy(body.buddyId);
+      if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+      if (!canEditBuddy(env, user, buddy)) throw httpError(403, 'แก้ได้เฉพาะบัดดี้ที่คุณสร้าง');
+      scope = `buddy:${buddy.id}`;
+    }
+    const text = await savePrompt(db, scope, body.text, user.id);
+    return json({ ok: true, text });
+  }
+  // ดู System Prompt ฉบับเต็มที่ส่งให้ AI จริง (รวมกฎความปลอดภัย)
+  if (path === '/api/prompts/preview' && method === 'GET') {
+    const buddy = findBuddy(url.searchParams.get('buddyId'));
+    if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+    if (!canEditBuddy(env, user, buddy)) throw httpError(403, 'เฉพาะผู้พัฒนาหรือผู้สร้างบัดดี้เท่านั้น');
+    const custom = await loadPrompts(db, buddy.id);
+    return json({ prompt: buildSystemPrompt(buddy, user.display_name, user.level, custom) });
   }
 
   // ---------- แชท ----------
@@ -177,7 +214,8 @@ async function replyAndSave(db, env, user, buddy, chatId) {
     .all();
   const history = results.reverse();
   const userName = user.display_name;
-  const reply = await generateReply(env, buddy, userName, user.level, history, results.length === MAX_HISTORY);
+  const custom = await loadPrompts(db, buddy.id);
+  const reply = await generateReply(env, buddy, userName, user.level, history, results.length === MAX_HISTORY, custom);
   const t = now();
   await db.batch([
     db.prepare('INSERT INTO messages (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)')
@@ -187,7 +225,7 @@ async function replyAndSave(db, env, user, buddy, chatId) {
   return { reply: reply.text, provider: reply.provider, model: reply.model, chat: await chatWithMessages(db, chatId) };
 }
 
-export async function generateReply(env, buddy, userName, level, history, truncated = false) {
+export async function generateReply(env, buddy, userName, level, history, truncated = false, custom = {}) {
   const fill = (t) => fillVars(t, userName, buddy.name);
   const messages = history.map((m) => ({ role: m.role, content: m.role === 'assistant' ? fill(m.content) : m.content }));
 
@@ -201,9 +239,23 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   const last = messages[messages.length - 1];
   if (last.role === 'user') last.content += formatReminder(buddy, userName);
 
-  const system = buildSystemPrompt(buddy, userName, level);
-  const result = await chatWithFallback(env, system, messages);
+  const system = buildSystemPrompt(buddy, userName, level, custom);
+  let result = await chatWithFallback(env, system, messages);
   let text = normalize(result.text, buddy.name);
+
+  // หลุดบทหรือสั้นเกินไป: ขอคำตอบใหม่ 1 ครั้ง (ข้อความช่วยเหลือ 1323 ไม่นับ)
+  if (!isSafetyMessage(text) && (isOutOfCharacter(text) || isTooShort(text))) {
+    const reason = isOutOfCharacter(text) ? 'ooc' : 'short';
+    try {
+      const retryMessages = messages.slice(0, -1).concat({ ...last, content: last.content + retryNote(buddy, userName, reason) });
+      const again = await chatWithFallback(env, system, retryMessages);
+      const candidate = normalize(again.text, buddy.name);
+      const better = isSafetyMessage(candidate) || (!isOutOfCharacter(candidate) && (reason === 'ooc' || !isTooShort(candidate)));
+      if (better) { result = again; text = candidate; }
+    } catch {
+      // ใช้คำตอบแรกต่อไป
+    }
+  }
 
   // คำตอบหลุดรูปแบบ: ให้ AI จัดรูปแบบใหม่ 1 ครั้ง ถ้ายังไม่ผ่านค่อยซ่อมเอง
   if (!check(text).ok && !isSafetyMessage(text)) {

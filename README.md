@@ -32,11 +32,19 @@
 3. **APIs & Services → Credentials → Create Credentials → OAuth client ID**
    - Application type: **Web application**
    - Authorized redirect URIs: `https://<ชื่อ worker>.<ชื่อบัญชี>.workers.dev/api/auth/google/callback`
-4. คัดลอก Client ID และ Client secret ไปใส่ใน Cloudflare (Settings → Variables and Secrets) แบบ **Secret**
-   - `GOOGLE_CLIENT_ID`
-   - `GOOGLE_CLIENT_SECRET`
+4. Client ID ใส่ไว้ใน `wrangler.toml` แล้ว (ไม่ใช่ความลับ)
+5. Client secret ใส่ใน Cloudflare (Settings → Variables and Secrets) แบบ **Secret** ชื่อ `GOOGLE_CLIENT_SECRET` ห้ามใส่ในโค้ดหรือส่งในแชท
 
 แอปขอข้อมูลจาก Google แค่ชื่อและรหัสบัญชี (ไม่เก็บอีเมล)
+
+## 🛠️ แก้ System Prompt จากหน้าเว็บ
+- System Prompt ทั้งหมดสร้างที่ `src/prompt.js` (ฟังก์ชัน `buildSystemPrompt`) จากข้อมูลบัดดี้ใน `src/buddies.js`
+- เพิ่มคำสั่งเองได้จากหน้า **ตั้งค่า → 🛠️ System Prompt** (เก็บในตาราง `prompts` ของ D1)
+  - **Prompt หลัก** ใช้กับบัดดี้ทุกตัว — แก้ได้เฉพาะผู้พัฒนา
+  - **Prompt ของบัดดี้** — ผู้พัฒนาแก้ได้ทุกตัว ผู้สร้างบัดดี้แก้ได้เฉพาะตัวของตัวเอง (เมื่อมี Buddy Lab)
+  - กด "ดู System Prompt ฉบับเต็ม" เพื่อดูสิ่งที่ส่งให้ AI จริง
+- กฎความปลอดภัยต่อท้ายเสมอ แก้จากหน้าเว็บไม่ได้ และสำคัญกว่าคำสั่งเพิ่มเติม
+- ตั้งผู้พัฒนา: ใน Cloudflare เพิ่ม Variable `ADMIN_USERNAMES` = ชื่อผู้ใช้ของคุณ (หลายคนคั่นด้วย `,`)
 
 ## 🗄️ ฐานข้อมูล
 ไม่ต้องสร้างเอง: ตอน deploy ครั้งแรก wrangler จะสร้าง D1 ชื่อ `buddyai-db` ให้อัตโนมัติ

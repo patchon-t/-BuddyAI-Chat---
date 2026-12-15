@@ -71,6 +71,23 @@
             <button class="btn btn-ghost" type="submit">บันทึกรหัสผ่านใหม่</button>
           </form>
         </details>
+        <div class="panel" id="prompt-panel" hidden>
+          <div class="field-label">🛠️ System Prompt <small>(เห็นเฉพาะผู้พัฒนาและผู้สร้างบัดดี้)</small></div>
+          <p class="muted small-note">เขียนคำสั่งเพิ่มให้ AI เช่น สไตล์การเล่า เรื่องที่อยากให้เน้น · กฎความปลอดภัยของ Buddy AI จะต่อท้ายเสมอและสำคัญกว่าเสมอ · ใช้ {{user}} และ {{char}} ได้</p>
+          <div id="prompt-global-box" hidden>
+            <label class="field-label" for="prompt-global">Prompt หลัก <small>(ใช้กับบัดดี้ทุกตัว · เฉพาะผู้พัฒนา)</small></label>
+            <textarea id="prompt-global" class="input prompt-area" rows="6" placeholder="เช่น ให้บัดดี้ทุกตัวใส่รายละเอียดบรรยากาศรอบตัวเสมอ"></textarea>
+            <div class="prompt-actions"><span class="muted counter" data-count-for="prompt-global"></span><button class="btn btn-primary" id="save-global" type="button">บันทึก Prompt หลัก</button></div>
+          </div>
+          <label class="field-label" for="prompt-buddy-select">Prompt ของบัดดี้</label>
+          <select id="prompt-buddy-select" class="input"></select>
+          <textarea id="prompt-buddy" class="input prompt-area" rows="6" placeholder="เช่น {{char}} ชอบเล่าเรื่องสมัยเรียน และมักจะชวน {{user}} ไปกินของอร่อย"></textarea>
+          <div class="prompt-actions"><span class="muted counter" data-count-for="prompt-buddy"></span><button class="btn btn-primary" id="save-buddy-prompt" type="button">บันทึก Prompt ของบัดดี้</button></div>
+          <details class="prompt-preview">
+            <summary>👀 ดู System Prompt ฉบับเต็มที่ส่งให้ AI</summary>
+            <pre id="prompt-preview-text">กดเปิดเพื่อโหลด...</pre>
+          </details>
+        </div>
         <button id="logout" class="btn btn-ghost block danger-text" type="button">ออกจากระบบ</button>
       </div>
       <p class="fine">Buddy AI เฟส 2 · แชทเก็บไว้ในบัญชีของคุณ</p>

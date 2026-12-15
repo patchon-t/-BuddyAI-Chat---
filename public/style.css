@@ -30,7 +30,7 @@ body {
   transition: background .4s;
 }
 button { font: inherit; color: inherit; cursor: pointer; }
-input, textarea { font: inherit; color: inherit; }
+input, textarea, select { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 
 .app { max-width: 720px; margin: 0 auto; min-height: 100%; position: relative; }
@@ -308,3 +308,13 @@ details.panel summary { cursor: pointer; margin: 0; }
 .google-btn:hover { background: #f8f9fa; }
 .divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin-top: 14px; }
 .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+
+/* System Prompt */
+.small-note { font-size: 13px; margin: 0 0 12px; }
+.prompt-area { width: 100%; min-height: 120px; resize: vertical; font-family: ui-monospace, monospace; font-size: 13px; line-height: 1.5; margin-top: 8px; }
+.prompt-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 8px 0 16px; }
+.prompt-actions .counter { font-size: 12px; }
+.prompt-preview summary { cursor: pointer; font-weight: 600; }
+.prompt-preview pre { white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; font-size: 12px; background: rgba(0,0,0,.25); padding: 12px; border-radius: 10px; margin-top: 8px; }
+select.input { cursor: pointer; }
+select.input option { background: var(--card); color: inherit; }
