@@ -43,6 +43,99 @@
       <div id="chat-list" class="chat-list"></div>
     </section>
 
+
+    <!-- Buddy Lab -->
+    <section id="view-lab" class="view">
+      <header class="topbar"><h1 class="page-title">🧪 Buddy Lab</h1></header>
+      <div class="panel lab-intro">
+        <p style="margin:0 0 12px">ปั้นบัดดี้ของคุณเอง ใส่รูป นิสัย เรื่องราว แล้วเผยแพร่ให้ทุกคนมาคุยด้วย</p>
+        <button class="btn btn-primary block" id="lab-new" type="button">➕ ปั้นบัดดี้ใหม่</button>
+      </div>
+      <h2 class="section-title">บัดดี้ของฉัน</h2>
+      <div id="lab-list" class="grid"></div>
+    </section>
+
+    <!-- ฟอร์มปั้นบัดดี้ -->
+    <section id="view-editor" class="view">
+      <header class="topbar">
+        <button class="icon-btn" id="editor-back" type="button" aria-label="กลับ">‹</button>
+        <h1 class="page-title" id="editor-title">ปั้นบัดดี้ใหม่</h1>
+        <span></span>
+      </header>
+      <form id="lab-form" class="lab-form" novalidate>
+        <div class="panel">
+          <div class="field-label">🖼️ รูปบัดดี้ <small>(สูงสุด 6 รูป · กด ⭐ เพื่อเลือกรูปหลัก)</small></div>
+          <div class="lab-gallery" id="lab-gallery"></div>
+          <label class="btn btn-ghost block upload-btn">➕ เพิ่มรูป<input type="file" id="add-image" accept="image/*" multiple hidden></label>
+        </div>
+        <div class="panel">
+          <div class="field-label">🌆 พื้นหลังห้องแชท <small>(ไม่ใส่ก็ได้)</small></div>
+          <div class="lab-bg" id="lab-bg"></div>
+          <div class="row-btns">
+            <label class="btn btn-ghost upload-btn">เลือกรูปพื้นหลัง<input type="file" id="add-bg" accept="image/*" hidden></label>
+            <button class="btn btn-ghost" id="remove-bg" type="button" hidden>ลบพื้นหลัง</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="field-label">📋 ข้อมูลพื้นฐาน</div>
+          <div class="two">
+            <div><label class="field-label" for="f-name">ชื่อบัดดี้ *</label><input class="input" id="f-name" name="name" maxlength="40" required></div>
+            <div><label class="field-label" for="f-emoji">อีโมจิ</label><input class="input" id="f-emoji" name="emoji" maxlength="4" placeholder="✨"></div>
+          </div>
+          <div class="two">
+            <div><label class="field-label" for="f-gender">เพศ *</label>
+              <select class="input" id="f-gender" name="gender"><option>หญิง</option><option>ชาย</option><option>นอนไบนารี</option><option>ไม่ระบุ</option></select></div>
+            <div><label class="field-label" for="f-age">อายุ * <small>(18 ปีขึ้นไป)</small></label><input class="input" id="f-age" name="age" type="number" min="18" max="999" required></div>
+          </div>
+          <label class="field-label" for="f-job">อาชีพ *</label><input class="input" id="f-job" name="job" maxlength="60" required>
+          <label class="field-label" for="f-tags">แท็ก <small>(คั่นด้วยเว้นวรรค สูงสุด 8 แท็ก)</small></label><input class="input" id="f-tags" name="tags" placeholder="#ร่าเริง #นักวาด #คาเฟ่">
+          <label class="field-label" for="f-tagline">คำโปรย</label><input class="input" id="f-tagline" name="tagline" maxlength="150" placeholder='"มาวาดรูปด้วยกันไหม"'>
+        </div>
+        <div class="panel">
+          <div class="field-label">🗣️ วิธีพูด</div>
+          <div class="two">
+            <div><label class="field-label" for="f-speechSelf">แทนตัวเองว่า</label><input class="input" id="f-speechSelf" name="speechSelf" maxlength="12" placeholder="ผม / ฉัน / เรา"></div>
+            <div><label class="field-label" for="f-speechYou">เรียกผู้เล่นว่า</label><input class="input" id="f-speechYou" name="speechYou" maxlength="12" placeholder="คุณ / นาย / เธอ"></div>
+          </div>
+          <label class="field-label" for="f-speechStyle">สไตล์การพูด</label><input class="input" id="f-speechStyle" name="speechStyle" maxlength="200" placeholder="เช่น พูดเร็ว ร่าเริง ชอบลงท้ายด้วย นะ">
+        </div>
+        <div class="panel">
+          <div class="field-label">📖 เรื่องราว <small>ใช้ {{user}} แทนผู้เล่น และ {{char}} แทนบัดดี้ได้</small></div>
+          <label class="field-label" for="f-publicInfo">ข้อมูลสาธารณะ * <small>(ทุกคนเห็น)</small></label>
+          <textarea class="input lab-area" id="f-publicInfo" name="publicInfo" rows="4" maxlength="3000" required></textarea>
+          <div class="counter" data-count="publicInfo"></div>
+          <label class="field-label" for="f-personality">นิสัยใจคอ * <small>(ผู้เล่นไม่เห็น ใช้บอก AI)</small></label>
+          <textarea class="input lab-area" id="f-personality" name="personality" rows="6" maxlength="15000" required></textarea>
+          <div class="counter" data-count="personality"></div>
+          <label class="field-label" for="f-scene">ฉากเปิด <small>(แสดงก่อนเริ่มคุย)</small></label>
+          <textarea class="input lab-area" id="f-scene" name="scene" rows="3" maxlength="1000"></textarea>
+          <div class="counter" data-count="scene"></div>
+          <label class="field-label" for="f-firstMessage">ข้อความแรก * <small>(ใช้ *การกระทำ* และ "คำพูด")</small></label>
+          <textarea class="input lab-area" id="f-firstMessage" name="firstMessage" rows="4" maxlength="2000" required></textarea>
+          <div class="counter" data-count="firstMessage"></div>
+          <label class="field-label" for="f-creatorNote">โน้ตจากผู้ปั้น</label>
+          <textarea class="input lab-area" id="f-creatorNote" name="creatorNote" rows="2" maxlength="500"></textarea>
+          <div class="counter" data-count="creatorNote"></div>
+        </div>
+        <details class="panel">
+          <summary class="field-label">🛠️ System Prompt <small>(ไม่ใส่ก็ได้ · คำสั่งเพิ่มให้ AI)</small></summary>
+          <label class="field-label" for="f-systemPrompt">คำสั่งเพิ่มเติม <small>(กฎความปลอดภัยของ Buddy AI ใช้เสมอ)</small></label>
+          <textarea class="input lab-area" id="f-systemPrompt" name="systemPrompt" rows="5" maxlength="8000"></textarea>
+          <div class="counter" data-count="systemPrompt"></div>
+        </details>
+        <div class="panel">
+          <div class="field-label">🌍 การเผยแพร่</div>
+          <div class="level-options">
+            <label class="level-opt"><input type="radio" name="visibility" value="private" checked><span><b>🔒 ส่วนตัว</b><span class="d">เห็นและคุยได้เฉพาะคุณ</span></span></label>
+            <label class="level-opt"><input type="radio" name="visibility" value="public"><span><b>🌍 สาธารณะ</b><span class="d">ขึ้นลานบัดดี้ให้ทุกคนคุยได้ (AI จะตรวจเนื้อหาก่อน)</span></span></label>
+          </div>
+        </div>
+        <p class="form-error" id="lab-error" hidden></p>
+        <button class="btn btn-primary block" id="lab-save" type="submit">💾 บันทึกบัดดี้</button>
+        <button class="btn btn-ghost block danger-text" id="lab-delete" type="button" hidden style="margin-top:10px">ลบบัดดี้ตัวนี้</button>
+      </form>
+    </section>
+
     <!-- ตั้งค่า -->
     <section id="view-settings" class="view">
       <header class="topbar"><h1 class="page-title">การตั้งค่า</h1></header>
@@ -88,9 +181,13 @@
             <pre id="prompt-preview-text">กดเปิดเพื่อโหลด...</pre>
           </details>
         </div>
+        <div class="panel" id="reports-panel" hidden>
+          <div class="field-label">🚩 บัดดี้ที่ถูกรายงาน <small>(เฉพาะผู้พัฒนา · ครบ 5 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
+          <div id="reports-list"></div>
+        </div>
         <button id="logout" class="btn btn-ghost block danger-text" type="button">ออกจากระบบ</button>
       </div>
-      <p class="fine">Buddy AI เฟส 2 · แชทเก็บไว้ในบัญชีของคุณ</p>
+      <p class="fine">Buddy AI เฟส 3 · Buddy Lab</p>
     </section>
 
     <!-- ห้องแชท -->
@@ -117,6 +214,7 @@
     <nav class="bottom-nav" id="bottom-nav">
       <button data-nav="home" class="active" type="button"><span>🏠</span>ลานบัดดี้</button>
       <button data-nav="chats" type="button"><span>💬</span>แชทของฉัน</button>
+      <button data-nav="lab" type="button"><span>🧪</span>Buddy Lab</button>
       <button data-nav="settings" type="button"><span>⚙️</span>ตั้งค่า</button>
     </nav>
   </div>
@@ -128,7 +226,7 @@
       <button class="icon-btn sheet-close" data-close type="button" aria-label="ปิด">✕</button>
       <div class="sheet-hero" id="bm-hero"></div>
       <div class="sheet-body">
-        <h2 id="bm-name"></h2>
+        <h2><span id="bm-name"></span> <span class="badge" id="bm-badge" hidden></span></h2>
         <p class="meta" id="bm-meta"></p>
         <p class="tagline" id="bm-tagline"></p>
         <div class="tags" id="bm-tags"></div>
@@ -139,6 +237,10 @@
         <h3>โน้ตจากผู้ปั้น</h3>
         <p class="prose muted" id="bm-note"></p>
         <p class="creator" id="bm-creator"></p>
+        <div class="row-btns">
+          <button class="btn btn-ghost" id="bm-edit" type="button" hidden>✏️ แก้ไขบัดดี้</button>
+          <button class="btn btn-ghost" id="bm-report" type="button" hidden>🚩 รายงานบัดดี้</button>
+        </div>
       </div>
       <div class="sheet-actions">
         <button class="btn btn-ghost" id="bm-continue" type="button">คุยต่อ</button>

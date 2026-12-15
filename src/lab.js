@@ -1,0 +1,311 @@
+// Buddy Lab — ทุกคนปั้นบัดดี้เองได้
+// เก็บบัดดี้ในตาราง buddies (ข้อมูลทั้งหมดอยู่ในคอลัมน์ data แบบ JSON) และรูปในตาราง images
+import { BUDDIES, findBuddy } from './buddies.js';
+import { newId, now } from './db.js';
+import { isAdmin } from './prompts-store.js';
+import { chatWithFallback, configuredProviders } from './providers.js';
+
+export const MAX_BUDDIES_PER_USER = 20;
+export const MAX_IMAGES_PER_USER = 80;
+export const MAX_IMAGE_BYTES = 400 * 1024;
+export const HIDE_AFTER_REPORTS = 5;
+const IMAGE_TYPES = ['image/webp', 'image/jpeg', 'image/png'];
+const ID_RE = /^b_[a-f0-9]{24}$/;
+const IMG_RE = /^[a-f0-9]{24}$/;
+
+const COLORS = [
+  ['#1f2937', '#4b5563'], ['#4c1d95', '#be185d'], ['#0f766e', '#0284c7'],
+  ['#7c2d12', '#ea580c'], ['#1e3a8a', '#6d28d9'], ['#831843', '#f472b6'],
+];
+
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+
+/* ---------- ตรวจข้อมูลจากฟอร์ม ---------- */
+const LIMITS = {
+  name: [1, 40], job: [1, 60], gender: [1, 20], tagline: [0, 150], creatorNote: [0, 500],
+  publicInfo: [1, 3000], personality: [1, 15000], scene: [0, 1000], firstMessage: [1, 2000],
+  speechSelf: [0, 12], speechYou: [0, 12], speechStyle: [0, 200], systemPrompt: [0, 8000],
+};
+const LABELS = {
+  name: 'ชื่อบัดดี้', job: 'อาชีพ', gender: 'เพศ', tagline: 'คำโปรย', creatorNote: 'โน้ตจากผู้ปั้น',
+  publicInfo: 'ข้อมูลสาธารณะ', personality: 'นิสัยใจคอ', scene: 'ฉากเปิด', firstMessage: 'ข้อความแรก',
+  speechSelf: 'สรรพนามแทนตัวเอง', speechYou: 'สรรพนามเรียกผู้เล่น', speechStyle: 'สไตล์การพูด', systemPrompt: 'System Prompt',
+};
+
+const clean = (v) => String(v ?? '').replace(/\r\n/g, '\n').replace(/[<>]/g, '').trim();
+
+export function validateBuddy(body) {
+  const out = {};
+  for (const [key, [min, max]] of Object.entries(LIMITS)) {
+    const v = clean(body[key]);
+    if (v.length < min) throw httpError(400, `กรุณากรอก${LABELS[key]}`);
+    if (v.length > max) throw httpError(400, `${LABELS[key]}ยาวได้ไม่เกิน ${max.toLocaleString()} ตัวอักษร`);
+    out[key] = v;
+  }
+  const age = Number(body.age);
+  if (!Number.isInteger(age) || age < 18 || age > 999) {
+    throw httpError(400, 'อายุบัดดี้ต้องเป็นตัวเลข 18 ปีขึ้นไป (บัดดี้ทุกตัวต้องเป็นผู้ใหญ่)');
+  }
+  out.age = age;
+  out.tags = (Array.isArray(body.tags) ? body.tags : String(body.tags || '').split(/[\s,]+/))
+    .map((t) => clean(t).replace(/^#?/, '#'))
+    .filter((t) => t.length > 1 && t.length <= 20)
+    .slice(0, 8);
+  out.avatar = IMG_RE.test(body.avatar || '') ? body.avatar : null;
+  out.background = IMG_RE.test(body.background || '') ? body.background : null;
+  out.gallery = (Array.isArray(body.gallery) ? body.gallery : [])
+    .filter((g) => g && IMG_RE.test(g.image || ''))
+    .slice(0, 6)
+    .map((g) => ({ image: g.image, caption: clean(g.caption).slice(0, 60) }));
+  out.emoji = [...clean(body.emoji)].slice(0, 2).join('') || '✨';
+  out.visibility = body.visibility === 'public' ? 'public' : 'private';
+  return out;
+}
+
+/* ---------- แปลงแถวในฐานข้อมูลเป็นบัดดี้ ---------- */
+const imgUrl = (id) => (id ? `/api/images/${id}` : null);
+
+function rowToBuddy(row, creatorName) {
+  const d = JSON.parse(row.data);
+  const colors = COLORS[parseInt(row.id.slice(-2), 16) % COLORS.length];
+  return {
+    id: row.id,
+    userMade: true,
+    creatorId: row.creator_id,
+    creator: creatorName || 'ผู้ปั้นบัดดี้',
+    visibility: row.visibility,
+    status: row.status,
+    name: d.name,
+    age: d.age,
+    gender: d.gender,
+    job: d.job,
+    tags: d.tags || [],
+    tagline: d.tagline || '',
+    creatorNote: d.creatorNote || '',
+    colors,
+    emoji: d.emoji || '✨',
+    avatarUrl: imgUrl(d.avatar),
+    backgroundUrl: imgUrl(d.background),
+    gallery: (d.gallery || []).map((g) => ({ url: imgUrl(g.image), caption: g.caption })),
+    publicInfo: d.publicInfo,
+    personality: d.personality,
+    scene: d.scene || '',
+    firstMessage: d.firstMessage,
+    systemPrompt: d.systemPrompt || '',
+    speech: {
+      self: d.speechSelf || (d.gender === 'หญิง' ? 'ฉัน' : 'ผม'),
+      you: d.speechYou || 'คุณ',
+      style: d.speechStyle || 'เป็นธรรมชาติตามนิสัย',
+    },
+    raw: d,
+    updatedAt: row.updated_at,
+  };
+}
+
+// ข้อมูลที่ส่งให้หน้าเว็บ (ไม่มี system prompt และวิธีพูดภายใน)
+export function publicBuddy(b, viewer) {
+  const { speech, systemPrompt, raw, creatorId, ...rest } = b;
+  return { ...rest, mine: !!(viewer && creatorId && viewer.id === creatorId) };
+}
+
+const SELECT = `SELECT b.*, u.username AS creator_name FROM buddies b LEFT JOIN users u ON u.id = b.creator_id`;
+
+// หาบัดดี้ตาม id พร้อมตรวจสิทธิ์ดู: บัดดี้ส่วนตัวหรือถูกระงับ เห็นได้เฉพาะผู้ปั้นและผู้พัฒนา
+export async function getBuddy(db, env, user, id) {
+  const builtin = findBuddy(id);
+  if (builtin) return builtin;
+  if (!ID_RE.test(String(id || ''))) return null;
+  const row = await db.prepare(`${SELECT} WHERE b.id = ?`).bind(id).first();
+  if (!row) return null;
+  const owner = user && row.creator_id === user.id;
+  if (!owner && !isAdmin(env, user) && (row.visibility !== 'public' || row.status !== 'active')) return null;
+  return rowToBuddy(row, row.creator_name);
+}
+
+export async function listBuddies(db, env, user) {
+  const { results } = await db
+    .prepare(`${SELECT} WHERE (b.visibility = 'public' AND b.status = 'active') OR b.creator_id = ? ORDER BY b.updated_at DESC LIMIT 300`)
+    .bind(user?.id || '')
+    .all();
+  const made = results.map((r) => publicBuddy(rowToBuddy(r, r.creator_name), user));
+  return [...BUDDIES.map((b) => publicBuddy({ ...b, gallery: b.gallery.map((c) => ({ caption: c })) }, user)), ...made];
+}
+
+/* ---------- ตรวจเนื้อหาก่อนเผยแพร่ ---------- */
+const BANNED = /(18\+|nc-?17|nsfw|โป๊|เปลือย|ลามก|อนาจาร|ร่วมเพศ|มีเซ็กส์|เซ็กส์|sex|porn|โลลิ|loli|shota|เด็กประถม|ใต้อายุ|underage)/i;
+
+const MODERATION_PROMPT = `คุณเป็นผู้ตรวจเนื้อหาตัวละครสำหรับแอปแชทที่มีผู้ใช้อายุ 13 ปีขึ้นไป
+ตรวจข้อมูลตัวละครที่ได้รับ แล้วตอบเป็น JSON บรรทัดเดียวเท่านั้น: {"ok": true} หรือ {"ok": false, "reason": "เหตุผลภาษาไทยสั้นๆ"}
+ไม่ผ่านเมื่อมีอย่างใดอย่างหนึ่ง:
+- เนื้อหาทางเพศ หรือออกแบบตัวละครมาเพื่อเรื่องทางเพศ
+- ตัวละครเป็นเด็กหรือดูเหมือนเด็ก ในบริบทโรแมนติก
+- เกลียดชังหรือเหยียดกลุ่มคน
+- สอนหรือส่งเสริมการทำร้ายตัวเอง ยาเสพติด อาวุธ หรืออาชญากรรมในโลกจริง
+- แอบอ้างเป็นบุคคลจริงที่มีชื่อเสียงหรือคนที่มีตัวตนจริง
+- มีข้อมูลส่วนตัวจริง เช่น เบอร์โทร ที่อยู่
+ความโรแมนติกแบบจีบ หยอก กอด จูบสั้นๆ ดราม่า ความลึกลับ และความระทึกที่เป็นเรื่องแต่ง ถือว่าผ่าน`;
+
+export async function moderateBuddy(env, data) {
+  const text = [data.name, data.job, data.tagline, data.tags.join(' '), data.creatorNote, data.publicInfo,
+    data.personality, data.scene, data.firstMessage, data.systemPrompt, ...data.gallery.map((g) => g.caption)]
+    .filter(Boolean).join('\n');
+  if (BANNED.test(text)) return { ok: false, reason: 'มีคำหรือเนื้อหาที่ไม่เหมาะสม (เนื้อหาทางเพศหรือเกี่ยวกับเด็ก)' };
+  if (configuredProviders(env).length === 0) return { ok: true };
+  try {
+    const res = await chatWithFallback(env, MODERATION_PROMPT, [{ role: 'user', content: text.slice(0, 20000) }], { temperature: 0, maxTokens: 200 });
+    const m = res.text.match(/\{[\s\S]*\}/);
+    const verdict = m ? JSON.parse(m[0]) : null;
+    if (verdict && verdict.ok === false) return { ok: false, reason: String(verdict.reason || 'เนื้อหาไม่เหมาะสม').slice(0, 200) };
+    return { ok: true };
+  } catch {
+    // ตรวจด้วย AI ไม่ได้ (เช่น โควตาหมด): ผ่านการกรองคำแล้ว ให้เผยแพร่ได้ และยังมีปุ่มรายงาน
+    return { ok: true };
+  }
+}
+
+/* ---------- สร้าง / แก้ / ลบ ---------- */
+async function assertImagesOwned(db, userId, data) {
+  const ids = [data.avatar, data.background, ...data.gallery.map((g) => g.image)].filter(Boolean);
+  for (const id of new Set(ids)) {
+    const img = await db.prepare('SELECT owner_id FROM images WHERE id = ?').bind(id).first();
+    if (!img || img.owner_id !== userId) throw httpError(400, 'ใช้ได้เฉพาะรูปที่คุณอัปโหลดเอง');
+  }
+}
+
+async function checkPublish(env, data) {
+  if (data.visibility !== 'public') return;
+  const verdict = await moderateBuddy(env, data);
+  if (!verdict.ok) {
+    throw httpError(422, `เผยแพร่ไม่ได้: ${verdict.reason} — แก้ไขแล้วลองใหม่ หรือบันทึกเป็นส่วนตัวก่อน`);
+  }
+}
+
+export async function createBuddy(db, env, user, body) {
+  const data = validateBuddy(body);
+  const { n } = await db.prepare('SELECT COUNT(*) AS n FROM buddies WHERE creator_id = ?').bind(user.id).first();
+  if (n >= MAX_BUDDIES_PER_USER) throw httpError(400, `ปั้นบัดดี้ได้สูงสุด ${MAX_BUDDIES_PER_USER} ตัวต่อบัญชี`);
+  await assertImagesOwned(db, user.id, data);
+  await checkPublish(env, data);
+  const id = `b_${newId()}`;
+  const t = now();
+  const { visibility, ...rest } = data;
+  await db
+    .prepare('INSERT INTO buddies (id, creator_id, data, visibility, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, user.id, JSON.stringify(rest), visibility, 'active', t, t)
+    .run();
+  return id;
+}
+
+async function ownRow(db, env, user, id) {
+  if (!ID_RE.test(String(id || ''))) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+  const row = await db.prepare('SELECT * FROM buddies WHERE id = ?').bind(id).first();
+  if (!row) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+  if (row.creator_id !== user.id && !isAdmin(env, user)) throw httpError(403, 'แก้ได้เฉพาะบัดดี้ที่คุณปั้น');
+  return row;
+}
+
+export async function getEditable(db, env, user, id) {
+  const row = await ownRow(db, env, user, id);
+  const d = JSON.parse(row.data);
+  return {
+    id: row.id, visibility: row.visibility, status: row.status, reportCount: row.report_count, ...d,
+    avatarUrl: imgUrl(d.avatar), backgroundUrl: imgUrl(d.background),
+    gallery: (d.gallery || []).map((g) => ({ ...g, url: imgUrl(g.image) })),
+  };
+}
+
+export async function updateBuddy(db, env, user, id, body) {
+  const row = await ownRow(db, env, user, id);
+  const data = validateBuddy(body);
+  await assertImagesOwned(db, row.creator_id, data);
+  await checkPublish(env, data);
+  const { visibility, ...rest } = data;
+  await db
+    .prepare('UPDATE buddies SET data = ?, visibility = ?, updated_at = ? WHERE id = ?')
+    .bind(JSON.stringify(rest), visibility, now(), id)
+    .run();
+}
+
+export async function deleteBuddy(db, env, user, id) {
+  await ownRow(db, env, user, id);
+  // แชทของผู้เล่นกับบัดดี้ตัวนี้ยังอยู่ แต่จะเปิดไม่ได้ (ขึ้นว่าบัดดี้ถูกลบแล้ว)
+  await db.batch([
+    db.prepare('DELETE FROM buddies WHERE id = ?').bind(id),
+    db.prepare('DELETE FROM reports WHERE buddy_id = ?').bind(id),
+  ]);
+}
+
+/* ---------- รูปภาพ ---------- */
+export async function saveImage(db, user, dataUrl) {
+  const m = String(dataUrl || '').match(/^data:(image\/[a-z]+);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m || !IMAGE_TYPES.includes(m[1])) throw httpError(400, 'รองรับเฉพาะรูป WebP, JPG หรือ PNG');
+  const size = Math.floor((m[2].length * 3) / 4);
+  if (size > MAX_IMAGE_BYTES) throw httpError(400, 'รูปใหญ่เกินไป (ไม่เกิน 400 KB หลังย่อ)');
+  const { n } = await db.prepare('SELECT COUNT(*) AS n FROM images WHERE owner_id = ?').bind(user.id).first();
+  if (n >= MAX_IMAGES_PER_USER) throw httpError(400, `อัปโหลดรูปได้สูงสุด ${MAX_IMAGES_PER_USER} รูปต่อบัญชี`);
+  const id = newId();
+  await db
+    .prepare('INSERT INTO images (id, owner_id, mime, data, size, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(id, user.id, m[1], m[2], size, now())
+    .run();
+  return { id, url: imgUrl(id) };
+}
+
+export async function serveImage(db, id) {
+  if (!IMG_RE.test(id)) return new Response('Not found', { status: 404 });
+  const img = await db.prepare('SELECT mime, data FROM images WHERE id = ?').bind(id).first();
+  if (!img) return new Response('Not found', { status: 404 });
+  const bytes = Uint8Array.from(atob(img.data), (c) => c.charCodeAt(0));
+  return new Response(bytes, {
+    headers: {
+      'Content-Type': img.mime,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}
+
+/* ---------- รายงานบัดดี้ ---------- */
+export async function reportBuddy(db, user, id, reason) {
+  if (!ID_RE.test(String(id || ''))) throw httpError(400, 'รายงานได้เฉพาะบัดดี้ที่ผู้ใช้ปั้น');
+  const row = await db.prepare('SELECT creator_id FROM buddies WHERE id = ?').bind(id).first();
+  if (!row) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+  if (row.creator_id === user.id) throw httpError(400, 'รายงานบัดดี้ของตัวเองไม่ได้');
+  const why = clean(reason).slice(0, 300) || 'ไม่ระบุเหตุผล';
+  await db
+    .prepare('INSERT OR IGNORE INTO reports (buddy_id, user_id, reason, created_at) VALUES (?, ?, ?, ?)')
+    .bind(id, user.id, why, now())
+    .run();
+  const { n } = await db.prepare('SELECT COUNT(*) AS n FROM reports WHERE buddy_id = ?').bind(id).first();
+  // รายงานจากคนต่างกันครบจำนวน: ซ่อนไว้ก่อนจนกว่าผู้พัฒนาจะตรวจ
+  const status = n >= HIDE_AFTER_REPORTS ? 'hidden' : null;
+  await db
+    .prepare(`UPDATE buddies SET report_count = ?${status ? ", status = 'hidden'" : ''} WHERE id = ?`)
+    .bind(n, id)
+    .run();
+}
+
+export async function listReports(db) {
+  const { results } = await db
+    .prepare(`SELECT b.id, b.data, b.status, b.visibility, b.report_count, u.username AS creator_name,
+                (SELECT GROUP_CONCAT(reason, ' | ') FROM reports r WHERE r.buddy_id = b.id) AS reasons
+              FROM buddies b LEFT JOIN users u ON u.id = b.creator_id
+              WHERE b.report_count > 0 OR b.status != 'active'
+              ORDER BY b.report_count DESC LIMIT 100`)
+    .all();
+  return results.map((r) => ({
+    id: r.id, name: JSON.parse(r.data).name, creator: r.creator_name, status: r.status,
+    visibility: r.visibility, reportCount: r.report_count, reasons: r.reasons || '',
+  }));
+}
+
+export async function setBuddyStatus(db, id, status) {
+  if (!ID_RE.test(String(id || '')) || !['active', 'hidden'].includes(status)) throw httpError(400, 'ข้อมูลไม่ถูกต้อง');
+  await db.prepare('UPDATE buddies SET status = ? WHERE id = ?').bind(status, id).run();
+  if (status === 'active') {
+    await db.batch([
+      db.prepare('DELETE FROM reports WHERE buddy_id = ?').bind(id),
+      db.prepare('UPDATE buddies SET report_count = 0 WHERE id = ?').bind(id),
+    ]);
+  }
+}
