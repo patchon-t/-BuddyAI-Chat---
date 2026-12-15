@@ -73,6 +73,25 @@ const SCHEMA = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (buddy_id, user_id)
   )`,
+  // เฟส 4: ยอดแชทของบัดดี้ / โควตานับแชทต่อคนต่อบัดดี้ / ความสนิท
+  `CREATE TABLE IF NOT EXISTS buddy_stats (
+    buddy_id TEXT PRIMARY KEY,
+    chats INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS chat_quota (
+    user_id TEXT NOT NULL,
+    buddy_id TEXT NOT NULL,
+    window_start INTEGER NOT NULL,
+    used INTEGER NOT NULL,
+    PRIMARY KEY (user_id, buddy_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS bonds (
+    user_id TEXT NOT NULL,
+    buddy_id TEXT NOT NULL,
+    points INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, buddy_id)
+  )`,
 ];
 
 let ready = null;
