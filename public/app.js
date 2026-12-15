@@ -777,16 +777,125 @@ function sendGift(id) {
   });
 }
 
-function openArcade() {
+let arcadeGames = null;
+let gameSession = null;
+let gameBusy = false;
+
+async function openArcade() {
   if (!current) return;
+  try { arcadeGames = arcadeGames || (await api('/api/arcade/games')).games; } catch (e) { return toast(e.message); }
+  gameSession = null;
+  const coins = me?.wallet?.coins ?? 0;
   openInfoSheet(
-    `🎮 Buddy Arcade กับ ${esc(current.buddy.name)}`,
-    `<p class="hint">ชนะได้เหรียญและความสนิท (ได้เหรียญสูงสุดวันละ 20 ครั้ง)</p>
+    `🎮 ลานเกมบัดดี้ กับ ${esc(current.buddy.name)}`,
+    `<p class="hint">มีอยู่ 🪙 ${coins.toLocaleString()} · ${esc(current.buddy.name)} คุมเกมตามบุคลิกของตัวเอง เล่นจบหรือชนะได้ความสนิทเพิ่ม</p>
+     <div class="field-label">🎟️ เกมหลัก (ใช้เหรียญ)</div>
+     <div class="pick-grid two">${arcadeGames.map((g) => `
+       <button class="pick" type="button" data-start="${g.id}" ${coins < g.price ? 'disabled style="opacity:.45"' : ''}>
+         <span class="big">${g.emoji}</span>${esc(g.name)}<small>${esc(g.desc)}</small><small>🪙 ${g.price} · 💞 +${g.bond}</small></button>`).join('')}
+     </div>
+     <div class="field-label">🆓 เกมหาเหรียญ (ฟรี ได้เหรียญสูงสุดวันละ 20 ครั้ง)</div>
      <div class="pick-grid two">
        <button class="pick" type="button" data-game="rps"><span class="big">✊✋✌️</span>เป่ายิ้งฉุบ<small>ชนะ +3 🪙 · 💞 +1</small></button>
-       <button class="pick" type="button" data-game="quiz"><span class="big">💭</span>ทายใจบัดดี้<small>ถูก +5 🪙 · 💞 +2</small></button>
+       <button class="pick" type="button" data-game="quiz"><span class="big">🧠</span>รู้จักบัดดี้แค่ไหน<small>ถูก +5 🪙 · 💞 +2</small></button>
      </div><div id="game-area"></div>`,
   );
+}
+
+function gameArea(html) {
+  const el = $('#game-area');
+  el.innerHTML = html;
+  el.scrollIntoView({ block: 'start' });
+}
+
+const thinking = () => `<div class="game-result"><span class="typing"><i></i><i></i><i></i></span> ${esc(current.buddy.name)} กำลังคิด…</div>`;
+
+function startPaidGame(id) {
+  const g = arcadeGames.find((x) => x.id === id);
+  if (id === 'letter') {
+    return gameArea(`<div class="game-box"><div class="game-title">${g.emoji} ${esc(g.name)} <small>🪙 ${g.price}</small></div>
+      <p class="hint">เขียนอะไรก็ได้ถึง ${esc(current.buddy.name)} แล้วรอจดหมายตอบกลับ</p>
+      <textarea id="letter-text" class="input" rows="5" maxlength="1000" placeholder="ถึง ${esc(current.buddy.name)}…"></textarea>
+      <button class="btn btn-primary block" type="button" data-send-letter style="margin-top:8px">💌 ส่งจดหมาย (🪙 ${g.price})</button></div>`);
+  }
+  runGame(() => api('/api/arcade/start', { method: 'POST', body: { buddyId: current.buddy.id, game: id } }));
+}
+
+async function runGame(request) {
+  if (gameBusy) return;
+  gameBusy = true;
+  const prev = gameSession;
+  gameArea((prev ? renderSession(prev, true) : '') + thinking());
+  try {
+    const r = await request();
+    gameSession = r.session;
+    setWallet(r.wallet);
+    if (r.bond) onBond(r.bond);
+    gameArea(renderSession(r.session));
+  } catch (e) {
+    toast(e.message);
+    gameArea(prev ? renderSession(prev) : '');
+  } finally {
+    gameBusy = false;
+  }
+}
+
+function playTurn(payload) {
+  if (!gameSession) return;
+  runGame(() => api(`/api/arcade/play/${gameSession.id}`, { method: 'POST', body: payload }));
+}
+
+const bubble = (text) => `<div class="game-line"><b>${esc(current.buddy.name)}:</b> ${esc(text)}</div>`;
+
+function renderSession(s, locked = false) {
+  const dis = locked || s.done ? 'disabled' : '';
+  const title = `<div class="game-title">${s.emoji} ${esc(s.name)}</div>`;
+  const endBox = (msg) => `<div class="game-result"><b>${msg}</b></div>
+    <button class="btn btn-ghost block" type="button" data-start="${s.game}">เล่นอีกรอบ</button>`;
+  let html = '';
+  if (s.game === 'mind') {
+    html = bubble(s.question) + `<div class="pick-grid two">${s.choices.map((c, i) => {
+      const cls = s.done ? (i === s.answer ? 'right' : i === s.pick ? 'wrong' : '') : '';
+      return `<button class="pick ${cls}" type="button" data-gplay='{"choice":${i}}' ${dis}>${esc(c)}</button>`;
+    }).join('')}</div>`;
+    if (s.done) html += bubble(s.line) + endBox(s.status === 'won' ? 'ทายถูก! รู้ใจกันจริงๆ 💞' : 'ยังไม่ใช่ ลองใหม่นะ');
+  } else if (s.game === 'ab') {
+    html = s.history.map((h, i) => `<div class="game-note">รอบ ${i + 1}: ${esc(h.question)} → <b>${esc(h.pick)}</b></div>${bubble(h.line)}`).join('');
+    if (s.current) {
+      html += `<div class="game-note">รอบ ${s.round}/${s.total}</div>${bubble(s.current.question)}
+        <div class="pick-grid two">
+          <button class="pick" type="button" data-gplay='{"pick":"a"}' ${dis}><span class="big">A</span>${esc(s.current.a)}</button>
+          <button class="pick" type="button" data-gplay='{"pick":"b"}' ${dis}><span class="big">B</span>${esc(s.current.b)}</button></div>`;
+    }
+    if (s.done) html += endBox('เล่นครบ 3 รอบแล้ว 🎲');
+  } else if (s.game === 'mystery') {
+    html = `<div class="game-note"><b>📁 ${esc(s.title)}</b></div>${bubble(s.story)}
+      <div class="suspects">${s.suspects.map((x, i) => {
+        const cls = s.done ? (i === s.culprit ? 'right' : i === s.accused ? 'wrong' : '') : '';
+        return `<div class="suspect ${cls}"><b>${i + 1}. ${esc(x.name)}</b><small>${esc(x.desc)}</small>
+          ${s.done ? '' : `<button class="btn btn-ghost" type="button" data-gplay='{"accuse":${i}}' ${dis}>👉 ชี้ตัวคนนี้</button>`}</div>`;
+      }).join('')}</div>
+      ${s.qa.map((x) => `<div class="game-note">❓ ${esc(x.q)}</div>${bubble(x.a)}`).join('')}`;
+    if (!s.done && s.questionsLeft > 0) {
+      html += `<div class="ask-row"><input id="mystery-q" class="input" maxlength="300" placeholder="ถามเบาะแส (เหลือ ${s.questionsLeft} คำถาม)" ${dis}>
+        <button class="btn btn-primary" type="button" data-ask ${dis}>ถาม</button></div>`;
+    } else if (!s.done) {
+      html += '<p class="hint">ใช้คำถามครบแล้ว ชี้ตัวคนร้ายได้เลย</p>';
+    }
+    if (s.done) html += bubble(`เฉลย: ${s.truth}`) + endBox(s.status === 'won' ? 'ไขคดีสำเร็จ! 🕵️' : 'จับผิดคนซะแล้ว คนร้ายลอยนวล…');
+  } else if (s.game === 'adventure') {
+    html = `<div class="game-note">ภารกิจ: ${esc(s.theme)}</div>` +
+      s.history.map((h, i) => `<div class="game-note">ฉาก ${i + 1}</div>${bubble(h.scene)}<div class="game-note">→ เลือก: <b>${esc(h.pick)}</b></div>`).join('');
+    if (s.current) {
+      html += `<div class="game-note">ฉาก ${s.step}/${s.total}</div>${bubble(s.current.scene)}
+        <div class="pick-grid one">${s.current.choices.map((c, i) => `<button class="pick" type="button" data-gplay='{"choice":${i}}' ${dis}>${esc(c)}</button>`).join('')}</div>`;
+    }
+    if (s.done) html += `<div class="game-note">🏁 ตอนจบ</div>${bubble(s.ending)}` + endBox('จบการผจญภัย 🗡️');
+  } else if (s.game === 'letter') {
+    html = `<div class="letter mine"><div class="game-note">จดหมายของคุณ</div>${esc(s.letter)}</div>
+      <div class="letter"><div class="game-note">💌 จดหมายตอบจาก ${esc(current.buddy.name)}</div>${esc(s.reply)}</div>` + endBox('ได้รับจดหมายแล้ว 💌');
+  }
+  return `<div class="game-box">${title}${html}</div>`;
 }
 
 function showRps() {
@@ -1062,10 +1171,23 @@ function bindEvents() {
     if (!t) return;
     if (t.id === 'do-checkin') doCheckin();
     else if (t.dataset.gift) sendGift(t.dataset.gift);
+    else if (t.dataset.start) startPaidGame(t.dataset.start);
+    else if (t.dataset.gplay) playTurn(JSON.parse(t.dataset.gplay));
+    else if (t.dataset.ask !== undefined) {
+      const q = $('#mystery-q').value.trim();
+      if (q) playTurn({ ask: q });
+    } else if (t.dataset.sendLetter !== undefined) {
+      const letter = $('#letter-text').value.trim();
+      if (letter.length < 5) return toast('เขียนจดหมายอย่างน้อยสักหน่อยนะ');
+      runGame(() => api('/api/arcade/start', { method: 'POST', body: { buddyId: current.buddy.id, game: 'letter', letter } }));
+    }
     else if (t.dataset.game === 'rps') showRps();
     else if (t.dataset.game === 'quiz') showQuiz();
     else if (t.dataset.rps) playRps(t.dataset.rps);
     else if (t.dataset.quiz !== undefined) answerQuiz(t);
+  });
+  $('#info-body').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.id === 'mystery-q') { e.preventDefault(); document.querySelector('[data-ask]')?.click(); }
   });
   $('#info-modal').addEventListener('click', (e) => {
     if (e.target.closest('[data-close-info]') || e.target === e.currentTarget) $('#info-modal').hidden = true;

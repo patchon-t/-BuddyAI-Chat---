@@ -16,6 +16,7 @@ import {
   playRps, quizQuestion,
 } from './economy.js';
 import { loadMemory, memorySection, updateMemory } from './memory.js';
+import { GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, loadSession, playGame, sessionView, startGame } from './arcade.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
 import {
@@ -170,6 +171,30 @@ async function handleApi(request, env, url) {
   if (path === '/api/checkin' && method === 'POST') {
     const out = await checkIn(db, user.id);
     return json({ ...out, wallet: await getWallet(db, user.id) });
+  }
+
+  // ลานเกมบัดดี้: เกมเสียเหรียญ
+  if (path === '/api/arcade/games' && method === 'GET') {
+    return json({ games: GAMES, perDay: GAMES_PER_DAY, letterMax: LETTER_MAX, mysteryQuestions: MYSTERY_QUESTIONS });
+  }
+  if (path === '/api/arcade/start' && method === 'POST') {
+    const body = await readJson(request);
+    const buddy = await getBuddy(db, env, user, body.buddyId);
+    if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+    const { session, finished } = await startGame(db, env, user, buddy, body.game, body);
+    const bond = finished ? await addBond(db, user.id, buddy.id, finished) : null;
+    return json({ session: sessionView(session), bond, wallet: await getWallet(db, user.id) }, 201);
+  }
+  const playMatch = path.match(/^\/api\/arcade\/play\/([a-f0-9]{24})$/);
+  if (playMatch && method === 'POST') {
+    const s = await loadSession(db, user.id, playMatch[1]);
+    if (!s) throw httpError(404, 'ไม่พบเกมนี้');
+    const buddy = await getBuddy(db, env, user, s.buddyId);
+    if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+    const body = await readJson(request);
+    const { session, finished } = await playGame(db, env, user, buddy, s, body);
+    const bond = finished ? await addBond(db, user.id, buddy.id, finished) : null;
+    return json({ session: sessionView(session), bond, wallet: await getWallet(db, user.id) });
   }
 
   const arcadeMatch = path.match(/^\/api\/arcade\/(rps|quiz)$/);
