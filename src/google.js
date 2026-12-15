@@ -8,6 +8,9 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const STATE_COOKIE = 'bai_oauth';
 
 export const googleEnabled = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+// ชื่อค่าที่ยังขาด (บอกแค่ชื่อ ไม่เปิดเผยค่า)
+export const googleMissing = (env) =>
+  ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'].filter((k) => !env[k]);
 
 const enc = new TextEncoder();
 const b64url = (buf) =>

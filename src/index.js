@@ -3,7 +3,7 @@ import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt } fro
 import { activeModel, chatWithFallback, configuredProviders } from './providers.js';
 import { check, forceFormat, isSafetyMessage, normalize } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
-import { finishGoogleLogin, googleEnabled, startGoogleLogin } from './google.js';
+import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
 import {
   changePassword, clearCookie, createSession, currentUser, login, logout, register, sessionCookie,
 } from './auth.js';
@@ -43,7 +43,7 @@ async function handleApi(request, env, url) {
   }
   if (path === '/api/status' && method === 'GET') {
     const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: activeModel(p) }));
-    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env) });
+    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env) });
   }
 
   // ---------- บัญชีผู้ใช้ ----------
