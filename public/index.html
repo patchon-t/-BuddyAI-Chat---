@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Buddy AI — เพื่อนคู่หูคู่ใจทุกเวลา</title>
+  <meta name="theme-color" content="#141019">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&family=Mitr:wght@500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-level="1">
+  <div class="app">
+
+    <!-- ลานบัดดี้ -->
+    <section id="view-home" class="view active">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">B</span>
+          <div>
+            <h1>Buddy AI</h1>
+            <p>เพื่อนคู่หูคู่ใจทุกเวลา</p>
+          </div>
+        </div>
+        <span class="level-pill" data-level-pill></span>
+      </header>
+      <div id="demo-banner" class="banner" hidden>
+        โหมดเดโม: แอดมินยังไม่ได้ตั้ง API key บัดดี้จะตอบได้แค่ข้อความตัวอย่าง
+      </div>
+      <div class="search">
+        <input id="search" type="search" placeholder="ค้นหาบัดดี้ ชื่อ แท็ก หรืออาชีพ…" autocomplete="off">
+      </div>
+      <h2 class="section-title">ลานบัดดี้</h2>
+      <div id="buddy-grid" class="grid"></div>
+    </section>
+
+    <!-- แชทของฉัน -->
+    <section id="view-chats" class="view">
+      <header class="topbar"><h1 class="page-title">แชทของฉัน</h1></header>
+      <div id="chat-list" class="chat-list"></div>
+    </section>
+
+    <!-- ตั้งค่า -->
+    <section id="view-settings" class="view">
+      <header class="topbar"><h1 class="page-title">การตั้งค่า</h1></header>
+      <div class="panel">
+        <label class="field-label" for="user-name">ชื่อของคุณ <small>(ใช้แทน {{user}} ในเรื่อง)</small></label>
+        <input id="user-name" class="input" maxlength="40" placeholder="เช่น มิว">
+      </div>
+      <div class="panel">
+        <div class="field-label">🎚️ ระดับการคุย <small>(ใช้กับบัดดี้ทุกตัว)</small></div>
+        <div id="level-options" class="level-options"></div>
+      </div>
+      <div class="panel">
+        <div class="field-label">ข้อมูลในเครื่องนี้</div>
+        <button id="clear-data" class="btn btn-ghost danger-text" type="button">ลบแชททั้งหมด</button>
+      </div>
+      <p class="fine">Buddy AI เฟส 1 · แชทเก็บไว้ในเครื่องนี้เท่านั้น (เฟส 2 จะมีบัญชีผู้ใช้)</p>
+    </section>
+
+    <!-- ห้องแชท -->
+    <section id="view-chat" class="view view-chat">
+      <header class="chat-head">
+        <button class="icon-btn" id="chat-back" type="button" aria-label="กลับ">‹</button>
+        <div class="chat-head-avatar" id="chat-avatar"></div>
+        <div class="chat-head-info">
+          <div class="chat-head-name" id="chat-name"></div>
+          <span class="level-pill small" data-level-pill></span>
+        </div>
+        <button class="icon-btn" id="chat-info" type="button" aria-label="ข้อมูลบัดดี้">ⓘ</button>
+      </header>
+      <div class="chat-scroll" id="chat-scroll">
+        <div id="chat-messages" class="messages"></div>
+      </div>
+      <form class="composer" id="composer">
+        <button class="icon-btn star-btn" id="insert-action" type="button" title="แทรก *การกระทำ*">✱</button>
+        <textarea id="input" rows="1" placeholder="พิมพ์คำพูด หรือ *การกระทำ*" maxlength="2000"></textarea>
+        <button class="send-btn" id="send" type="submit" aria-label="ส่ง">➤</button>
+      </form>
+    </section>
+
+    <nav class="bottom-nav" id="bottom-nav">
+      <button data-nav="home" class="active" type="button"><span>🏠</span>ลานบัดดี้</button>
+      <button data-nav="chats" type="button"><span>💬</span>แชทของฉัน</button>
+      <button data-nav="settings" type="button"><span>⚙️</span>ตั้งค่า</button>
+    </nav>
+  </div>
+
+  <!-- หน้าต่างแนะนำบัดดี้ -->
+  <div class="modal" id="buddy-modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="bm-name">
+      <button class="icon-btn sheet-close" data-close type="button" aria-label="ปิด">✕</button>
+      <div class="sheet-hero" id="bm-hero"></div>
+      <div class="sheet-body">
+        <h2 id="bm-name"></h2>
+        <p class="meta" id="bm-meta"></p>
+        <p class="tagline" id="bm-tagline"></p>
+        <div class="tags" id="bm-tags"></div>
+        <h3>รูปประกอบ</h3>
+        <div class="gallery" id="bm-gallery"></div>
+        <h3>เรื่องราวของบัดดี้</h3>
+        <p class="prose" id="bm-info"></p>
+        <h3>โน้ตจากผู้ปั้น</h3>
+        <p class="prose muted" id="bm-note"></p>
+        <p class="creator" id="bm-creator"></p>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn btn-ghost" id="bm-continue" type="button">คุยต่อ</button>
+        <button class="btn btn-primary" id="bm-start" type="button">ทักบัดดี้ (เริ่มแชทใหม่)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- แจ้งเตือนก่อนเข้าแอป -->
+  <div class="modal" id="gate" hidden>
+    <div class="modal-backdrop"></div>
+    <div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+      <div class="gate-badge">13+</div>
+      <h2 id="gate-title">ก่อนเข้าสู่ Buddy AI</h2>
+      <ul>
+        <li>บัดดี้ทุกตัวเป็น <b>AI และเป็นตัวละครสมมติ</b> ไม่ใช่คนจริง</li>
+        <li>บางระดับการคุยมี <b>ดราม่าและความระทึกขวัญ</b> เหมาะกับผู้ใช้อายุ 13 ปีขึ้นไป</li>
+        <li>แอปนี้ไม่มีเนื้อหาทางเพศ</li>
+        <li>ถ้ารู้สึกไม่ไหวจริงๆ คุยกับคนจริงได้ที่ <b>สายด่วนสุขภาพจิต 1323</b> (ฟรี 24 ชม.)</li>
+      </ul>
+      <button class="btn btn-primary block" id="gate-ok" type="button">เข้าใจแล้ว เข้าสู่แอป</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,2 +1,69 @@
-# -BuddyAI-Chat---
-ฺBuddyAI Chat - คู่หูคู่ใจ
+# 🤝 Buddy AI — เพื่อนคู่หูคู่ใจทุกเวลา
+
+แชทบอทบัดดี้ AI ที่ตอบเป็น *การกระทำ* + "คำพูด" รองรับ AI หลายเจ้า และสลับเจ้าอัตโนมัติเมื่อเจ้าหนึ่งล่ม
+
+## ✅ เฟส 1 (เวอร์ชันนี้)
+- ลานบัดดี้ + หน้าต่างแนะนำบัดดี้ (รูป, รูปประกอบ, เรื่องราว, โน้ตจากผู้ปั้น)
+- ทักบัดดี้ → ฉากเปิด → คำทักแรก → คุยต่อได้
+- ผู้เล่นพิมพ์ `*การกระทำ*` และพิมพ์คำพูดเฉยๆ ได้ (มีปุ่ม ✱ ช่วยแทรก)
+- `{{user}}` / `{{char}}` / `{{buddy}}` แทนชื่อให้อัตโนมัติ
+- ระดับการคุย 4 ระดับ ผู้ใช้ตั้งเองในหน้าการตั้งค่า (ธีมเปลี่ยนตามระดับ)
+- AI หลายเจ้า: Gemini, Groq, OpenRouter, Cerebras, Mistral, OpenAI, DeepSeek, Custom
+- API key อยู่ฝั่งเซิร์ฟเวอร์เท่านั้น ผู้ใช้มองไม่เห็น
+- ปุ่ม ↻ ตอบใหม่ และ ลองอีกครั้ง เมื่อส่งไม่สำเร็จ
+- หน้าแจ้งเตือน 13+ ก่อนเข้าแอป
+- ยังไม่มี API key ก็เปิดดูได้ (โหมดเดโม)
+
+## 🧪 ทดสอบในเครื่อง
+ต้องมี Node.js 22 ขึ้นไป
+
+```bash
+cp .dev.vars.example .dev.vars   # ใส่ key ของเจ้าที่มี อย่างน้อย 1 เจ้า
+npm run dev                      # เปิด http://localhost:8787
+```
+
+## 🔑 หา API key ฟรี
+| เจ้า | ที่สมัคร | ชื่อตัวแปร |
+|---|---|---|
+| Google Gemini | aistudio.google.com/apikey | `GEMINI_API_KEY` |
+| Groq (เร็วมาก) | console.groq.com/keys | `GROQ_API_KEY` |
+| Cerebras (เร็วมาก) | cloud.cerebras.ai | `CEREBRAS_API_KEY` |
+| OpenRouter (โมเดล :free) | openrouter.ai/keys | `OPENROUTER_API_KEY` |
+| Mistral | console.mistral.ai | `MISTRAL_API_KEY` |
+
+ใส่หลายเจ้าได้ ระบบจะใช้ตามลำดับ `PROVIDER_ORDER` ใน `wrangler.toml` ถ้าเจ้าแรกเกินโควตาจะข้ามไปเจ้าถัดไปเอง
+เปลี่ยนโมเดลได้ด้วยตัวแปร `<เจ้า>_MODEL` เช่น `GEMINI_MODEL=gemini-2.5-flash`
+
+## 🚀 ขึ้นเว็บจริงบน Cloudflare (ฟรี)
+1. สมัครบัญชีที่ dash.cloudflare.com
+2. ติดตั้งและล็อกอิน
+   ```bash
+   npm install
+   npx wrangler login
+   ```
+3. ใส่ key แบบลับ (ทำทีละเจ้าที่มี)
+   ```bash
+   npx wrangler secret put GROQ_API_KEY
+   npx wrangler secret put GEMINI_API_KEY
+   ```
+4. อัปโหลดขึ้นเว็บ
+   ```bash
+   npm run deploy
+   ```
+   จะได้ลิงก์แบบ `https://buddy-ai.<ชื่อบัญชี>.workers.dev`
+
+## 📁 โครงสร้าง
+```
+src/index.js       เซิร์ฟเวอร์ (API: /api/buddies, /api/status, /api/chat)
+src/providers.js   ต่อ AI หลายเจ้า + สลับเจ้าอัตโนมัติ
+src/prompt.js      ระดับการคุย + คำสั่งให้ AI (กฎความปลอดภัยอยู่ที่นี่)
+src/buddies.js     บัดดี้ตัวอย่าง 6 ตัว
+public/            หน้าเว็บ (HTML / CSS / JS)
+scripts/dev-server.mjs  เซิร์ฟเวอร์ทดสอบในเครื่อง
+```
+
+## 🗺️ เฟสถัดไป
+- **เฟส 2** บัญชีผู้ใช้ + ฐานข้อมูล D1 (แชทไม่หายเมื่อเปลี่ยนเครื่อง)
+- **เฟส 3** โรงปั้นบัดดี้: ทุกคนสร้างและลงบัดดี้ได้ อัปโหลดรูปไป R2 + ระบบตรวจก่อนลง + ปุ่มรายงาน
+- **เฟส 4** นับยอดทัก (5 แชท / 24 ชม.) → 👑 100 แชท / ✅ 200 แชท + ระดับความสนิท
+- **เฟส 5** เช็กอินรับเหรียญบัดดี้ + ลานเกม + เพลง + รูปจาก AI + ความจำระยะยาว + แผงแอดมิน
