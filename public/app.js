@@ -17,6 +17,7 @@ let sending = false;
 let afterLogin = null;  // งานที่รอทำหลังล็อกอิน
 let authMode = 'login';
 let googleLogin = false;
+let googleMissing = [];
 
 /* ---------- ข้อมูลในเครื่อง (แค่สถานะหน้าแจ้งเตือน) ---------- */
 function loadLocal() {
@@ -489,8 +490,7 @@ async function init() {
     buddies = b.buddies || [];
     $('#demo-banner').hidden = !s.demo;
     googleLogin = !!s.googleLogin;
-    $('#google-login').hidden = !googleLogin;
-    $('#google-divider').hidden = !googleLogin;
+    googleMissing = s.googleMissing || [];
     setMe(m.user);
   } catch {
     $('#buddy-grid').innerHTML = '<p class="empty">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองรีเฟรชอีกครั้ง</p>';
@@ -514,5 +514,14 @@ function openAuthWithError(message) {
   $('#auth-error').textContent = message;
   $('#auth-error').hidden = false;
 }
+
+// ปุ่ม Google แสดงตลอด ถ้าเซิร์ฟเวอร์ยังตั้งค่าไม่ครบ บอกให้ชัดว่าขาดอะไร
+$('#google-login').addEventListener('click', (e) => {
+  if (googleLogin) return;
+  e.preventDefault();
+  const what = googleMissing.length ? ` (ยังไม่มี ${googleMissing.join(' และ ')})` : '';
+  $('#auth-error').textContent = `การเข้าสู่ระบบด้วย Google ยังไม่พร้อม: ผู้ดูแลเว็บต้องใส่ค่า Google ใน Cloudflare ก่อน${what} ระหว่างนี้ใช้ชื่อผู้ใช้และรหัสผ่านไปก่อนได้`;
+  $('#auth-error').hidden = false;
+});
 
 init();
