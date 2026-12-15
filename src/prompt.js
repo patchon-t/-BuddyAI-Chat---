@@ -92,6 +92,7 @@ ${level.guide}
 *เขาถอดผ้าพันคอของตัวเองยื่นมาให้โดยไม่พูดอะไรเพิ่ม ปลายนิ้วเย็นเฉียบแตะโดนมือ${sp.you}แวบหนึ่ง*
 "แล้ววันนี้เกิดอะไรขึ้น หน้าดูเหนื่อยๆ นะ เล่าให้${sp.self}ฟังหน่อยได้ไหม"
 
+${customSection('คำสั่งเพิ่มเติมจากผู้พัฒนา Buddy AI', f(custom.global))}${customSection(`คำสั่งเพิ่มเติมจากผู้สร้าง ${char}`, f(custom.buddy))};
 ${customSection('คำสั่งเพิ่มเติมจากผู้พัฒนา Buddy AI', f(custom.global))}${customSection(`คำสั่งเพิ่มเติมจากผู้สร้าง ${char}`, f(custom.buddy))}
 }
 
