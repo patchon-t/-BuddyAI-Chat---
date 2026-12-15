@@ -148,6 +148,7 @@ let buddiesLoaded = false;
 function setMe(user) {
   me = user;
   $('#user-chip').textContent = me ? `@${me.username}` : 'เข้าสู่ระบบ';
+  renderWallet();
   applyLevel();
   renderSettings();
   // โหลดช่อง System Prompt ใหม่เมื่อเปลี่ยนบัญชี
@@ -155,6 +156,7 @@ function setMe(user) {
     promptPanelFor = me?.id ?? null;
     loadPromptPanel();
     loadReports();
+    loadAdminStats();
     if (buddiesLoaded) refreshBuddies();
   }
 }
@@ -679,6 +681,177 @@ async function loadReports() {
   }
 }
 
+/* ---------- เฟส 5: เหรียญ เช็กอิน ของขวัญ Arcade ---------- */
+let shop = null;
+async function getShop() {
+  shop = shop || await api('/api/shop');
+  return shop;
+}
+
+function setWallet(w) {
+  if (!me || !w) return;
+  me.wallet = w;
+  renderWallet();
+}
+
+function renderWallet() {
+  const el = $('#coin-chip');
+  if (!me?.wallet) { el.hidden = true; return; }
+  el.hidden = false;
+  el.textContent = `🪙 ${me.wallet.coins.toLocaleString()}`;
+  el.classList.toggle('ready', !me.wallet.checkedIn);
+}
+
+async function openCheckin() {
+  if (!me) return openAuth('login', openCheckin);
+  let s;
+  try { s = await getShop(); } catch (e) { return toast(e.message); }
+  const w = me.wallet;
+  // วันในรอบ 7 วันที่ได้เช็กอินไปแล้ว
+  const doneInCycle = w.streak === 0 ? 0 : ((w.streak - 1) % 7) + 1;
+  const todayIdx = w.checkedIn ? doneInCycle - 1 : doneInCycle % 7;
+  const days = s.checkinRewards.map((r, i) => {
+    const done = w.checkedIn ? i < doneInCycle : i < doneInCycle && doneInCycle < 7;
+    return `<div class="${done ? 'done' : ''} ${i === todayIdx ? 'today' : ''}">วัน ${i + 1}<b>${i === 6 ? '🎁' : '🪙'} ${r}</b></div>`;
+  }).join('');
+  openInfoSheet(
+    `🪙 เหรียญบัดดี้: ${w.coins.toLocaleString()}`,
+    `<p class="hint">เช็กอินทุกวันรับเหรียญ ยิ่งต่อเนื่องยิ่งได้เยอะ (วันที่ 7 ได้โบนัส) ขาดวันเดียวสตรีคเริ่มใหม่
+     · ใช้เหรียญซื้อของขวัญให้บัดดี้ (🎁 ในห้องแชท) · ได้เหรียญเพิ่มจาก 🎮 Arcade</p>
+     <div class="streak">${days}</div>
+     <p class="muted" style="text-align:center;margin:0 0 10px">สตรีคตอนนี้ ${w.streak} วัน 🔥</p>
+     <button class="btn btn-primary block" id="do-checkin" type="button" ${w.checkedIn ? 'disabled' : ''}>
+       ${w.checkedIn ? 'วันนี้เช็กอินแล้ว ✓ พรุ่งนี้มาใหม่นะ' : 'เช็กอินวันนี้'}</button>`,
+  );
+}
+
+async function doCheckin() {
+  try {
+    const out = await api('/api/checkin', { method: 'POST' });
+    setWallet(out.wallet);
+    toast(`เช็กอินสำเร็จ! +${out.reward} 🪙 (สตรีค ${out.streak} วัน)`);
+    openCheckin();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function openGifts() {
+  if (!current) return;
+  let s;
+  try { s = await getShop(); } catch (e) { return toast(e.message); }
+  openInfoSheet(
+    `🎁 ให้ของขวัญ ${esc(current.buddy.name)}`,
+    `<p class="hint">มีอยู่ 🪙 ${me.wallet.coins.toLocaleString()} · ของขวัญเพิ่มความสนิท และ ${esc(current.buddy.name)} จะตอบรับในเรื่อง (วันละ ${s.giftsPerDay} ครั้งต่อบัดดี้)</p>
+     <div class="pick-grid">${s.gifts.map((g) => `
+       <button class="pick" type="button" data-gift="${g.id}" ${me.wallet.coins < g.price ? 'disabled style="opacity:.45"' : ''}>
+         <span class="big">${g.emoji}</span>${esc(g.name)}<small>🪙 ${g.price} · 💞 +${g.bond}</small></button>`).join('')}
+     </div>`,
+  );
+}
+
+function sendGift(id) {
+  if (sending || !current) return;
+  const g = shop.gifts.find((x) => x.id === id);
+  $('#info-modal').hidden = true;
+  current.chat.messages.push({ role: 'user', content: `*ยื่น${g.emoji} ${g.name}ให้ ${current.buddy.name}*` });
+  runReply(async () => {
+    const out = await api(`/api/chats/${current.chat.id}/gift`, { method: 'POST', body: { item: id } });
+    setWallet(out.wallet);
+    return out;
+  });
+}
+
+function openArcade() {
+  if (!current) return;
+  openInfoSheet(
+    `🎮 Buddy Arcade กับ ${esc(current.buddy.name)}`,
+    `<p class="hint">ชนะได้เหรียญและความสนิท (ได้เหรียญสูงสุดวันละ 20 ครั้ง)</p>
+     <div class="pick-grid two">
+       <button class="pick" type="button" data-game="rps"><span class="big">✊✋✌️</span>เป่ายิ้งฉุบ<small>ชนะ +3 🪙 · 💞 +1</small></button>
+       <button class="pick" type="button" data-game="quiz"><span class="big">💭</span>ทายใจบัดดี้<small>ถูก +5 🪙 · 💞 +2</small></button>
+     </div><div id="game-area"></div>`,
+  );
+}
+
+function showRps() {
+  $('#game-area').innerHTML = `<p class="field-label" style="text-align:center">เลือกเลย! ${esc(current.buddy.name)} พร้อมแล้ว</p>
+    <div class="pick-grid">
+      <button class="pick" type="button" data-rps="rock"><span class="big">✊</span>ค้อน</button>
+      <button class="pick" type="button" data-rps="paper"><span class="big">✋</span>กระดาษ</button>
+      <button class="pick" type="button" data-rps="scissors"><span class="big">✌️</span>กรรไกร</button>
+    </div><div id="rps-result"></div>`;
+}
+
+async function playRps(pick) {
+  try {
+    const r = await api('/api/arcade/rps', { method: 'POST', body: { buddyId: current.buddy.id, pick } });
+    afterGame(r);
+    const msg = { win: `ชนะ! 🎉 ${r.reward.coins ? `+${r.reward.coins} 🪙` : '(วันนี้รับเหรียญครบแล้ว)'}`, lose: `${esc(current.buddy.name)} ชนะ 😝 ลองอีกที`, draw: 'เสมอ! อีกตา' }[r.result];
+    $('#rps-result').innerHTML = `<div class="game-result"><div class="vs">${r.emoji} : ${r.buddyEmoji}</div><b>${msg}</b></div>`;
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function showQuiz() {
+  try {
+    const q = await api(`/api/arcade/quiz?buddyId=${encodeURIComponent(current.buddy.id)}`);
+    $('#game-area').innerHTML = `<p class="field-label" style="text-align:center">💭 ${esc(q.question)}</p>
+      <div class="pick-grid two">${q.choices.map((c) => `<button class="pick" type="button" data-quiz="${esc(c)}" data-field="${q.field}">${esc(c)}</button>`).join('')}</div>
+      <div id="quiz-result"></div>`;
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function answerQuiz(btn) {
+  document.querySelectorAll('[data-quiz]').forEach((b) => (b.disabled = true));
+  try {
+    const r = await api('/api/arcade/quiz', { method: 'POST', body: { buddyId: current.buddy.id, field: btn.dataset.field, choice: btn.dataset.quiz } });
+    afterGame(r);
+    document.querySelectorAll('[data-quiz]').forEach((b) => {
+      if (b.dataset.quiz === r.answer) b.classList.add('right');
+      else if (b === btn) b.classList.add('wrong');
+    });
+    $('#quiz-result').innerHTML = `<div class="game-result"><b>${r.correct
+      ? `ถูกต้อง! รู้ใจกันจริงๆ 💞 ${r.reward.coins ? `+${r.reward.coins} 🪙` : ''}`
+      : `ยังไม่ใช่ คำตอบคือ "${esc(r.answer)}"`}</b></div>
+      <button class="btn btn-ghost block" type="button" data-game="quiz">ข้อต่อไป ›</button>`;
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function afterGame(r) {
+  setWallet(r.wallet);
+  if (r.bond) onBond(r.bond);
+}
+
+async function loadAdminStats() {
+  const panel = $('#admin-panel');
+  if (!me?.isAdmin) { panel.hidden = true; return; }
+  panel.hidden = false;
+  try {
+    const s = await api('/api/admin/stats');
+    $('#admin-stats').innerHTML = `
+      <div class="stat-grid">
+        <div><b>${s.users}</b>ผู้ใช้ทั้งหมด</div>
+        <div><b>${s.newUsers}</b>สมัครใหม่ 24 ชม.</div>
+        <div><b>${s.activeUsers24h}</b>คนคุย 24 ชม.</div>
+        <div><b>${s.messages24h}</b>ข้อความ 24 ชม.</div>
+        <div><b>${s.buddies}</b>บัดดี้ที่ปั้น</div>
+        <div><b>${s.publicBuddies}</b>สาธารณะ</div>
+      </div>
+      <div class="field-label">🏆 บัดดี้ยอดแชทสูงสุด</div>
+      <ol class="admin-list">${s.top.map((b) => `<li>${esc(b.emoji)} ${esc(b.name)} · 💬 ${b.chats} ${b.badge ? b.badge.emoji : ''}</li>`).join('') || '<li class="muted">ยังไม่มี</li>'}</ol>
+      <div class="field-label">🆕 สมาชิกล่าสุด</div>
+      <ol class="admin-list">${s.recentUsers.map((u) => `<li>@${esc(u.username)} (${esc(u.displayName)}) · ${timeAgo(u.createdAt)} · 🪙 ${u.coins}</li>`).join('')}</ol>`;
+  } catch (e) {
+    $('#admin-stats').textContent = e.message;
+  }
+}
+
 /* ---------- ตั้งค่า ---------- */
 function renderSettings() {
   $('#settings-guest').hidden = !!me;
@@ -858,6 +1031,19 @@ function bindEvents() {
   $('#chat-back').addEventListener('click', () => show('chats'));
   $('#chat-info').addEventListener('click', () => openBuddy(current.buddy.id));
   $('#chat-bond').addEventListener('click', showBondInfo);
+  $('#coin-chip').addEventListener('click', openCheckin);
+  $('#chat-gift').addEventListener('click', openGifts);
+  $('#chat-arcade').addEventListener('click', openArcade);
+  $('#info-body').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.id === 'do-checkin') doCheckin();
+    else if (t.dataset.gift) sendGift(t.dataset.gift);
+    else if (t.dataset.game === 'rps') showRps();
+    else if (t.dataset.game === 'quiz') showQuiz();
+    else if (t.dataset.rps) playRps(t.dataset.rps);
+    else if (t.dataset.quiz !== undefined) answerQuiz(t);
+  });
   $('#info-modal').addEventListener('click', (e) => {
     if (e.target.closest('[data-close-info]') || e.target === e.currentTarget) $('#info-modal').hidden = true;
   });

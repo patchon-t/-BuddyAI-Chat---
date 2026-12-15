@@ -92,6 +92,32 @@ const SCHEMA = [
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, buddy_id)
   )`,
+  // เฟส 5: เหรียญ เช็กอิน ของขวัญ Arcade และความจำระยะยาว
+  `CREATE TABLE IF NOT EXISTS wallets (
+    user_id TEXT PRIMARY KEY,
+    coins INTEGER NOT NULL DEFAULT 0,
+    checkin_day TEXT NOT NULL DEFAULT '',
+    streak INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS gift_log (
+    user_id TEXT NOT NULL,
+    buddy_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    n INTEGER NOT NULL,
+    PRIMARY KEY (user_id, buddy_id, day)
+  )`,
+  `CREATE TABLE IF NOT EXISTS arcade_log (
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    plays INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day)
+  )`,
+  `CREATE TABLE IF NOT EXISTS chat_memory (
+    chat_id TEXT PRIMARY KEY,
+    summary TEXT NOT NULL,
+    upto INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
 ];
 
 let ready = null;
