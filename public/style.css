@@ -318,3 +318,34 @@ details.panel summary { cursor: pointer; margin: 0; }
 .prompt-preview pre { white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; font-size: 12px; background: rgba(0,0,0,.25); padding: 12px; border-radius: 10px; margin-top: 8px; }
 select.input { cursor: pointer; }
 select.input option { background: var(--card); color: inherit; }
+
+/* รูปจริงของบัดดี้ */
+.pimg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #ffffff14; border: 1px solid var(--line); vertical-align: middle; }
+.card-img .badge { position: absolute; top: 8px; left: 8px; background: #000a; }
+.verified { color: #60a5fa; }
+
+/* Buddy Lab */
+.lab-form .field-label { margin: 12px 0 6px; }
+.lab-form .panel > .field-label:first-child, .lab-form summary.field-label { margin-top: 0; }
+.lab-form .input + .field-label, .lab-form .counter + .field-label { margin-top: 14px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lab-area { resize: vertical; line-height: 1.5; }
+.counter { font-size: 11px; color: var(--muted); text-align: right; margin-top: 2px; }
+.lab-gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; }
+.lab-gallery:empty { display: none; }
+.lab-shot { position: relative; border-radius: 12px; overflow: hidden; border: 2px solid var(--line); background: var(--bg); }
+.lab-shot.main { border-color: var(--accent); }
+.lab-shot img { width: 100%; aspect-ratio: 3/4; object-fit: cover; display: block; }
+.lab-shot .tools { position: absolute; top: 4px; left: 4px; right: 4px; display: flex; justify-content: space-between; }
+.lab-shot .tools button { background: #000b; border: 0; border-radius: 999px; width: 28px; height: 28px; font-size: 14px; }
+.lab-shot input { width: 100%; border: 0; border-top: 1px solid var(--line); background: var(--card); padding: 6px 8px; font-size: 12px; outline: none; }
+.lab-bg img { width: 100%; max-height: 180px; object-fit: cover; border-radius: 12px; display: block; margin-bottom: 10px; }
+.upload-btn { display: inline-flex; justify-content: center; align-items: center; text-align: center; }
+.row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.lab-form .level-opt input { margin-top: 6px; accent-color: var(--accent); }
+.lab-form details.panel summary { cursor: pointer; }
+.report-row { border-top: 1px solid var(--line); padding: 10px 0; font-size: 13px; }
+.report-row:first-child { border-top: 0; }
+.report-row .why { color: var(--muted); }
+.chat-scroll.has-bg { background-size: cover; background-position: center; }

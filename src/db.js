@@ -44,6 +44,35 @@ const SCHEMA = [
     updated_by TEXT NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
+  // Buddy Lab: บัดดี้ที่ผู้ใช้ปั้นเอง
+  `CREATE TABLE IF NOT EXISTS buddies (
+    id TEXT PRIMARY KEY,
+    creator_id TEXT NOT NULL,
+    data TEXT NOT NULL,
+    visibility TEXT NOT NULL DEFAULT 'private',
+    status TEXT NOT NULL DEFAULT 'active',
+    report_count INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_buddies_creator ON buddies(creator_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_buddies_public ON buddies(visibility, status, updated_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS images (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    data TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_images_owner ON images(owner_id)`,
+  `CREATE TABLE IF NOT EXISTS reports (
+    buddy_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (buddy_id, user_id)
+  )`,
 ];
 
 let ready = null;

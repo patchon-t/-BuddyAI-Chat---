@@ -1,4 +1,8 @@
 import { BUDDIES, findBuddy } from './buddies.js';
+import {
+  createBuddy, deleteBuddy, getBuddy, getEditable, listBuddies, listReports, publicBuddy, reportBuddy,
+  saveImage, serveImage, setBuddyStatus, updateBuddy,
+} from './lab.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote } from './prompt.js';
 import { activeModel, chatWithFallback, configuredProviders } from './providers.js';
 import { check, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, normalize } from './format.js';
@@ -39,9 +43,6 @@ async function handleApi(request, env, url) {
   }
 
   // ---------- ไม่ต้องใช้ฐานข้อมูล ----------
-  if (path === '/api/buddies' && method === 'GET') {
-    return json({ buddies: BUDDIES.map(publicBuddy) });
-  }
   if (path === '/api/status' && method === 'GET') {
     const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: activeModel(p) }));
     return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env) });
@@ -50,6 +51,9 @@ async function handleApi(request, env, url) {
   // ---------- บัญชีผู้ใช้ ----------
   const db = env.DB;
   await ensureSchema(db);
+
+  const imageMatch = path.match(/^\/api\/images\/([a-f0-9]{24})$/);
+  if (imageMatch && method === 'GET') return serveImage(db, imageMatch[1]);
 
   if (path === '/api/auth/google' && method === 'GET') return startGoogleLogin(request, env);
   if (path === '/api/auth/google/callback' && method === 'GET') return finishGoogleLogin(request, env, db);
@@ -77,6 +81,11 @@ async function handleApi(request, env, url) {
     return json({ user: user ? { ...toUserView(user), isAdmin: isAdmin(env, user) } : null });
   }
 
+  // บัดดี้ของระบบ + บัดดี้สาธารณะที่ผู้ใช้ปั้น + บัดดี้ของฉัน (ดูได้โดยไม่ต้องล็อกอิน)
+  if (path === '/api/buddies' && method === 'GET') {
+    return json({ buddies: await listBuddies(db, env, user) });
+  }
+
   if (!user) throw httpError(401, 'กรุณาเข้าสู่ระบบก่อน');
 
   if (path === '/api/me' && method === 'PATCH') {
@@ -98,6 +107,46 @@ async function handleApi(request, env, url) {
     const body = await readJson(request);
     await changePassword(db, user.id, body.oldPassword, body.newPassword);
     return json({ ok: true }, 200, { 'Set-Cookie': clearCookie(request) });
+  }
+
+  // ---------- Buddy Lab ----------
+  if (path === '/api/images' && method === 'POST') {
+    const body = await readJson(request);
+    return json(await saveImage(db, user, body.dataUrl), 201);
+  }
+  if (path === '/api/lab/buddies' && method === 'POST') {
+    const id = await createBuddy(db, env, user, await readJson(request));
+    return json({ buddy: publicBuddy(await getBuddy(db, env, user, id), user) }, 201);
+  }
+  const labMatch = path.match(/^\/api\/lab\/buddies\/(b_[a-f0-9]{24})$/);
+  if (labMatch) {
+    const id = labMatch[1];
+    if (method === 'GET') return json({ buddy: await getEditable(db, env, user, id) });
+    if (method === 'PUT') {
+      await updateBuddy(db, env, user, id, await readJson(request));
+      return json({ buddy: publicBuddy(await getBuddy(db, env, user, id), user) });
+    }
+    if (method === 'DELETE') {
+      await deleteBuddy(db, env, user, id);
+      return json({ ok: true });
+    }
+  }
+  const reportMatch = path.match(/^\/api\/buddies\/(b_[a-f0-9]{24})\/report$/);
+  if (reportMatch && method === 'POST') {
+    const body = await readJson(request);
+    await reportBuddy(db, user, reportMatch[1], body.reason);
+    return json({ ok: true });
+  }
+  if (path === '/api/admin/reports' && method === 'GET') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    return json({ reports: await listReports(db) });
+  }
+  const statusMatch = path.match(/^\/api\/admin\/buddies\/(b_[a-f0-9]{24})\/status$/);
+  if (statusMatch && method === 'POST') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    const body = await readJson(request);
+    await setBuddyStatus(db, statusMatch[1], body.status);
+    return json({ ok: true });
   }
 
   // ---------- System Prompt (ผู้พัฒนา / ผู้สร้างบัดดี้) ----------
@@ -129,10 +178,10 @@ async function handleApi(request, env, url) {
   }
   // ดู System Prompt ฉบับเต็มที่ส่งให้ AI จริง (รวมกฎความปลอดภัย)
   if (path === '/api/prompts/preview' && method === 'GET') {
-    const buddy = findBuddy(url.searchParams.get('buddyId'));
+    const buddy = await getBuddy(db, env, user, url.searchParams.get('buddyId'));
     if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
     if (!canEditBuddy(env, user, buddy)) throw httpError(403, 'เฉพาะผู้พัฒนาหรือผู้สร้างบัดดี้เท่านั้น');
-    const custom = await loadPrompts(db, buddy.id);
+    const custom = await customPrompts(db, buddy);
     return json({ prompt: buildSystemPrompt(buddy, user.display_name, user.level, custom) });
   }
 
@@ -147,7 +196,7 @@ async function handleApi(request, env, url) {
 
   if (path === '/api/chats' && method === 'POST') {
     const body = await readJson(request);
-    const buddy = findBuddy(body.buddyId);
+    const buddy = await getBuddy(db, env, user, body.buddyId);
     if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
     const id = newId();
     const t = now();
@@ -165,10 +214,12 @@ async function handleApi(request, env, url) {
     const [, chatId, action] = chatMatch;
     const chat = await db.prepare('SELECT * FROM chats WHERE id = ? AND user_id = ?').bind(chatId, user.id).first();
     if (!chat) throw httpError(404, 'ไม่พบแชทนี้');
-    const buddy = findBuddy(chat.buddy_id);
-    if (!buddy) throw httpError(404, 'บัดดี้ตัวนี้ถูกลบไปแล้ว');
+    const buddy = await getBuddy(db, env, user, chat.buddy_id);
+    if (!buddy && method !== 'DELETE') throw httpError(404, 'บัดดี้ตัวนี้ถูกลบหรือถูกซ่อนไปแล้ว');
 
-    if (!action && method === 'GET') return json({ chat: await chatWithMessages(db, chatId) });
+    if (!action && method === 'GET') {
+      return json({ chat: await chatWithMessages(db, chatId), buddy: publicBuddy(buddy, user) });
+    }
 
     if (!action && method === 'DELETE') {
       await db.batch([
@@ -214,7 +265,7 @@ async function replyAndSave(db, env, user, buddy, chatId) {
     .all();
   const history = results.reverse();
   const userName = user.display_name;
-  const custom = await loadPrompts(db, buddy.id);
+  const custom = await customPrompts(db, buddy);
   const reply = await generateReply(env, buddy, userName, user.level, history, results.length === MAX_HISTORY, custom);
   const t = now();
   await db.batch([
@@ -271,6 +322,12 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   return { text, provider: result.provider, model: result.model };
 }
 
+// คำสั่งเพิ่มเติม: Prompt หลัก + Prompt ของบัดดี้ (จากฟอร์ม Buddy Lab และ/หรือจากหน้าตั้งค่าของผู้พัฒนา)
+async function customPrompts(db, buddy) {
+  const saved = await loadPrompts(db, buddy.id);
+  return { global: saved.global, buddy: [buddy.systemPrompt, saved.buddy].filter(Boolean).join('\n\n') };
+}
+
 async function enforceDailyLimit(db, env, userId) {
   const limit = Number(env.DAILY_MESSAGE_LIMIT) || DEFAULT_DAILY_LIMIT;
   const row = await db
@@ -284,11 +341,6 @@ async function enforceDailyLimit(db, env, userId) {
 }
 
 /* ---------- ตัวช่วย ---------- */
-
-function publicBuddy(b) {
-  const { speech, ...rest } = b;
-  return rest;
-}
 
 async function userView(db, id) {
   const u = await db.prepare("SELECT id, username, display_name, level, pass_hash != '' AS has_password, google_sub IS NOT NULL AS has_google FROM users WHERE id = ?").bind(id).first();

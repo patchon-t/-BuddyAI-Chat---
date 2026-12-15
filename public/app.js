@@ -1,4 +1,4 @@
-// Buddy AI — หน้าเว็บ (เฟส 2: บัญชีผู้ใช้ + แชทเก็บบนเซิร์ฟเวอร์)
+// Buddy AI — หน้าเว็บ (เฟส 3: Buddy Lab ปั้นบัดดี้เอง)
 const LEVELS = {
   1: { ico: '🍬', name: 'หวานละมุน', desc: 'อบอุ่น อ่อนโยน สบายใจ' },
   2: { ico: '🔥', name: 'เผ็ดร้อน', desc: 'หยอก แซว หึง ดราม่า' },
@@ -90,6 +90,7 @@ function timeAgo(ts) {
 
 /* ---------- รูปบัดดี้ (ภาพวาดชั่วคราว จนกว่าเฟส 3 จะอัปโหลดรูปได้) ---------- */
 function portrait(b, id = 'p') {
+  if (b.avatarUrl) return `<img class="pimg" src="${esc(b.avatarUrl)}" alt="${esc(b.name)}" loading="lazy">`;
   const [c1, c2] = b.colors;
   const gid = `g-${b.id}-${id}`;
   const hair = b.gender === 'หญิง'
@@ -108,7 +109,9 @@ function portrait(b, id = 'p') {
   </svg>`;
 }
 
-function sceneArt(b, caption, i) {
+function sceneArt(b, item, i) {
+  const caption = typeof item === 'string' ? item : item.caption || '';
+  if (item.url) return `<figure><img class="pimg" src="${esc(item.url)}" alt="${esc(caption)}" loading="lazy">${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}</figure>`;
   const [c1, c2] = b.colors;
   const gid = `s-${b.id}-${i}`;
   return `<figure><svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%">
@@ -121,12 +124,14 @@ function sceneArt(b, caption, i) {
 
 /* ---------- การนำทาง ---------- */
 function show(view) {
-  if ((view === 'chats') && !me) return openAuth('login', () => show(view));
+  if ((view === 'chats' || view === 'lab') && !me) return openAuth('login', () => show(view));
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
-  document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === view));
   document.body.classList.toggle('in-chat', view === 'chat');
   if (view === 'chats') loadChatList();
   if (view === 'settings') renderSettings();
+  if (view === 'lab') renderLab();
+  const navView = view === 'editor' ? 'lab' : view;
+  document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === navView));
   window.scrollTo(0, 0);
 }
 
@@ -139,6 +144,7 @@ function applyLevel() {
 }
 
 let promptPanelFor = undefined;
+let buddiesLoaded = false;
 function setMe(user) {
   me = user;
   $('#user-chip').textContent = me ? `@${me.username}` : 'เข้าสู่ระบบ';
@@ -148,6 +154,8 @@ function setMe(user) {
   if ((me?.id ?? null) !== promptPanelFor) {
     promptPanelFor = me?.id ?? null;
     loadPromptPanel();
+    loadReports();
+    if (buddiesLoaded) refreshBuddies();
   }
 }
 
@@ -196,13 +204,20 @@ async function submitAuth(e) {
 }
 
 /* ---------- ลานบัดดี้ ---------- */
+function cardBadge(b) {
+  if (b.status === 'hidden') return '<span class="badge">⛔ ถูกซ่อน</span>';
+  if (b.mine && b.visibility !== 'public') return '<span class="badge">🔒 ส่วนตัว</span>';
+  if (b.mine) return '<span class="badge">🧪 ของฉัน</span>';
+  return '';
+}
+
 function renderGrid() {
   const q = $('#search').value.trim().toLowerCase();
   const list = buddies.filter((b) => !q || [b.name, b.job, b.tagline, ...b.tags].join(' ').toLowerCase().includes(q));
   $('#buddy-grid').innerHTML = list.length
     ? list.map((b) => `
       <button class="card" data-buddy="${b.id}" type="button">
-        <div class="card-img">${portrait(b, 'card')}<span class="age">${b.age} ปี</span></div>
+        <div class="card-img">${portrait(b, 'card')}<span class="age">${b.age} ปี</span>${cardBadge(b)}</div>
         <div class="card-body">
           <div class="card-name">${esc(b.name)}</div>
           <div class="card-job">${esc(b.job)}</div>
@@ -216,7 +231,7 @@ function renderGrid() {
 const latestChatFor = (buddyId) => chats.find((c) => c.buddyId === buddyId);
 
 function openBuddy(id) {
-  const b = buddies.find((x) => x.id === id);
+  const b = buddies.find((x) => x.id === id) || (current?.buddy.id === id ? current.buddy : null);
   if (!b) return;
   $('#bm-hero').innerHTML = portrait(b, 'hero');
   $('#bm-name').textContent = b.name;
@@ -224,9 +239,17 @@ function openBuddy(id) {
   $('#bm-tagline').textContent = fillVars(b.tagline, b.name);
   $('#bm-tags').innerHTML = b.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('');
   $('#bm-gallery').innerHTML = b.gallery.map((c, i) => sceneArt(b, c, i)).join('');
+  $('#bm-gallery').previousElementSibling.hidden = b.gallery.length === 0;
   $('#bm-info').textContent = fillVars(b.publicInfo, b.name);
   $('#bm-note').textContent = fillVars(b.creatorNote, b.name);
   $('#bm-creator').textContent = `ปั้นโดย @${b.creator}`;
+  const badge = cardBadge(b).replace(/<[^>]+>/g, '');
+  $('#bm-badge').textContent = badge;
+  $('#bm-badge').hidden = !badge;
+  $('#bm-edit').hidden = !b.mine;
+  $('#bm-edit').dataset.id = b.id;
+  $('#bm-report').hidden = !b.userMade || b.mine;
+  $('#bm-report').dataset.id = b.id;
   const prev = latestChatFor(b.id);
   $('#bm-continue').hidden = !prev;
   $('#bm-continue').dataset.chat = prev ? prev.id : '';
@@ -250,20 +273,25 @@ async function startNewChat(buddyId) {
 async function openChat(chatId) {
   if (!me) return openAuth('login', () => openChat(chatId));
   try {
-    const { chat } = await api(`/api/chats/${chatId}`);
-    enterChat(chat);
+    const { chat, buddy } = await api(`/api/chats/${chatId}`);
+    enterChat(chat, buddy);
   } catch (e) {
     toast(e.message);
   }
 }
 
-function enterChat(chat) {
-  const buddy = buddies.find((x) => x.id === chat.buddyId);
+function enterChat(chat, fallback = null) {
+  const buddy = buddies.find((x) => x.id === chat.buddyId) || fallback;
   if (!buddy) return toast('ไม่พบบัดดี้ตัวนี้');
   current = { buddy, chat };
   closeModal();
   $('#chat-avatar').innerHTML = portrait(buddy, 'head');
   $('#chat-name').textContent = buddy.name;
+  const sc = $('#chat-scroll');
+  sc.classList.toggle('has-bg', !!buddy.backgroundUrl);
+  sc.style.backgroundImage = buddy.backgroundUrl
+    ? `linear-gradient(color-mix(in srgb, var(--bg) 78%, transparent), color-mix(in srgb, var(--bg) 88%, transparent)), url("${buddy.backgroundUrl}")`
+    : '';
   show('chat');
   renderMessages();
   $('#input').focus();
@@ -274,7 +302,7 @@ function renderMessages(extraHtml = '') {
   const av = `<div class="av">${portrait(buddy, 'av')}</div>`;
   const msgs = chat.messages;
   const lastIdx = msgs.length - 1;
-  let html = `<div class="scene"><span class="scene-label">ฉากเปิด</span>${esc(fillVars(buddy.scene, buddy.name))}</div>`;
+  let html = buddy.scene ? `<div class="scene"><span class="scene-label">ฉากเปิด</span>${esc(fillVars(buddy.scene, buddy.name))}</div>` : '';
   msgs.forEach((m, i) => {
     if (m.role === 'assistant') {
       html += `<div class="msg bot">${av}<div class="bubble">${rich(fillVars(m.content, buddy.name))}</div></div>`;
@@ -369,6 +397,209 @@ async function loadChatList() {
           <div class="txt"><div class="name">${esc(b.name)}</div><div class="last">${esc(fillVars(c.preview, b.name))}</div></div>
           <time>${timeAgo(c.updatedAt)}</time></button>`).join('')
     : '<p class="empty">ยังไม่มีแชท ไปทักบัดดี้ที่ลานบัดดี้ได้เลย</p>';
+}
+
+
+/* ---------- Buddy Lab ---------- */
+let editing = null;       // id ของบัดดี้ที่กำลังแก้ (null = ปั้นใหม่)
+let labImages = [];       // [{ image, url, caption }]
+let labAvatar = null;     // id ของรูปหลัก
+let labBg = null;         // { image, url }
+
+async function refreshBuddies() {
+  try { buddies = (await api('/api/buddies')).buddies || []; } catch {}
+  renderGrid();
+}
+
+function renderLab() {
+  const mine = buddies.filter((b) => b.mine);
+  $('#lab-list').innerHTML = mine.length
+    ? mine.map((b) => `
+      <button class="card" data-edit="${b.id}" type="button">
+        <div class="card-img">${portrait(b, 'lab')}<span class="age">${b.age} ปี</span>${cardBadge(b)}</div>
+        <div class="card-body"><div class="card-name">${esc(b.name)}</div><div class="card-job">✏️ แตะเพื่อแก้ไข</div></div>
+      </button>`).join('')
+    : '<p class="empty">ยังไม่มีบัดดี้ที่คุณปั้น กด "ปั้นบัดดี้ใหม่" ได้เลย</p>';
+}
+
+async function openEditor(id = null) {
+  if (!me) return openAuth('login', () => openEditor(id));
+  const f = $('#lab-form');
+  f.reset();
+  editing = id;
+  labImages = [];
+  labAvatar = null;
+  labBg = null;
+  $('#lab-error').hidden = true;
+  $('#editor-title').textContent = id ? 'แก้ไขบัดดี้' : 'ปั้นบัดดี้ใหม่';
+  $('#lab-delete').hidden = !id;
+  if (id) {
+    try {
+      const { buddy: d } = await api(`/api/lab/buddies/${id}`);
+      for (const k of ['name', 'emoji', 'gender', 'age', 'job', 'tagline', 'speechSelf', 'speechYou', 'speechStyle',
+        'publicInfo', 'personality', 'scene', 'firstMessage', 'creatorNote', 'systemPrompt']) {
+        if (f.elements[k]) f.elements[k].value = d[k] ?? '';
+      }
+      f.elements.tags.value = (d.tags || []).join(' ');
+      f.querySelector(`[name=visibility][value=${d.visibility}]`).checked = true;
+      labImages = (d.gallery || []).map((g) => ({ image: g.image, url: g.url, caption: g.caption || '' }));
+      labAvatar = d.avatar;
+      if (d.avatar && !labImages.some((g) => g.image === d.avatar)) labImages.unshift({ image: d.avatar, url: d.avatarUrl, caption: '' });
+      if (d.background) labBg = { image: d.background, url: d.backgroundUrl };
+      if (d.status === 'hidden') showLabError('บัดดี้ตัวนี้ถูกซ่อนเพราะมีคนรายงาน ผู้พัฒนาจะตรวจสอบ');
+    } catch (e) {
+      return toast(e.message);
+    }
+  } else {
+    f.elements.age.value = 25;
+  }
+  closeModal();
+  renderLabImages();
+  updateLabCounters();
+  show('editor');
+}
+
+function renderLabImages() {
+  if (!labAvatar && labImages.length) labAvatar = labImages[0].image;
+  $('#lab-gallery').innerHTML = labImages.map((g, i) => `
+    <div class="lab-shot ${g.image === labAvatar ? 'main' : ''}">
+      <img src="${esc(g.url)}" alt="">
+      <div class="tools">
+        <button type="button" data-star="${i}" title="ตั้งเป็นรูปหลัก">${g.image === labAvatar ? '⭐' : '☆'}</button>
+        <button type="button" data-remove="${i}" title="ลบรูป">✕</button>
+      </div>
+      <input data-caption="${i}" maxlength="60" placeholder="คำบรรยายรูป" value="${esc(g.caption)}">
+    </div>`).join('');
+  $('#lab-bg').innerHTML = labBg ? `<img src="${esc(labBg.url)}" alt="พื้นหลังแชท">` : '';
+  $('#remove-bg').hidden = !labBg;
+}
+
+function updateLabCounters() {
+  document.querySelectorAll('[data-count]').forEach((el) => {
+    const ta = $('#lab-form').elements[el.dataset.count];
+    el.textContent = `${ta.value.length.toLocaleString()} / ${Number(ta.maxLength).toLocaleString()}`;
+  });
+}
+
+// ย่อรูปในเครื่องก่อนอัปโหลด (กว้างสุด 768px หรือ 1280px สำหรับพื้นหลัง) แล้วแปลงเป็น WebP
+async function shrinkImage(file, maxSide) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  for (const q of [0.85, 0.75, 0.6, 0.45]) {
+    let url = canvas.toDataURL('image/webp', q);
+    if (!url.startsWith('data:image/webp')) url = canvas.toDataURL('image/jpeg', q);
+    if (url.length * 0.75 < 380 * 1024) return url;
+  }
+  throw new Error('รูปใหญ่เกินไป ลองใช้รูปที่เล็กลง');
+}
+
+async function uploadImage(file, maxSide) {
+  if (!file.type.startsWith('image/')) throw new Error('เลือกได้เฉพาะไฟล์รูป');
+  const dataUrl = await shrinkImage(file, maxSide);
+  const { id, url } = await api('/api/images', { method: 'POST', body: { dataUrl } });
+  return { image: id, url };
+}
+
+async function addImages(files) {
+  for (const file of [...files]) {
+    if (labImages.length >= 6) { toast('ใส่รูปได้สูงสุด 6 รูป'); break; }
+    try {
+      toast('กำลังอัปโหลดรูป…');
+      labImages.push({ ...(await uploadImage(file, 768)), caption: '' });
+      renderLabImages();
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+}
+
+function showLabError(msg) {
+  $('#lab-error').textContent = msg;
+  $('#lab-error').hidden = false;
+}
+
+async function saveBuddy(e) {
+  e.preventDefault();
+  const f = e.currentTarget;
+  const v = (k) => f.elements[k].value;
+  const body = {
+    name: v('name'), emoji: v('emoji'), gender: v('gender'), age: Number(v('age')), job: v('job'),
+    tags: v('tags'), tagline: v('tagline'), speechSelf: v('speechSelf'), speechYou: v('speechYou'),
+    speechStyle: v('speechStyle'), publicInfo: v('publicInfo'), personality: v('personality'), scene: v('scene'),
+    firstMessage: v('firstMessage'), creatorNote: v('creatorNote'), systemPrompt: v('systemPrompt'),
+    visibility: f.querySelector('[name=visibility]:checked').value,
+    avatar: labAvatar,
+    background: labBg?.image || null,
+    gallery: labImages.map((g) => ({ image: g.image, caption: g.caption })),
+  };
+  const btn = $('#lab-save');
+  btn.disabled = true;
+  btn.textContent = body.visibility === 'public' ? '⏳ กำลังตรวจเนื้อหาและบันทึก…' : '⏳ กำลังบันทึก…';
+  $('#lab-error').hidden = true;
+  try {
+    const { buddy } = editing
+      ? await api(`/api/lab/buddies/${editing}`, { method: 'PUT', body })
+      : await api('/api/lab/buddies', { method: 'POST', body });
+    await refreshBuddies();
+    toast(body.visibility === 'public' ? `เผยแพร่ ${buddy.name} แล้ว 🎉` : `บันทึก ${buddy.name} แล้ว`);
+    show('lab');
+    openBuddy(buddy.id);
+  } catch (err) {
+    showLabError(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '💾 บันทึกบัดดี้';
+  }
+}
+
+async function removeBuddy() {
+  if (!editing || !confirm('ลบบัดดี้ตัวนี้ถาวร? แชทที่คุยกับบัดดี้ตัวนี้จะเปิดไม่ได้อีก')) return;
+  try {
+    await api(`/api/lab/buddies/${editing}`, { method: 'DELETE' });
+    await refreshBuddies();
+    toast('ลบบัดดี้แล้ว');
+    show('lab');
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function reportBuddy(id) {
+  if (!me) return openAuth('login', () => reportBuddy(id));
+  const reason = prompt('รายงานบัดดี้ตัวนี้เพราะอะไร? (เช่น เนื้อหาทางเพศ เนื้อหารุนแรง แอบอ้างคนจริง)');
+  if (reason === null) return;
+  try {
+    await api(`/api/buddies/${id}/report`, { method: 'POST', body: { reason } });
+    toast('ส่งรายงานแล้ว ขอบคุณที่ช่วยดูแลชุมชน 🙏');
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ---------- รายงาน (ผู้พัฒนา) ---------- */
+async function loadReports() {
+  const panel = $('#reports-panel');
+  if (!me?.isAdmin) { panel.hidden = true; return; }
+  panel.hidden = false;
+  try {
+    const { reports } = await api('/api/admin/reports');
+    $('#reports-list').innerHTML = reports.length
+      ? reports.map((r) => `<div class="report-row">
+          <b>${esc(r.name)}</b> โดย @${esc(r.creator || '?')} · ${r.reportCount} รายงาน · ${r.status === 'hidden' ? '⛔ ซ่อนอยู่' : '✅ แสดงอยู่'}
+          <div class="why">${esc(r.reasons)}</div>
+          <div class="row-btns">
+            ${r.status === 'hidden'
+              ? `<button class="btn btn-ghost" type="button" data-set-status="active" data-id="${r.id}">คืนสถานะ (ล้างรายงาน)</button>`
+              : `<button class="btn btn-ghost danger-text" type="button" data-set-status="hidden" data-id="${r.id}">ซ่อนบัดดี้</button>`}
+          </div></div>`).join('')
+      : '<p class="muted" style="margin:0">ยังไม่มีรายงาน 🎉</p>';
+  } catch (e) {
+    $('#reports-list').textContent = e.message;
+  }
 }
 
 /* ---------- ตั้งค่า ---------- */
@@ -473,6 +704,56 @@ function bindEvents() {
       pre.textContent = err.message;
     }
   });
+  $('#lab-new').addEventListener('click', () => openEditor());
+  $('#lab-list').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-edit]');
+    if (c) openEditor(c.dataset.edit);
+  });
+  $('#editor-back').addEventListener('click', () => show('lab'));
+  $('#lab-form').addEventListener('submit', saveBuddy);
+  $('#lab-form').addEventListener('input', (e) => {
+    if (e.target.dataset.caption !== undefined) labImages[Number(e.target.dataset.caption)].caption = e.target.value;
+    else updateLabCounters();
+  });
+  $('#lab-gallery').addEventListener('click', (e) => {
+    const star = e.target.closest('[data-star]');
+    const rm = e.target.closest('[data-remove]');
+    if (star) labAvatar = labImages[Number(star.dataset.star)].image;
+    if (rm) {
+      const [gone] = labImages.splice(Number(rm.dataset.remove), 1);
+      if (gone.image === labAvatar) labAvatar = null;
+    }
+    if (star || rm) renderLabImages();
+  });
+  $('#add-image').addEventListener('change', async (e) => { await addImages(e.target.files); e.target.value = ''; });
+  $('#add-bg').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      toast('กำลังอัปโหลดพื้นหลัง…');
+      labBg = await uploadImage(file, 1280);
+      renderLabImages();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+  $('#remove-bg').addEventListener('click', () => { labBg = null; renderLabImages(); });
+  $('#lab-delete').addEventListener('click', removeBuddy);
+  $('#bm-edit').addEventListener('click', (e) => openEditor(e.currentTarget.dataset.id));
+  $('#bm-report').addEventListener('click', (e) => reportBuddy(e.currentTarget.dataset.id));
+  $('#reports-list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-set-status]');
+    if (!b) return;
+    try {
+      await api(`/api/admin/buddies/${b.dataset.id}/status`, { method: 'POST', body: { status: b.dataset.setStatus } });
+      toast(b.dataset.setStatus === 'hidden' ? 'ซ่อนบัดดี้แล้ว' : 'คืนสถานะบัดดี้แล้ว');
+      loadReports();
+      refreshBuddies();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
   $('#bottom-nav').addEventListener('click', (e) => {
     const b = e.target.closest('[data-nav]');
     if (b) show(b.dataset.nav);
@@ -563,6 +844,7 @@ async function init() {
   try {
     const [b, s, m] = await Promise.all([api('/api/buddies'), api('/api/status'), api('/api/me').catch(() => ({ user: null }))]);
     buddies = b.buddies || [];
+    buddiesLoaded = true;
     $('#demo-banner').hidden = !s.demo;
     googleLogin = !!s.googleLogin;
     googleMissing = s.googleMissing || [];
