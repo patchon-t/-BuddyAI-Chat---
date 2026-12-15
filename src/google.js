@@ -67,6 +67,16 @@ export async function finishGoogleLogin(request, env, db) {
     return fail(request, 'การเข้าสู่ระบบหมดเวลา ลองใหม่อีกครั้ง');
   }
 
+  try {
+    return await exchangeAndLogin(request, env, db, code, verifier);
+  } catch (e) {
+    // บอกสาเหตุสั้นๆ เพื่อแก้ปัญหาได้ (ไม่มีข้อมูลลับ)
+    console.error('google login', e);
+    return fail(request, `เข้าสู่ระบบด้วย Google ไม่สำเร็จ (${String(e?.message || e).slice(0, 120)})`);
+  }
+}
+
+async function exchangeAndLogin(request, env, db, code, verifier) {
   const res = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -79,7 +89,11 @@ export async function finishGoogleLogin(request, env, db) {
       code_verifier: verifier,
     }),
   });
-  if (!res.ok) return fail(request, 'Google ไม่ยืนยันการเข้าสู่ระบบ ลองใหม่อีกครั้ง');
+  if (!res.ok) {
+    const info = await res.json().catch(() => ({}));
+    console.error('google token', res.status, info.error, info.error_description);
+    return fail(request, `Google ไม่ยืนยันการเข้าสู่ระบบ (${info.error || res.status}) ลองใหม่อีกครั้ง`);
+  }
   const { id_token: idToken } = await res.json();
 
   // id_token ได้มาจาก Google โดยตรงผ่าน HTTPS จึงอ่านข้อมูลได้เลย แต่ยังตรวจค่าที่สำคัญ
