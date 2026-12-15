@@ -138,11 +138,17 @@ function applyLevel() {
   document.querySelectorAll('[data-level-pill]').forEach((el) => (el.textContent = `${lv.ico} ${lv.name}`));
 }
 
+let promptPanelFor = undefined;
 function setMe(user) {
   me = user;
   $('#user-chip').textContent = me ? `@${me.username}` : 'เข้าสู่ระบบ';
   applyLevel();
   renderSettings();
+  // โหลดช่อง System Prompt ใหม่เมื่อเปลี่ยนบัญชี
+  if ((me?.id ?? null) !== promptPanelFor) {
+    promptPanelFor = me?.id ?? null;
+    loadPromptPanel();
+  }
 }
 
 /* ---------- เข้าสู่ระบบ / สมัครสมาชิก ---------- */
@@ -385,6 +391,57 @@ function renderSettings() {
     </button>`).join('');
 }
 
+/* ---------- System Prompt (ผู้พัฒนา / ผู้สร้างบัดดี้) ---------- */
+let promptData = null;
+
+async function loadPromptPanel() {
+  const panel = $('#prompt-panel');
+  if (!me) { panel.hidden = true; return; }
+  try {
+    promptData = await api('/api/prompts');
+  } catch {
+    promptData = null;
+    panel.hidden = true; // ไม่ใช่ผู้พัฒนาหรือผู้สร้าง
+    return;
+  }
+  panel.hidden = false;
+  const max = promptData.maxLength;
+  $('#prompt-global-box').hidden = !promptData.global;
+  $('#prompt-global').maxLength = max;
+  $('#prompt-buddy').maxLength = max;
+  if (promptData.global) $('#prompt-global').value = promptData.global.text;
+  const sel = $('#prompt-buddy-select');
+  const current = sel.value;
+  sel.innerHTML = promptData.buddies.map((b) => `<option value="${esc(b.id)}">${b.emoji || ''} ${esc(b.name)}</option>`).join('');
+  if (current && promptData.buddies.some((b) => b.id === current)) sel.value = current;
+  showBuddyPrompt();
+}
+
+function showBuddyPrompt() {
+  const b = promptData?.buddies.find((x) => x.id === $('#prompt-buddy-select').value);
+  $('#prompt-buddy').value = b ? b.text : '';
+  $('#prompt-preview-text').textContent = 'กดเปิดเพื่อโหลด...';
+  $('.prompt-preview').open = false;
+  updateCounters();
+}
+
+function updateCounters() {
+  for (const el of document.querySelectorAll('[data-count-for]')) {
+    const ta = document.getElementById(el.dataset.countFor);
+    el.textContent = `${ta.value.length.toLocaleString()} / ${(promptData?.maxLength || 0).toLocaleString()}`;
+  }
+}
+
+async function savePromptText(body, okMsg) {
+  try {
+    await api('/api/prompts', { method: 'PUT', body });
+    toast(okMsg);
+    await loadPromptPanel();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
 async function updateMe(patch, okMsg) {
   try {
     const { user } = await api('/api/me', { method: 'PATCH', body: patch });
@@ -398,6 +455,24 @@ async function updateMe(patch, okMsg) {
 
 /* ---------- เริ่มทำงาน ---------- */
 function bindEvents() {
+  $('#prompt-buddy-select').addEventListener('change', showBuddyPrompt);
+  $('#prompt-global').addEventListener('input', updateCounters);
+  $('#prompt-buddy').addEventListener('input', updateCounters);
+  $('#save-global').addEventListener('click', () =>
+    savePromptText({ scope: 'global', text: $('#prompt-global').value }, 'บันทึก Prompt หลักแล้ว ✅'));
+  $('#save-buddy-prompt').addEventListener('click', () =>
+    savePromptText({ scope: 'buddy', buddyId: $('#prompt-buddy-select').value, text: $('#prompt-buddy').value }, 'บันทึก Prompt ของบัดดี้แล้ว ✅'));
+  $('.prompt-preview').addEventListener('toggle', async (e) => {
+    if (!e.target.open) return;
+    const pre = $('#prompt-preview-text');
+    pre.textContent = 'กำลังโหลด...';
+    try {
+      const { prompt } = await api(`/api/prompts/preview?buddyId=${encodeURIComponent($('#prompt-buddy-select').value)}`);
+      pre.textContent = prompt;
+    } catch (err) {
+      pre.textContent = err.message;
+    }
+  });
   $('#bottom-nav').addEventListener('click', (e) => {
     const b = e.target.closest('[data-nav]');
     if (b) show(b.dataset.nav);

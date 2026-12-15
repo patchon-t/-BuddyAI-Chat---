@@ -20,3 +20,6 @@ CUSTOM_MODEL=
 # เข้าสู่ระบบด้วย Google (ไม่ใส่ = ไม่มีปุ่ม Google)
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
+
+# ชื่อผู้ใช้ที่เป็นผู้พัฒนา (แก้ System Prompt หลักได้) คั่นด้วย ,
+ADMIN_USERNAMES=
