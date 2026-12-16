@@ -4,6 +4,7 @@ import { addCoins, getWallet, thaiDay } from './economy.js';
 import { extractRel } from './format.js';
 import { getActivePersona } from './personas.js';
 import { chatWithFallback, configuredProviders } from './providers.js';
+import { PERK_DAILY, hasPerks } from './perks.js';
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const DAY = 24 * 60 * 60 * 1000;
@@ -88,9 +89,23 @@ export async function walletHistory(db, userId, buddyId) {
   return results.map((r) => ({ id: r.id, createdAt: r.created_at, ...JSON.parse(r.data) }));
 }
 
+// สิทธิ์ Amazing: ส่องกระเป๋าฟรีวันละ PERK_DAILY.peek ครั้ง (นับตามวันไทย)
+export async function peekStatus(db, user) {
+  const amazing = await hasPerks(db, user.id);
+  if (!amazing) return { cost: WALLET_PEEK_COST, amazing: false, freeLeft: 0 };
+  const start = Date.parse(thaiDay() + 'T00:00:00+07:00');
+  const { n } = await db
+    .prepare('SELECT COUNT(*) AS n FROM wallet_peeks WHERE user_id = ? AND created_at >= ? AND free = 1')
+    .bind(user.id, start)
+    .first();
+  return { cost: WALLET_PEEK_COST, amazing: true, freeLeft: Math.max(0, PERK_DAILY.peek - n) };
+}
+
 export async function peekWallet(db, env, user, buddy, chatId) {
+  const ps = await peekStatus(db, user);
+  const free = ps.freeLeft > 0;
   const { coins } = await getWallet(db, user.id);
-  if (coins < WALLET_PEEK_COST) throw httpError(402, `ต้องใช้ ${WALLET_PEEK_COST} เหรียญ ตอนนี้มี ${coins} เหรียญ`);
+  if (!free && coins < WALLET_PEEK_COST) throw httpError(402, `ต้องใช้ ${WALLET_PEEK_COST} เหรียญ ตอนนี้มี ${coins} เหรียญ`);
   let data;
   if (configuredProviders(env).length === 0) {
     data = demoWallet(buddy);
@@ -108,14 +123,14 @@ export async function peekWallet(db, env, user, buddy, chatId) {
     data = cleanWallet(raw);
     if (!data.items.length) throw httpError(503, 'ส่องกระเป๋าไม่สำเร็จ ลองใหม่อีกครั้ง (ยังไม่หักเหรียญ)');
   }
-  const left = await addCoins(db, user.id, -WALLET_PEEK_COST, `ส่องกระเป๋าเงิน ${buddy.name}`);
+  const left = free ? coins : await addCoins(db, user.id, -WALLET_PEEK_COST, `ส่องกระเป๋าเงิน ${buddy.name}`);
   const id = newId();
   const t = now();
   await db
-    .prepare('INSERT INTO wallet_peeks (id, user_id, buddy_id, chat_id, data, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(id, user.id, buddy.id, chatId, JSON.stringify(data), t)
+    .prepare('INSERT INTO wallet_peeks (id, user_id, buddy_id, chat_id, data, created_at, free) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, user.id, buddy.id, chatId, JSON.stringify(data), t, free ? 1 : 0)
     .run();
-  return { peek: { id, createdAt: t, ...data }, coins: left };
+  return { peek: { id, createdAt: t, ...data }, coins: left, charged: free ? 0 : WALLET_PEEK_COST, status: await peekStatus(db, user) };
 }
 
 /* ---------- ช่วยคิดคำตอบ ---------- */
@@ -130,16 +145,20 @@ export async function suggestStatus(db, user) {
   const row = await db.prepare('SELECT created_at FROM users WHERE id = ?').bind(user.id).first();
   const trialEnds = (row?.created_at || 0) + SUGGEST_TRIAL_DAYS * DAY;
   const inTrial = now() < trialEnds;
+  const amazing = await hasPerks(db, user.id);
   const { n } = await db
     .prepare('SELECT COUNT(*) AS n FROM suggest_uses WHERE user_id = ? AND day = ? AND free = 1')
     .bind(user.id, thaiDay())
     .first();
+  // สิทธิ์ Amazing ใช้ฟรีได้มากกว่าช่วงทดลอง
+  const perDay = amazing ? PERK_DAILY.suggest : SUGGEST_FREE_PER_DAY;
   return {
     cost: SUGGEST_COST,
-    freePerDay: SUGGEST_FREE_PER_DAY,
+    freePerDay: perDay,
     inTrial,
+    amazing,
     trialDaysLeft: inTrial ? Math.ceil((trialEnds - now()) / DAY) : 0,
-    freeLeft: inTrial ? Math.max(0, SUGGEST_FREE_PER_DAY - n) : 0,
+    freeLeft: inTrial || amazing ? Math.max(0, perDay - n) : 0,
   };
 }
 

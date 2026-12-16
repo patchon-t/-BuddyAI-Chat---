@@ -283,6 +283,9 @@
             <button class="btn btn-ghost" id="pf-avatar-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>เปลี่ยนรูปโปรไฟล์</button>
             <button class="btn btn-ghost danger-text" id="pf-avatar-clear" type="button" hidden>ใช้อีโมจิแทน</button>
             <input type="file" id="pf-avatar-file" accept="image/*" hidden>
+            <button class="btn btn-ghost" id="pf-cover-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>ตั้งรูปปกของตัวเอง</button>
+            <button class="btn btn-ghost danger-text" id="pf-cover-clear" type="button" hidden>เอารูปปกออก</button>
+            <input type="file" id="pf-cover-file" accept="image/*" hidden>
           </div>
           <div class="field-label">สีธีม</div>
           <div class="swatches" id="pf-colors" role="radiogroup" aria-label="สีธีมโปรไฟล์"></div>
@@ -419,6 +422,14 @@
           <div id="coin-admin-list" class="coin-admin-list"></div>
           <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>บันทึกการจัดการเหรียญ</div>
           <div id="coin-admin-log" class="coin-admin-log"></div>
+          <div class="field-label" style="margin-top:16px"><svg class="ico" aria-hidden="true"><use href="#i-wallet"/></svg>สลิปเติมเหรียญรอตรวจ <span id="topup-admin-count"></span>
+            <small>(ระบบตรวจอัตโนมัติยืนยันไม่ได้ เช็กยอดในแอปธนาคารก่อนกดยืนยัน)</small></div>
+          <div class="tabs coin-tabs" id="topup-admin-tabs" role="tablist">
+            <button type="button" role="tab" data-tadm="review" aria-selected="true">รอตรวจ</button>
+            <button type="button" role="tab" data-tadm="paid" aria-selected="false">จ่ายแล้ว</button>
+            <button type="button" role="tab" data-tadm="rejected" aria-selected="false">ปฏิเสธ</button>
+          </div>
+          <div id="topup-admin-list"></div>
         </div>
         <div class="panel" id="reports-panel" hidden>
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-bug"/></svg>รายงานปัญหาจากผู้ใช้ <span id="bug-count"></span></div>
@@ -432,6 +443,11 @@
         </div>
         <button id="logout" class="btn btn-ghost block danger-text" type="button"><svg class="ico" aria-hidden="true"><use href="#i-logout"/></svg>ออกจากระบบบัญชีนี้</button>
         <button id="logout-all" class="btn btn-ghost block danger-text" type="button" hidden>ออกจากระบบทุกบัญชีในเครื่องนี้</button>
+      </div>
+      <div class="panel topup-panel" id="topup-panel" hidden>
+        <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-coin"/></svg>เติมเหรียญบัดดี้</div>
+        <p class="hint" id="topup-panel-text">สแกนจ่ายผ่านพร้อมเพย์ แล้วอัปโหลดสลิป เหรียญเข้าอัตโนมัติ · แพ็ก 199 บาทขึ้นไปได้สิทธิ์ Amazing</p>
+        <button class="btn btn-primary block" type="button" data-topup><svg class="ico" aria-hidden="true"><use href="#i-coin"/></svg>เติมเหรียญ</button>
       </div>
       <div class="panel donate-panel" id="donate-panel" hidden>
         <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-heart"/></svg>สนับสนุนค่า AI <small>(ผ่านพร้อมเพย์)</small></div>
