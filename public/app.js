@@ -3298,6 +3298,7 @@ function renderTopupPacks() {
       <span class="pack-coins">${ic('coin')}<b>${p.coins.toLocaleString()}</b> เหรียญ</span>
       <span class="pack-price">${p.pay !== p.price ? `<s>${thb(p.price)} บาท</s>` : ''}<b>${thb(p.pay)}</b> บาท</span>
       ${p.perkDays ? `<span class="pack-perk">${ic('spark')}Amazing ${p.perkDays} วัน</span>` : ''}
+      ${p.modelDays && d.premiumModel ? `<span class="pack-perk model">${ic('bolt')}โมเดลที่ดีขึ้น ${p.modelDays} วัน</span>` : ''}
     </button>`).join('');
   const picked = d.packs.find((p) => p.id === topupPick);
   openInfoSheet(`${ic('coin')}เติมเหรียญบัดดี้ <span class="num">${(me.wallet?.coins ?? 0).toLocaleString()}</span>`, `
@@ -3305,6 +3306,9 @@ function renderTopupPacks() {
     ${d.firstDiscount ? `<div class="first-deal">${ic('gift')}<b>ซื้อครั้งแรกลด ${d.discountPercent}%</b> ทุกแพ็ก</div>` : ''}
     <div class="pack-grid">${cards}</div>
     ${picked?.perkDays ? perkList(picked, { ...d, perkDaily: d.perkDaily }) : ''}
+    ${picked?.modelDays && d.premiumModel ? `<div class="perk-box"><b>${ic('bolt')}แถมโมเดลที่ดีขึ้น ${picked.modelDays} วัน</b>
+      <ul><li>${ic('check')}บัดดี้ตอบด้วยโมเดล AI ที่ฉลาดกว่า (ถ้าโมเดลนั้นไม่ว่าง จะใช้โมเดลปกติแทนอัตโนมัติ)</li></ul></div>` : ''}
+    ${d.perks?.model && !d.perks?.active && d.premiumModel ? `<div class="amz-status">${ic('bolt')}<div><b>ใช้โมเดลที่ดีขึ้นอยู่</b><small>เหลืออีก ${d.perks.modelDaysLeft} วัน</small></div></div>` : ''}
     <label class="check-row guardian"><input type="checkbox" id="topup-guardian"> <span>ฉันอายุ 18 ปีขึ้นไป หรือ<b>ได้รับอนุญาตจากผู้ปกครอง</b>ให้ซื้อแล้ว</span></label>
     <button class="btn btn-primary block" type="button" data-topup-go ${picked ? '' : 'disabled'}>${ic('arrow-up')}${picked ? `จ่าย ${thb(picked.pay)} บาท ผ่านพร้อมเพย์` : 'เลือกแพ็กก่อน'}</button>
     <p class="wfine">${d.mode === 'auto' ? 'ระบบตรวจสลิปอัตโนมัติ เหรียญเข้าทันทีหลังอัปโหลดสลิป' : 'แอดมินตรวจสลิปแล้วเติมเหรียญให้ (ปกติภายใน 24 ชม.)'}
@@ -3347,7 +3351,8 @@ function renderTopupDone(r) {
   me.wallet = r.wallet || me.wallet;
   if (r.perks) me.perks = r.perks;
   setMe(me);
-  const pk = r.perks?.active ? `<p class="hint">${ic('spark')}สิทธิ์ Amazing ใช้ได้อีก ${r.perks.daysLeft} วัน เลือกธีมพิเศษได้ที่หน้าเติมเหรียญ</p>` : '';
+  const pk = r.perks?.active ? `<p class="hint">${ic('spark')}สิทธิ์ Amazing ใช้ได้อีก ${r.perks.daysLeft} วัน เลือกธีมพิเศษได้ที่หน้าเติมเหรียญ</p>`
+    : r.perks?.model && topupCfg?.premiumModel ? `<p class="hint">${ic('bolt')}ใช้โมเดลที่ดีขึ้นได้อีก ${r.perks.modelDaysLeft} วัน</p>` : '';
   openInfoSheet(`${ic('check')}เติมเหรียญสำเร็จ`, `
     <div class="topup-done">${ic('coin')}<b>+${r.order.coins.toLocaleString()}</b><small>ยอดเหรียญตอนนี้ ${(me.wallet?.coins ?? 0).toLocaleString()} เหรียญ</small></div>
     ${pk}
@@ -3493,10 +3498,13 @@ async function decideTopup(id, action) {
 async function adminSetPerks(e) {
   e.preventDefault();
   const username = $('#perk-admin-user').value.trim().replace(/^@/, '') || me.username;
-  const days = Number($('#perk-admin-days').value);
+  const [kind, n] = $('#perk-admin-days').value.split(':');
+  const days = Number(n);
   try {
-    const r = await api('/api/admin/perks', { method: 'POST', body: { username, days } });
-    toast(r.perks.active ? `@${r.username} เป็น Amazing แล้ว (เหลือ ${r.perks.daysLeft} วัน)` : `ยกเลิกสิทธิ์ Amazing ของ @${r.username} แล้ว`);
+    const r = await api('/api/admin/perks', { method: 'POST', body: { username, days, kind } });
+    toast(kind === 'model'
+      ? (r.perks.model ? `@${r.username} ใช้โมเดลที่ดีขึ้นได้ ${r.perks.modelDaysLeft} วัน` : `ยกเลิกโมเดลที่ดีขึ้นของ @${r.username} แล้ว`)
+      : r.perks.active ? `@${r.username} เป็น Amazing แล้ว (เหลือ ${r.perks.daysLeft} วัน)` : `ยกเลิกสิทธิ์ Amazing ของ @${r.username} แล้ว`);
     if (r.username === me.username) {
       const { user } = await api('/api/me');
       setMe(user);

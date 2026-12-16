@@ -10,10 +10,32 @@ export const PERK_THEMES = ['galaxy', 'sakura', 'gold', 'ocean'];
 export const PERK_DAILY = { suggest: 30, peek: 20 };
 
 export async function getPerks(db, userId) {
-  const r = await db.prepare('SELECT until, theme FROM perks WHERE user_id = ?').bind(userId).first();
+  const r = await db.prepare('SELECT until, theme, model_until FROM perks WHERE user_id = ?').bind(userId).first();
   const until = r?.until || 0;
   const active = until > now();
-  return { active, until: active ? until : 0, daysLeft: active ? Math.ceil((until - now()) / DAY) : 0, theme: active ? (r.theme || '') : '' };
+  // โมเดลที่ดีขึ้น: ได้จากสิทธิ์ Amazing หรือจากแพ็ก 99 บาท (model_until)
+  const modelUntil = Math.max(until, r?.model_until || 0);
+  const model = modelUntil > now();
+  return {
+    active, until: active ? until : 0, daysLeft: active ? Math.ceil((until - now()) / DAY) : 0, theme: active ? (r.theme || '') : '',
+    model, modelDaysLeft: model ? Math.ceil((modelUntil - now()) / DAY) : 0,
+  };
+}
+
+export async function hasPremiumModel(db, userId) {
+  if (!userId) return false;
+  const r = await db.prepare('SELECT until, model_until FROM perks WHERE user_id = ?').bind(userId).first();
+  return Math.max(r?.until || 0, r?.model_until || 0) > now();
+}
+
+// สิทธิ์ใช้โมเดลที่ดีขึ้นอย่างเดียว (แพ็ก 99 บาท): ต่อเวลาจากของเดิมถ้ายังไม่หมด
+export function grantModelStmt(db, userId, days) {
+  const t = now();
+  const add = days * DAY;
+  return db
+    .prepare(`INSERT INTO perks (user_id, until, theme, model_until) VALUES (?, 0, '', ?)
+              ON CONFLICT(user_id) DO UPDATE SET model_until = MAX(perks.model_until, ?) + ?`)
+    .bind(userId, t + add, t, add);
 }
 
 export async function hasPerks(db, userId) {
@@ -52,13 +74,16 @@ export async function amazingSet(db, userIds) {
 }
 
 // แอดมินตั้งสิทธิ์ Amazing ให้ผู้ใช้ (ไว้ทดสอบหรือให้รางวัล): days = 0 คือยกเลิกสิทธิ์
-export async function adminSetPerks(db, username, days) {
+export async function adminSetPerks(db, username, days, kind = 'amazing') {
   const name = String(username || '').trim().replace(/^@/, '');
   const u = await db.prepare('SELECT id, username FROM users WHERE username = ?').bind(name).first();
   if (!u) throw httpError(404, `ไม่พบผู้ใช้ @${name}`);
   const d = Math.round(Number(days));
   if (!Number.isFinite(d) || d < 0 || d > 365) throw httpError(400, 'จำนวนวันต้องอยู่ระหว่าง 0–365');
-  if (d === 0) await db.prepare('UPDATE perks SET until = 0 WHERE user_id = ?').bind(u.id).run();
+  if (kind === 'model') {
+    if (d === 0) await db.prepare('UPDATE perks SET model_until = 0 WHERE user_id = ?').bind(u.id).run();
+    else await grantModelStmt(db, u.id, d).run();
+  } else if (d === 0) await db.prepare('UPDATE perks SET until = 0 WHERE user_id = ?').bind(u.id).run();
   else await grantPerksStmt(db, u.id, d).run();
   return { username: u.username, perks: await getPerks(db, u.id) };
 }

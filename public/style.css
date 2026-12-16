@@ -1279,3 +1279,4 @@ body[data-theme="ocean"] {
 .slip-test td { padding: 3px 0; word-break: break-all; }
 #perk-admin-form { grid-template-columns: 1fr; }
 #perk-admin-form select { padding: 12px 14px; border-radius: 16px; background: var(--field); border: 1px solid var(--line); color: var(--ink); }
+.pack-perk.model { color: #9fd3ff; }

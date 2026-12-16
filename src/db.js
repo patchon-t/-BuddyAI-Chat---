@@ -356,6 +356,8 @@ export function ensureSchema(db) {
       // โปรไฟล์แบบปรับแต่งได้: รูปโปรไฟล์ + ค่าตกแต่งอื่นๆ (JSON)
       try { await db.prepare("ALTER TABLE profiles ADD COLUMN avatar_id TEXT NOT NULL DEFAULT ''").run(); } catch {}
       try { await db.prepare("ALTER TABLE profiles ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'").run(); } catch {}
+      // สิทธิ์ใช้โมเดลที่ดีขึ้นอย่างเดียว (แพ็ก 99 บาท)
+      try { await db.prepare('ALTER TABLE perks ADD COLUMN model_until INTEGER NOT NULL DEFAULT 0').run(); } catch {}
       // ส่องกระเป๋าฟรี (สิทธิ์ Amazing) ไม่หักเหรียญ
       try { await db.prepare('ALTER TABLE wallet_peeks ADD COLUMN free INTEGER NOT NULL DEFAULT 0').run(); } catch {}
       await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
