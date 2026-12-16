@@ -128,7 +128,7 @@ function show(view) {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
   document.body.classList.toggle('in-chat', view === 'chat');
   if (view === 'chats') loadChatList();
-  if (view === 'settings') renderSettings();
+  if (view === 'settings') { renderSettings(); loadMyProfile(); }
   if (view === 'lab') renderLab();
   const navView = view === 'editor' ? 'lab' : view;
   document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === navView));
@@ -231,6 +231,7 @@ function sortBuddies(list, mode) {
   if (mode === 'new') return by((b) => b.createdAt || b.updatedAt || 0).filter((b) => b.userMade);
   if (mode === 'bond') return by((b) => b.bond?.points || 0).filter((b) => (b.bond?.points || 0) > 0);
   if (mode === 'award') return by((b) => b.chats || 0).filter((b) => b.badge);
+  if (mode === 'liked') return by((b) => b.likes || 0).filter((b) => b.likes > 0);
   return list;
 }
 
@@ -238,7 +239,7 @@ function renderGrid() {
   const q = $('#search').value.trim().toLowerCase();
   let list = buddies.filter((b) => !q || [b.name, b.job, b.tagline, ...b.tags].join(' ').toLowerCase().includes(q));
   list = sortBuddies(list, sortMode);
-  const emptyMsg = { bond: 'ยังไม่สนิทกับบัดดี้ตัวไหน ลองทักไปคุยดูสิ', award: 'ยังไม่มีบัดดี้ที่ได้ 👑 หรือ ✅ มาช่วยกันคุยกันเถอะ', new: 'ยังไม่มีบัดดี้ที่ปั้นใหม่ ไปปั้นที่ 🧪 Buddy Lab ได้เลย' }[sortMode];
+  const emptyMsg = { bond: 'ยังไม่สนิทกับบัดดี้ตัวไหน ลองทักไปคุยดูสิ', award: 'ยังไม่มีบัดดี้ที่ได้ 👑 หรือ ✅ มาช่วยกันคุยกันเถอะ', new: 'ยังไม่มีบัดดี้ที่ปั้นใหม่ ไปปั้นที่ 🧪 Buddy Lab ได้เลย', liked: 'ยังไม่มีใครกดถูกใจ กด ❤️ ในหน้าบัดดี้ที่ชอบได้เลย' }[sortMode];
   $('#buddy-grid').innerHTML = list.length
     ? list.map((b) => `
       <button class="card" data-buddy="${b.id}" type="button">
@@ -247,7 +248,7 @@ function renderGrid() {
           <div class="card-name">${esc(b.name)}</div>
           <div class="card-job">${esc(b.job)}</div>
           <div class="card-tagline">${esc(fillVars(b.tagline, b.name))}</div>
-          <div class="card-stats"><span>💬 ${(b.chats || 0).toLocaleString()}</span>${bondChip(b.bond)}</div>
+          <div class="card-stats"><span>💬 ${(b.chats || 0).toLocaleString()}</span>${b.likes ? `<span>❤️ ${b.likes.toLocaleString()}</span>` : ''}${b.rating ? `<span>⭐ ${b.rating.avg}</span>` : ''}${bondChip(b.bond)}</div>
         </div>
       </button>`).join('')
     : `<p class="empty">${q ? 'ไม่พบบัดดี้ที่ค้นหา' : emptyMsg || 'ยังไม่มีบัดดี้'}</p>`;
@@ -272,7 +273,11 @@ function openBuddy(id) {
   $('#bm-gallery').previousElementSibling.hidden = b.gallery.length === 0;
   $('#bm-info').textContent = fillVars(b.publicInfo, b.name);
   $('#bm-note').textContent = fillVars(b.creatorNote, b.name);
-  $('#bm-creator').textContent = `ปั้นโดย @${b.creator}`;
+  $('#bm-creator').innerHTML = b.userMade
+    ? `ปั้นโดย <button class="link" type="button" data-profile="${esc(b.creator)}">@${esc(b.creator)}</button>`
+    : `ปั้นโดย @${esc(b.creator)}`;
+  renderSocial(b);
+  loadReviews(b.id);
   const badge = cardBadge(b).replace(/<[^>]+>/g, '');
   $('#bm-badge').textContent = badge;
   $('#bm-badge').hidden = !badge;
@@ -289,6 +294,215 @@ function openBuddy(id) {
   $('#buddy-modal').hidden = false;
 }
 function closeModal() { $('#buddy-modal').hidden = true; }
+
+/* ---------- เฟส 8: ถูกใจ รีวิว โปรไฟล์ อันดับ ---------- */
+const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+const thaiDate = (t) => new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'Asia/Bangkok' });
+let reviewState = null;
+
+function renderSocial(b) {
+  $('#bm-social').innerHTML =
+    `<button class="btn btn-ghost like-btn ${b.liked ? 'on' : ''}" type="button" data-like="${b.id}" ${b.mine ? 'disabled' : ''}>
+       ${b.liked ? '❤️' : '🤍'} ถูกใจ ${(b.likes || 0).toLocaleString()}</button>` +
+    (b.rating ? `<span class="stat-chip">⭐ ${b.rating.avg} · ${b.rating.count} รีวิว</span>` : '');
+}
+
+async function toggleLike(id) {
+  if (!me) return openAuth('login', () => toggleLike(id));
+  try {
+    const r = await api(`/api/buddies/${id}/like`, { method: 'POST', body: {} });
+    const b = buddies.find((x) => x.id === id);
+    if (b) { b.liked = r.liked; b.likes = r.likes; renderSocial(b); renderGrid(); }
+    if (r.liked) toast('ถูกใจแล้ว ❤️');
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function loadReviews(id) {
+  const box = $('#bm-reviews');
+  box.innerHTML = '<p class="muted">กำลังโหลดรีวิว…</p>';
+  try {
+    const r = await api(`/api/buddies/${id}/reviews`);
+    if ($('#bm-start').dataset.id !== id) return;
+    reviewState = { ...r, buddyId: id, pick: r.reviews.find((x) => x.mine)?.rating || 0 };
+    renderReviews();
+  } catch (e) {
+    box.innerHTML = `<p class="muted">${esc(e.message)}</p>`;
+  }
+}
+
+function renderReviews() {
+  const r = reviewState;
+  const mine = r.reviews.find((x) => x.mine);
+  const note = { login: 'เข้าสู่ระบบแล้วคุยกับบัดดี้ก่อน จึงจะรีวิวได้', chat: 'ทักคุยกับบัดดี้ก่อน จึงจะรีวิวได้', own: '' }[r.reason] || '';
+  const form = r.canReview ? `
+    <div class="review-form">
+      <div class="star-pick" role="radiogroup" aria-label="ให้ดาว">${[1, 2, 3, 4, 5].map((n) =>
+        `<button type="button" data-star="${n}" class="${n <= r.pick ? 'on' : ''}" aria-label="${n} ดาว">★</button>`).join('')}</div>
+      <textarea id="review-text" class="input" rows="2" maxlength="${r.reviewMax}" placeholder="เล่าให้คนอื่นฟังหน่อย บัดดี้ตัวนี้เป็นยังไง (ไม่บังคับ)">${esc(mine?.text || '')}</textarea>
+      <button class="btn btn-primary" type="button" data-review-submit>${mine ? 'แก้รีวิวของฉัน' : 'ส่งรีวิว'}</button>
+    </div>` : note ? `<p class="muted small-note">${note}</p>` : '';
+  const list = r.reviews.map((v) => `
+    <div class="review ${v.hidden ? 'is-hidden' : ''}">
+      <div class="review-top">
+        <button class="link" type="button" data-profile="${esc(v.user.username)}">${esc(v.user.emoji)} @${esc(v.user.username)}</button>
+        <span class="review-stars">${stars(v.rating)}</span>
+        <span class="muted">${thaiDate(v.updatedAt)}</span>
+      </div>
+      ${v.text ? `<div class="review-text">${esc(v.text)}</div>` : ''}
+      ${v.hidden ? '<div class="muted small-note">ถูกซ่อนจากการรายงาน รอผู้พัฒนาตรวจ (เห็นเฉพาะคุณ)</div>' : ''}
+      <div class="review-acts">
+        ${v.canDelete ? `<button class="link" type="button" data-review-del="${v.id}">🗑️ ลบ</button>` : ''}
+        ${me && !v.mine ? `<button class="link" type="button" data-review-report="${v.id}">🚩 รายงาน</button>` : ''}
+      </div>
+    </div>`).join('');
+  $('#bm-reviews').innerHTML =
+    `<p class="muted small-note">${r.rating.count ? `เฉลี่ย ⭐ ${r.rating.avg} จาก ${r.rating.count} รีวิว` : 'ยังไม่มีรีวิว มาเป็นคนแรกกัน'}</p>${form}${list}`;
+}
+
+async function submitReview() {
+  const r = reviewState;
+  if (!r.pick) return toast('เลือกดาวก่อนนะ');
+  try {
+    const out = await api(`/api/buddies/${r.buddyId}/reviews`, { method: 'POST', body: { rating: r.pick, text: $('#review-text').value } });
+    reviewState = { ...out, buddyId: r.buddyId, pick: r.pick };
+    renderReviews();
+    const b = buddies.find((x) => x.id === r.buddyId);
+    if (b) { b.rating = out.rating.count ? out.rating : null; renderSocial(b); renderGrid(); }
+    toast('ขอบคุณสำหรับรีวิว ⭐');
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function deleteReview(id) {
+  if (!confirm('ลบรีวิวนี้?')) return;
+  try {
+    await api(`/api/reviews/${id}`, { method: 'DELETE' });
+    toast('ลบรีวิวแล้ว');
+    loadReviews(reviewState.buddyId);
+    refreshBuddies();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function reportReview(id) {
+  const reason = prompt('รายงานรีวิวนี้เพราะอะไร? (เช่น คำหยาบ สแปม ข้อมูลส่วนตัว)');
+  if (reason === null) return;
+  try {
+    await api(`/api/reviews/${id}/report`, { method: 'POST', body: { reason } });
+    toast('ส่งรายงานแล้ว ขอบคุณที่ช่วยดูแลชุมชน 🙏');
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function miniBuddy(b, extra = '') {
+  return `<button class="mini-buddy" type="button" data-open-buddy="${b.id}">
+    <span class="mini-ico">${b.avatarUrl ? `<img src="${esc(b.avatarUrl)}" alt="">` : esc(b.emoji)}</span>
+    <span class="mini-main"><b>${esc(b.name)}</b><small>${extra}</small></span></button>`;
+}
+
+async function openProfile(username) {
+  try {
+    const { profile: p } = await api(`/api/users/${encodeURIComponent(username)}`);
+    const s = p.stats;
+    openInfoSheet(
+      `<span class="profile-emoji">${esc(p.emoji)}</span> @${esc(p.username)}`,
+      `<p class="muted small-note">เข้าร่วมเมื่อ ${thaiDate(p.joinedAt)}</p>
+       ${p.bio ? `<p class="prose">${esc(p.bio)}</p>` : ''}
+       <div class="bm-stats">
+         <span class="stat-chip">🧪 ${s.buddies} บัดดี้</span><span class="stat-chip">💬 ${s.chats.toLocaleString()} แชท</span>
+         <span class="stat-chip">❤️ ${s.likes.toLocaleString()} ถูกใจ</span><span class="stat-chip">⭐ ${s.reviews} รีวิวที่เขียน</span>
+         ${s.awards ? `<span class="stat-chip gold">👑 ${s.awards} บัดดี้ได้รางวัล</span>` : ''}
+       </div>
+       <div class="field-label" style="margin-top:14px">🧪 บัดดี้ที่ปั้น</div>
+       <div class="mini-list">${p.buddies.length ? p.buddies.map((b) => miniBuddy(b,
+         `${b.visibility !== 'public' ? '🔒 ส่วนตัว · ' : ''}💬 ${b.chats} · ❤️ ${b.likes}${b.rating ? ` · ⭐ ${b.rating.avg}` : ''}${b.badge ? ` · ${b.badge.emoji}` : ''}`)).join('')
+         : '<p class="muted small-note">ยังไม่มีบัดดี้สาธารณะ</p>'}</div>
+       ${p.bonds?.length ? `<div class="field-label" style="margin-top:14px">💞 บัดดี้ที่สนิทที่สุด${p.isMe && !p.showBonds ? ' <small>(เห็นเฉพาะคุณ)</small>' : ''}</div>
+         <div class="mini-list">${p.bonds.map((b) => miniBuddy(b, `${b.bond.emoji} ${esc(b.bond.name)} · ${b.bond.points}`)).join('')}</div>` : ''}
+       <div class="row-btns" style="margin-top:14px">
+         <button class="btn btn-ghost" type="button" data-share-profile="${esc(p.username)}">🔗 แชร์โปรไฟล์</button>
+         ${p.isMe ? '<button class="btn btn-ghost" type="button" data-edit-profile>✏️ แก้โปรไฟล์</button>' : ''}
+       </div>`,
+    );
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function openBoard() {
+  try {
+    const r = await api('/api/leaderboard');
+    const medal = (i) => ['🥇', '🥈', '🥉'][i] || `${i + 1}.`;
+    const empty = (t) => `<p class="muted small-note">${t}</p>`;
+    openInfoSheet(
+      '🏆 อันดับประจำสัปดาห์',
+      `<p class="hint">นับจากแชทที่ได้คะแนนตั้งแต่วันจันทร์ที่ ${thaiDate(r.week + 'T00:00:00+07:00')} · รีเซ็ตทุกวันจันทร์</p>
+       <div class="field-label">🔥 บัดดี้มาแรง</div>
+       <div class="rank-list">${r.buddies.length ? r.buddies.map((b, i) => `
+         <button class="rank" type="button" data-open-buddy="${b.id}"><span class="pos">${medal(i)}</span>
+           <span class="who">${esc(b.emoji)} ${esc(b.name)} <small>@${esc(b.creator)}</small></span><span class="val">💬 ${b.chats}</span></button>`).join('')
+         : empty('สัปดาห์นี้ยังไม่มีแชท ไปทักบัดดี้กันเลย')}</div>
+       <div class="field-label" style="margin-top:14px">🧪 นักปั้นยอดนิยม</div>
+       <div class="rank-list">${r.creators.length ? r.creators.map((c, i) => `
+         <button class="rank" type="button" data-profile="${esc(c.username)}"><span class="pos">${medal(i)}</span>
+           <span class="who">${esc(c.emoji)} @${esc(c.username)} <small>${c.buddies} บัดดี้</small></span><span class="val">💬 ${c.chats}</span></button>`).join('')
+         : empty('ยังไม่มีนักปั้นติดอันดับ ปั้นบัดดี้แล้วเผยแพร่ที่ 🧪 Buddy Lab')}</div>
+       <div class="field-label" style="margin-top:14px">❤️ ถูกใจมากที่สุด (ตลอดกาล)</div>
+       <div class="rank-list">${r.liked.length ? r.liked.map((b, i) => `
+         <button class="rank" type="button" data-open-buddy="${b.id}"><span class="pos">${medal(i)}</span>
+           <span class="who">${esc(b.emoji)} ${esc(b.name)}</span><span class="val">❤️ ${b.likes}</span></button>`).join('')
+         : empty('ยังไม่มีใครกดถูกใจ')}</div>`,
+    );
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function shareLink(url, title) {
+  try {
+    if (navigator.share) return await navigator.share({ title, url });
+    await navigator.clipboard.writeText(url);
+    toast('คัดลอกลิงก์แล้ว 🔗');
+  } catch (e) {
+    if (e?.name !== 'AbortError') prompt('คัดลอกลิงก์นี้', url);
+  }
+}
+
+async function loadMyProfile() {
+  if (!me) return;
+  $('#pf-username').value = me.username;
+  try {
+    const { profile } = await api('/api/me/profile');
+    $('#pf-emoji').value = profile.emoji;
+    $('#pf-bio').value = profile.bio;
+    $('#pf-bonds').checked = profile.showBonds;
+  } catch {}
+}
+
+async function saveMyProfile() {
+  const btn = $('#pf-save');
+  btn.disabled = true;
+  try {
+    const username = $('#pf-username').value.trim();
+    if (username && username !== me.username) {
+      const { user } = await api('/api/me', { method: 'PATCH', body: { username } });
+      setMe({ ...me, ...user });
+    }
+    await api('/api/me/profile', { method: 'PATCH', body: { emoji: $('#pf-emoji').value, bio: $('#pf-bio').value, showBonds: $('#pf-bonds').checked } });
+    toast('บันทึกโปรไฟล์แล้ว');
+    loadMyProfile();
+    refreshBuddies();
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
 
 /* ---------- ห้องแชท ---------- */
 async function startNewChat(buddyId) {
@@ -680,7 +894,17 @@ async function loadReports() {
   if (!me?.isAdmin) { panel.hidden = true; return; }
   panel.hidden = false;
   try {
-    const { reports } = await api('/api/admin/reports');
+    const { reports, reviews = [] } = await api('/api/admin/reports');
+    $('#review-reports-list').innerHTML = reviews.length
+      ? reviews.map((r) => `<div class="report-row">
+          @${esc(r.username)} ${stars(r.rating)} บน ${esc(r.buddyId)} · ${r.reportCount} รายงาน · ${r.status === 'hidden' ? '⛔ ซ่อนอยู่' : '✅ แสดงอยู่'}
+          <div>${esc(r.text) || '<i class="muted">(ไม่มีข้อความ)</i>'}</div>
+          <div class="why">${esc(r.reasons)}</div>
+          <div class="row-btns">
+            <button class="btn btn-ghost" type="button" data-review-restore="${r.id}">คืนสถานะ (ล้างรายงาน)</button>
+            <button class="btn btn-ghost danger-text" type="button" data-review-admin-del="${r.id}">ลบรีวิว</button>
+          </div></div>`).join('')
+      : '<p class="muted" style="margin:0">ยังไม่มีรีวิวที่ถูกรายงาน 🎉</p>';
     $('#reports-list').innerHTML = reports.length
       ? reports.map((r) => `<div class="report-row">
           <b>${esc(r.name)}</b> โดย @${esc(r.creator || '?')} · ${r.reportCount} รายงาน · ${r.status === 'hidden' ? '⛔ ซ่อนอยู่' : '✅ แสดงอยู่'}
@@ -1050,7 +1274,7 @@ async function savePromptText(body, okMsg) {
 async function updateMe(patch, okMsg) {
   try {
     const { user } = await api('/api/me', { method: 'PATCH', body: patch });
-    setMe(user);
+    setMe({ ...me, ...user });
     toast(okMsg);
   } catch (e) {
     toast(e.message);
@@ -1142,6 +1366,7 @@ function bindEvents() {
 
   $('#search').addEventListener('input', renderGrid);
   $('#sort-tabs').addEventListener('click', (e) => {
+    if (e.target.closest('[data-board]')) return openBoard();
     const t = e.target.closest('[data-sort]');
     if (!t) return;
     sortMode = t.dataset.sort;
@@ -1157,7 +1382,32 @@ function bindEvents() {
     const r = e.target.closest('[data-open]');
     if (r) openChat(r.dataset.open);
   });
-  $('#buddy-modal').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeModal(); });
+  $('#buddy-modal').addEventListener('click', (e) => {
+    if (e.target.closest('[data-close]')) return closeModal();
+    const t = e.target.closest('[data-like],[data-star],[data-review-submit],[data-review-del],[data-review-report],[data-profile]');
+    if (!t) return;
+    if (t.dataset.like) toggleLike(t.dataset.like);
+    else if (t.dataset.star) { reviewState.pick = Number(t.dataset.star); document.querySelectorAll('[data-star]').forEach((s) => s.classList.toggle('on', Number(s.dataset.star) <= reviewState.pick)); }
+    else if (t.dataset.reviewSubmit !== undefined) submitReview();
+    else if (t.dataset.reviewDel) deleteReview(t.dataset.reviewDel);
+    else if (t.dataset.reviewReport) reportReview(t.dataset.reviewReport);
+    else if (t.dataset.profile) openProfile(t.dataset.profile);
+  });
+  $('#pf-save').addEventListener('click', saveMyProfile);
+  $('#pf-view').addEventListener('click', () => me && openProfile(me.username));
+  $('#review-reports-list').addEventListener('click', async (e) => {
+    const t = e.target.closest('[data-review-restore],[data-review-admin-del]');
+    if (!t) return;
+    try {
+      if (t.dataset.reviewRestore) await api(`/api/reviews/${t.dataset.reviewRestore}/restore`, { method: 'POST', body: {} });
+      else if (confirm('ลบรีวิวนี้ถาวร?')) await api(`/api/reviews/${t.dataset.reviewAdminDel}`, { method: 'DELETE' });
+      else return;
+      toast('เรียบร้อย');
+      loadReports();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
   $('#bm-start').addEventListener('click', (e) => startNewChat(e.currentTarget.dataset.id));
   $('#bm-continue').addEventListener('click', (e) => openChat(e.currentTarget.dataset.chat));
   $('#chat-back').addEventListener('click', () => show('chats'));
@@ -1171,6 +1421,13 @@ function bindEvents() {
     if (!t) return;
     if (t.id === 'do-checkin') doCheckin();
     else if (t.dataset.gift) sendGift(t.dataset.gift);
+    else if (t.dataset.profile) openProfile(t.dataset.profile);
+    else if (t.dataset.openBuddy) {
+      if (!buddies.some((b) => b.id === t.dataset.openBuddy)) return toast('บัดดี้ตัวนี้เปิดดูไม่ได้');
+      $('#info-modal').hidden = true;
+      openBuddy(t.dataset.openBuddy);
+    } else if (t.dataset.shareProfile) shareLink(`${location.origin}/?user=${encodeURIComponent(t.dataset.shareProfile)}`, `@${t.dataset.shareProfile} บน Buddy AI`);
+    else if (t.dataset.editProfile !== undefined) { $('#info-modal').hidden = true; closeModal(); show('settings'); }
     else if (t.dataset.start) startPaidGame(t.dataset.start);
     else if (t.dataset.gplay) playTurn(JSON.parse(t.dataset.gplay));
     else if (t.dataset.ask !== undefined) {
@@ -1242,6 +1499,7 @@ function bindEvents() {
     saveLocal();
     $('#gate').hidden = true;
     if (pendingBuddy) { openBuddy(pendingBuddy); pendingBuddy = null; }
+    if (pendingProfile) { openProfile(pendingProfile); pendingProfile = null; }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -1274,6 +1532,7 @@ async function init() {
 
 // เฟส 6: แชร์ลิงก์บัดดี้ (เปิดลิงก์แล้วเด้งหน้าแนะนำบัดดี้ตัวนั้น)
 let pendingBuddy = null;
+let pendingProfile = null;
 async function shareBuddy(id) {
   const b = buddies.find((x) => x.id === id);
   if (!b) return;
@@ -1291,6 +1550,13 @@ async function shareBuddy(id) {
 function handleBuddyLink() {
   const q = new URLSearchParams(location.search);
   const id = q.get('buddy');
+  const userLink = q.get('user');
+  if (userLink && /^[a-zA-Z0-9_]{3,20}$/.test(userLink)) {
+    history.replaceState(null, '', location.pathname);
+    if (!$('#gate').hidden) pendingProfile = userLink;
+    else openProfile(userLink);
+    return;
+  }
   if (!id) return;
   history.replaceState(null, '', location.pathname);
   if (buddies.some((b) => b.id === id)) {

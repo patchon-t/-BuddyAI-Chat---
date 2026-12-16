@@ -46,6 +46,8 @@
         <button type="button" data-sort="new">🆕 มาใหม่</button>
         <button type="button" data-sort="bond">💞 สนิทที่สุด</button>
         <button type="button" data-sort="award">👑 ได้รางวัล</button>
+        <button type="button" data-sort="liked">❤️ ถูกใจ</button>
+        <button type="button" data-board>🏆 อันดับประจำสัปดาห์</button>
       </div>
       <div id="buddy-grid" class="grid"></div>
     </section>
@@ -161,6 +163,20 @@
           <div class="field-label">บัญชี</div>
           <p class="muted" style="margin:0">@<span id="acc-username"></span> <span id="acc-google" hidden>· เชื่อมกับ Google</span></p>
         </div>
+        <div class="panel" id="profile-panel">
+          <div class="field-label">👤 โปรไฟล์สาธารณะ <small>(คนอื่นเห็นแค่ @ชื่อผู้ใช้ ไอคอน และคำแนะนำตัว ไม่เห็นชื่อในเรื่อง)</small></div>
+          <div class="profile-edit">
+            <input id="pf-emoji" class="input emoji-input" maxlength="4" aria-label="ไอคอนโปรไฟล์ (อีโมจิ)">
+            <input id="pf-username" class="input" maxlength="20" aria-label="ชื่อผู้ใช้" placeholder="ชื่อผู้ใช้ (อังกฤษ/ตัวเลข/_)">
+          </div>
+          <textarea id="pf-bio" class="input" rows="3" maxlength="160" placeholder="แนะนำตัวสั้นๆ เช่น ชอบบัดดี้สายลึกลับ 🌙 (ห้ามใส่เบอร์โทร ลิงก์ หรือไอดีโซเชียล)"></textarea>
+          <label class="check"><input type="checkbox" id="pf-bonds"> โชว์บัดดี้ที่สนิทที่สุด 3 ตัวในโปรไฟล์</label>
+          <p class="muted small-note">ชื่อผู้ใช้ของบัญชี Google สร้างจากชื่อจริง เปลี่ยนเป็นชื่ออื่นได้ที่นี่</p>
+          <div class="row-btns">
+            <button class="btn btn-primary" id="pf-save" type="button">บันทึกโปรไฟล์</button>
+            <button class="btn btn-ghost" id="pf-view" type="button">👀 ดูโปรไฟล์ของฉัน</button>
+          </div>
+        </div>
         <div class="panel">
           <label class="field-label" for="user-name">ชื่อของคุณในเรื่อง <small>(ใช้แทน {{user}})</small></label>
           <input id="user-name" class="input" maxlength="40" placeholder="เช่น มิว">
@@ -201,10 +217,12 @@
         <div class="panel" id="reports-panel" hidden>
           <div class="field-label">🚩 บัดดี้ที่ถูกรายงาน <small>(เฉพาะผู้พัฒนา · ครบ 5 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
           <div id="reports-list"></div>
+          <div class="field-label" style="margin-top:14px">💬 รีวิวที่ถูกรายงาน <small>(ครบ 3 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
+          <div id="review-reports-list"></div>
         </div>
         <button id="logout" class="btn btn-ghost block danger-text" type="button">ออกจากระบบ</button>
       </div>
-      <p class="fine">Buddy AI เฟส 5 · เหรียญ · Arcade · ความจำ</p>
+      <p class="fine">Buddy AI เฟส 8 · โปรไฟล์ · รีวิว · อันดับ</p>
     </section>
 
     <!-- ห้องแชท -->
@@ -251,12 +269,15 @@
         <p class="tagline" id="bm-tagline"></p>
         <div class="tags" id="bm-tags"></div>
         <div class="bm-stats" id="bm-stats"></div>
+        <div class="row-btns" id="bm-social"></div>
         <h3>รูปประกอบ</h3>
         <div class="gallery" id="bm-gallery"></div>
         <h3>เรื่องราวของบัดดี้</h3>
         <p class="prose" id="bm-info"></p>
         <h3>โน้ตจากผู้ปั้น</h3>
         <p class="prose muted" id="bm-note"></p>
+        <h3>⭐ รีวิวจากผู้เล่น</h3>
+        <div id="bm-reviews"></div>
         <p class="creator" id="bm-creator"></p>
         <div class="row-btns">
           <button class="btn btn-ghost" id="bm-edit" type="button" hidden>✏️ แก้ไขบัดดี้</button>

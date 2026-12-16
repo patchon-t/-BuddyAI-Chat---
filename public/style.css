@@ -423,3 +423,40 @@ select.input option { background: var(--card); color: inherit; }
 
 /* หน้าต่างข้อมูล (ร้าน/ลานเกม) เลื่อนได้เมื่อเนื้อหายาวกว่าจอ */
 #info-modal .gate-card { max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; }
+
+/* เฟส 8: ถูกใจ รีวิว โปรไฟล์ อันดับ */
+.link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.link:hover { text-decoration: underline; }
+.like-btn { padding: 6px 14px; font-size: 13px; }
+.like-btn.on { border-color: #ff7aa8; color: #ffb3cd; background: #ff7aa81a; }
+.review-form { display: grid; gap: 8px; margin: 6px 0 12px; }
+.review-form .btn { justify-self: start; }
+.star-pick { display: flex; gap: 2px; }
+.star-pick button { background: none; border: 0; font-size: 26px; line-height: 1; color: #ffffff30; cursor: pointer; padding: 2px; }
+.star-pick button.on { color: #ffd54a; }
+.review { border-top: 1px solid var(--line); padding: 10px 0; font-size: 14px; }
+.review.is-hidden { opacity: .6; }
+.review-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.review-stars { color: #ffd54a; letter-spacing: 1px; }
+.review-text { margin-top: 4px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-acts { display: flex; gap: 14px; margin-top: 4px; font-size: 12px; }
+.review-acts .link { color: var(--muted); }
+.profile-emoji { font-size: 1.2em; }
+.mini-list, .rank-list { display: grid; gap: 6px; }
+.mini-buddy, .rank {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; font: inherit; color: inherit;
+  background: #ffffff0a; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; cursor: pointer;
+}
+.mini-buddy:hover, .rank:hover { border-color: var(--accent); }
+.mini-ico { width: 36px; height: 36px; border-radius: 10px; background: #ffffff14; display: grid; place-items: center; font-size: 20px; overflow: hidden; flex: none; }
+.mini-ico img { width: 100%; height: 100%; object-fit: cover; }
+.mini-main { display: grid; min-width: 0; }
+.mini-main small, .rank small { color: var(--muted); font-size: 12px; }
+.rank .pos { width: 28px; text-align: center; flex: none; }
+.rank .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank .val { color: var(--muted); font-size: 13px; flex: none; }
+.profile-edit { display: flex; gap: 8px; margin-bottom: 8px; }
+.profile-edit .emoji-input { width: 64px; text-align: center; font-size: 20px; flex: none; }
+.profile-edit .input:last-child { flex: 1; }
+#pf-bio { width: 100%; margin-bottom: 8px; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-bottom: 8px; cursor: pointer; }

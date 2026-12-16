@@ -1,0 +1,328 @@
+// เฟส 8: โปรไฟล์ผู้เล่น ถูกใจ รีวิวบัดดี้ และอันดับประจำสัปดาห์
+import { newId, now } from './db.js';
+import { chatWithFallback, configuredProviders } from './providers.js';
+import { badgeFor, bondView, getChatCounts } from './progress.js';
+
+export const BIO_MAX = 160;
+export const REVIEW_MAX = 300;
+export const HIDE_REVIEW_AFTER = 3;
+const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
+const REVIEW_ID_RE = /^[a-f0-9]{24}$/;
+
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+const clean = (v) => String(v ?? '').replace(/\r\n/g, '\n').replace(/[<>]/g, '').replace(/\n{3,}/g, '\n\n').trim();
+
+/* ---------- กรองข้อความที่คนอื่นเห็น (ผู้ใช้มีอายุ 13 ปีขึ้นไป) ---------- */
+const BANNED = /(18\+|nc-?17|nsfw|โป๊|เปลือย|ลามก|อนาจาร|ร่วมเพศ|มีเซ็กส์|เซ็กส์|sex|porn|โลลิ|loli|shota)/i;
+// ข้อมูลติดต่อส่วนตัว: ลิงก์ อีเมล เบอร์โทร ไอดีไลน์ — กันคนแปลกหน้าชวนไปคุยนอกแอป
+const CONTACT = /(https?:\/\/|www\.|\.(com|net|org|co|me|ly|gg|io)\b|[\w.+-]+@[\w-]+\.\w|(\d[\s-]?){9,}|\b(line|ig|instagram|discord|facebook|fb|tiktok|telegram)\s*(id)?\s*[:：]|ไอดีไลน์|แอดไลน์|ไลน์\s*[:：]|เบอร์)/i;
+
+const MODERATION_PROMPT = `คุณตรวจข้อความสั้นที่ผู้ใช้จะโพสต์ให้คนอื่นเห็น ในแอปแชทที่มีผู้ใช้อายุ 13 ปีขึ้นไป
+ตอบเป็น JSON บรรทัดเดียวเท่านั้น: {"ok": true} หรือ {"ok": false, "reason": "เหตุผลภาษาไทยสั้นๆ"}
+ไม่ผ่านเมื่อ: มีเนื้อหาทางเพศ, ด่าทอหรือกลั่นแกล้งคนอื่น, เกลียดชังกลุ่มคน, ชวนทำร้ายตัวเองหรือคนอื่น, มีข้อมูลส่วนตัวหรือช่องทางติดต่อ, สแปมโฆษณา
+คำติชมบัดดี้ทั่วไป แม้จะติว่าไม่ชอบ ถือว่าผ่าน`;
+
+export async function checkPublicText(env, text, label) {
+  if (!text) return;
+  if (BANNED.test(text)) throw httpError(422, `${label}มีคำที่ไม่เหมาะสม`);
+  if (CONTACT.test(text)) throw httpError(422, `${label}ห้ามใส่ลิงก์ เบอร์โทร อีเมล หรือไอดีโซเชียล เพื่อความปลอดภัยของทุกคน`);
+  if (configuredProviders(env).length === 0) return;
+  try {
+    const res = await chatWithFallback(env, MODERATION_PROMPT, [{ role: 'user', content: text }], { temperature: 0, maxTokens: 120 });
+    const m = res.text.match(/\{[\s\S]*\}/);
+    const verdict = m ? JSON.parse(m[0]) : null;
+    if (verdict && verdict.ok === false) throw httpError(422, `${label}โพสต์ไม่ได้: ${String(verdict.reason || 'เนื้อหาไม่เหมาะสม').slice(0, 120)}`);
+  } catch (e) {
+    if (e.status) throw e;
+    // ตรวจด้วย AI ไม่ได้: ผ่านตัวกรองคำแล้ว และยังมีปุ่มรายงาน
+  }
+}
+
+/* ---------- สัปดาห์ (เริ่มวันจันทร์ เวลาไทย) ---------- */
+export function thaiWeek(t = now()) {
+  const d = new Date(t + 7 * 3600 * 1000);
+  const back = (d.getUTCDay() + 6) % 7;
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - back)).toISOString().slice(0, 10);
+}
+
+export function weeklyCountStatement(db, buddyId) {
+  return db
+    .prepare(`INSERT INTO buddy_weekly (week, buddy_id, chats) VALUES (?, ?, 1)
+              ON CONFLICT(week, buddy_id) DO UPDATE SET chats = chats + 1`)
+    .bind(thaiWeek(), buddyId);
+}
+
+/* ---------- ถูกใจ ---------- */
+export async function getLikeCounts(db, ids) {
+  const out = {};
+  const list = [...new Set(ids)].filter(Boolean);
+  for (let i = 0; i < list.length; i += 90) {
+    const part = list.slice(i, i + 90);
+    const ph = part.map(() => '?').join(',');
+    const { results } = await db
+      .prepare(`SELECT buddy_id, COUNT(*) AS n FROM buddy_likes WHERE buddy_id IN (${ph}) GROUP BY buddy_id`)
+      .bind(...part)
+      .all();
+    for (const r of results) out[r.buddy_id] = r.n;
+  }
+  return out;
+}
+
+export async function getMyLikes(db, userId) {
+  if (!userId) return new Set();
+  const { results } = await db.prepare('SELECT buddy_id FROM buddy_likes WHERE user_id = ?').bind(userId).all();
+  return new Set(results.map((r) => r.buddy_id));
+}
+
+export async function toggleLike(db, user, buddy) {
+  if (buddy.creatorId && buddy.creatorId === user.id) throw httpError(400, 'กดถูกใจบัดดี้ของตัวเองไม่ได้');
+  const had = await db.prepare('SELECT 1 AS x FROM buddy_likes WHERE user_id = ? AND buddy_id = ?').bind(user.id, buddy.id).first();
+  if (had) await db.prepare('DELETE FROM buddy_likes WHERE user_id = ? AND buddy_id = ?').bind(user.id, buddy.id).run();
+  else await db.prepare('INSERT OR IGNORE INTO buddy_likes (user_id, buddy_id, created_at) VALUES (?, ?, ?)').bind(user.id, buddy.id, now()).run();
+  const likes = (await getLikeCounts(db, [buddy.id]))[buddy.id] || 0;
+  return { liked: !had, likes };
+}
+
+/* ---------- รีวิว ---------- */
+export async function getRatings(db, ids) {
+  const out = {};
+  const list = [...new Set(ids)].filter(Boolean);
+  for (let i = 0; i < list.length; i += 90) {
+    const part = list.slice(i, i + 90);
+    const ph = part.map(() => '?').join(',');
+    const { results } = await db
+      .prepare(`SELECT buddy_id, COUNT(*) AS n, AVG(rating) AS avg FROM buddy_reviews
+                WHERE status = 'active' AND buddy_id IN (${ph}) GROUP BY buddy_id`)
+      .bind(...part)
+      .all();
+    for (const r of results) out[r.buddy_id] = { count: r.n, avg: Math.round(r.avg * 10) / 10 };
+  }
+  return out;
+}
+
+function reviewView(r, viewer, canModerate) {
+  const mine = !!viewer && r.user_id === viewer.id;
+  return {
+    id: r.id,
+    user: { username: r.username, emoji: r.emoji || '🙂' },
+    rating: r.rating,
+    text: r.text,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    mine,
+    canDelete: mine || canModerate,
+  };
+}
+
+export async function listReviews(db, viewer, buddy, canModerate) {
+  const { results } = await db
+    .prepare(`SELECT r.*, u.username, p.emoji FROM buddy_reviews r
+              JOIN users u ON u.id = r.user_id LEFT JOIN profiles p ON p.user_id = r.user_id
+              WHERE r.buddy_id = ? AND (r.status = 'active' OR r.user_id = ?)
+              ORDER BY r.updated_at DESC LIMIT 50`)
+    .bind(buddy.id, viewer?.id || '')
+    .all();
+  const rating = (await getRatings(db, [buddy.id]))[buddy.id] || { count: 0, avg: 0 };
+  const likes = (await getLikeCounts(db, [buddy.id]))[buddy.id] || 0;
+  const liked = viewer ? (await getMyLikes(db, viewer.id)).has(buddy.id) : false;
+  let canReview = false;
+  let reason = 'login';
+  if (viewer) {
+    if (buddy.creatorId === viewer.id) reason = 'own';
+    else if (await hasChatted(db, viewer.id, buddy.id)) { canReview = true; reason = null; }
+    else reason = 'chat';
+  }
+  const isCreator = !!viewer && buddy.creatorId === viewer.id;
+  return {
+    reviews: results.map((r) => ({ ...reviewView(r, viewer, canModerate || isCreator), hidden: r.status !== 'active' })),
+    rating,
+    likes,
+    liked,
+    canReview,
+    reason,
+  };
+}
+
+async function hasChatted(db, userId, buddyId) {
+  const row = await db.prepare('SELECT 1 AS x FROM chats WHERE user_id = ? AND buddy_id = ? LIMIT 1').bind(userId, buddyId).first();
+  return !!row;
+}
+
+export async function saveReview(db, env, user, buddy, body) {
+  if (buddy.creatorId && buddy.creatorId === user.id) throw httpError(400, 'รีวิวบัดดี้ของตัวเองไม่ได้');
+  if (!(await hasChatted(db, user.id, buddy.id))) throw httpError(403, 'ต้องเคยคุยกับบัดดี้ตัวนี้ก่อนถึงจะรีวิวได้');
+  const rating = Number(body.rating);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw httpError(400, 'ให้ดาว 1–5 ดวง');
+  const text = clean(body.text);
+  if (text.length > REVIEW_MAX) throw httpError(400, `รีวิวยาวได้ไม่เกิน ${REVIEW_MAX} ตัวอักษร`);
+  await checkPublicText(env, text, 'รีวิว');
+  const t = now();
+  const old = await db.prepare('SELECT id, status FROM buddy_reviews WHERE buddy_id = ? AND user_id = ?').bind(buddy.id, user.id).first();
+  if (old) {
+    // แก้รีวิวที่ถูกซ่อนจากการรายงาน: ยังซ่อนอยู่จนกว่าผู้พัฒนาจะตรวจ
+    await db.prepare('UPDATE buddy_reviews SET rating = ?, text = ?, updated_at = ? WHERE id = ?').bind(rating, text, t, old.id).run();
+  } else {
+    await db
+      .prepare(`INSERT INTO buddy_reviews (id, buddy_id, user_id, rating, text, status, report_count, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 'active', 0, ?, ?)`)
+      .bind(newId(), buddy.id, user.id, rating, text, t, t)
+      .run();
+  }
+}
+
+export async function loadReview(db, id) {
+  if (!REVIEW_ID_RE.test(String(id || ''))) return null;
+  return db.prepare('SELECT * FROM buddy_reviews WHERE id = ?').bind(id).first();
+}
+
+export async function deleteReview(db, id) {
+  await db.batch([
+    db.prepare('DELETE FROM buddy_reviews WHERE id = ?').bind(id),
+    db.prepare('DELETE FROM review_reports WHERE review_id = ?').bind(id),
+  ]);
+}
+
+export async function reportReview(db, user, review, reason) {
+  if (review.user_id === user.id) throw httpError(400, 'รายงานรีวิวของตัวเองไม่ได้');
+  const why = clean(reason).slice(0, 200) || 'ไม่ระบุเหตุผล';
+  await db
+    .prepare('INSERT OR IGNORE INTO review_reports (review_id, user_id, reason, created_at) VALUES (?, ?, ?, ?)')
+    .bind(review.id, user.id, why, now())
+    .run();
+  const { n } = await db.prepare('SELECT COUNT(*) AS n FROM review_reports WHERE review_id = ?').bind(review.id).first();
+  const hide = n >= HIDE_REVIEW_AFTER;
+  await db
+    .prepare(`UPDATE buddy_reviews SET report_count = ?${hide ? ", status = 'hidden'" : ''} WHERE id = ?`)
+    .bind(n, review.id)
+    .run();
+}
+
+export async function listReportedReviews(db) {
+  const { results } = await db
+    .prepare(`SELECT r.id, r.buddy_id, r.rating, r.text, r.status, r.report_count, u.username,
+                (SELECT GROUP_CONCAT(reason, ' | ') FROM review_reports x WHERE x.review_id = r.id) AS reasons
+              FROM buddy_reviews r JOIN users u ON u.id = r.user_id
+              WHERE r.report_count > 0 OR r.status != 'active'
+              ORDER BY r.report_count DESC LIMIT 100`)
+    .all();
+  return results.map((r) => ({
+    id: r.id, buddyId: r.buddy_id, rating: r.rating, text: r.text, status: r.status,
+    reportCount: r.report_count, username: r.username, reasons: r.reasons || '',
+  }));
+}
+
+export async function restoreReview(db, id) {
+  await db.batch([
+    db.prepare("UPDATE buddy_reviews SET status = 'active', report_count = 0 WHERE id = ?").bind(id),
+    db.prepare('DELETE FROM review_reports WHERE review_id = ?').bind(id),
+  ]);
+}
+
+/* ---------- โปรไฟล์ ---------- */
+export async function getProfileRow(db, userId) {
+  const p = await db.prepare('SELECT bio, emoji, show_bonds FROM profiles WHERE user_id = ?').bind(userId).first();
+  return { bio: p?.bio || '', emoji: p?.emoji || '🙂', showBonds: !!p?.show_bonds };
+}
+
+export async function updateProfile(db, env, user, body) {
+  const cur = await getProfileRow(db, user.id);
+  const bio = body.bio !== undefined ? clean(body.bio) : cur.bio;
+  if (bio.length > BIO_MAX) throw httpError(400, `แนะนำตัวยาวได้ไม่เกิน ${BIO_MAX} ตัวอักษร`);
+  if (body.bio !== undefined && bio !== cur.bio) await checkPublicText(env, bio, 'คำแนะนำตัว');
+  const emoji = body.emoji !== undefined ? [...clean(body.emoji)].slice(0, 2).join('') || '🙂' : cur.emoji;
+  if (/[a-z0-9]/i.test(emoji)) throw httpError(400, 'ไอคอนโปรไฟล์ต้องเป็นอีโมจิ');
+  const showBonds = body.showBonds !== undefined ? !!body.showBonds : cur.showBonds;
+  await db
+    .prepare(`INSERT INTO profiles (user_id, bio, emoji, show_bonds, updated_at) VALUES (?, ?, ?, ?, ?)
+              ON CONFLICT(user_id) DO UPDATE SET bio = excluded.bio, emoji = excluded.emoji,
+                show_bonds = excluded.show_bonds, updated_at = excluded.updated_at`)
+    .bind(user.id, bio, emoji, showBonds ? 1 : 0, now())
+    .run();
+  return { bio, emoji, showBonds };
+}
+
+// โปรไฟล์สาธารณะ: แสดงเฉพาะชื่อผู้ใช้ (@username) ไม่แสดงชื่อในเรื่องซึ่งอาจเป็นชื่อจริง
+export async function getProfile(db, viewer, username, loadBuddy) {
+  if (!USERNAME_RE.test(String(username || ''))) return null;
+  const u = await db.prepare('SELECT id, username, created_at FROM users WHERE username = ?').bind(username).first();
+  if (!u) return null;
+  const isMe = !!viewer && viewer.id === u.id;
+  const prof = await getProfileRow(db, u.id);
+  const { results: rows } = await db
+    .prepare(`SELECT b.id FROM buddies b WHERE b.creator_id = ? AND ((b.visibility = 'public' AND b.status = 'active') OR ?)
+              ORDER BY b.updated_at DESC LIMIT 20`)
+    .bind(u.id, isMe ? 1 : 0)
+    .all();
+  const ids = rows.map((r) => r.id);
+  const [counts, likes, ratings] = await Promise.all([getChatCounts(db, ids), getLikeCounts(db, ids), getRatings(db, ids)]);
+  const buddies = [];
+  for (const id of ids) {
+    const b = await loadBuddy(id);
+    if (!b) continue;
+    const chats = counts[id] || 0;
+    buddies.push({
+      id, name: b.name, emoji: b.emoji, job: b.job, avatarUrl: b.avatarUrl, colors: b.colors,
+      visibility: b.visibility, chats, likes: likes[id] || 0, rating: ratings[id] || null, badge: badgeFor(chats),
+    });
+  }
+  const reviewCount = await db.prepare("SELECT COUNT(*) AS n FROM buddy_reviews WHERE user_id = ? AND status = 'active'").bind(u.id).first();
+  let bonds = null;
+  if (prof.showBonds || isMe) {
+    const { results } = await db.prepare('SELECT buddy_id, points FROM bonds WHERE user_id = ? AND points > 0 ORDER BY points DESC LIMIT 10').bind(u.id).all();
+    bonds = [];
+    for (const r of results) {
+      const b = await loadBuddy(r.buddy_id);
+      if (!b) continue;
+      bonds.push({ id: b.id, name: b.name, emoji: b.emoji, bond: bondView(r.points) });
+      if (bonds.length >= 3) break;
+    }
+  }
+  const publicOnes = buddies.filter((b) => b.visibility === 'public');
+  return {
+    username: u.username,
+    emoji: prof.emoji,
+    bio: prof.bio,
+    joinedAt: u.created_at,
+    isMe,
+    showBonds: prof.showBonds,
+    stats: {
+      buddies: publicOnes.length,
+      chats: publicOnes.reduce((s, b) => s + b.chats, 0),
+      likes: publicOnes.reduce((s, b) => s + b.likes, 0),
+      reviews: reviewCount?.n || 0,
+      awards: publicOnes.filter((b) => b.badge).length,
+    },
+    buddies,
+    bonds,
+  };
+}
+
+/* ---------- อันดับ ---------- */
+export async function leaderboard(db, loadBuddy) {
+  const week = thaiWeek();
+  const [weekly, creators, liked] = await Promise.all([
+    db.prepare('SELECT buddy_id, chats FROM buddy_weekly WHERE week = ? ORDER BY chats DESC LIMIT 20').bind(week).all(),
+    db.prepare(`SELECT u.username, p.emoji, SUM(w.chats) AS chats, COUNT(*) AS buddies
+                FROM buddy_weekly w JOIN buddies b ON b.id = w.buddy_id JOIN users u ON u.id = b.creator_id
+                LEFT JOIN profiles p ON p.user_id = u.id
+                WHERE w.week = ? AND b.visibility = 'public' AND b.status = 'active'
+                GROUP BY b.creator_id ORDER BY chats DESC LIMIT 10`).bind(week).all(),
+    db.prepare('SELECT buddy_id, COUNT(*) AS n FROM buddy_likes GROUP BY buddy_id ORDER BY n DESC LIMIT 20').all(),
+  ]);
+  const pick = async (rows, key) => {
+    const out = [];
+    for (const r of rows) {
+      const b = await loadBuddy(r.buddy_id);
+      if (!b) continue;
+      out.push({ id: b.id, name: b.name, emoji: b.emoji, creator: b.creator, userMade: !!b.userMade, [key]: r[key === 'likes' ? 'n' : key] });
+      if (out.length >= 10) break;
+    }
+    return out;
+  };
+  return {
+    week,
+    buddies: await pick(weekly.results, 'chats'),
+    creators: creators.results.map((r) => ({ username: r.username, emoji: r.emoji || '🙂', chats: r.chats, buddies: r.buddies })),
+    liked: await pick(liked.results, 'likes'),
+  };
+}

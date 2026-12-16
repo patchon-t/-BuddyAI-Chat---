@@ -1,6 +1,7 @@
 // เฟส 4: นับแชทของบัดดี้ (รางวัลผู้สร้าง) และ Buddy Bond (ความสนิทระหว่างผู้เล่นกับบัดดี้)
 import { now } from './db.js';
 import { chatWithFallback, configuredProviders } from './providers.js';
+import { weeklyCountStatement } from './community.js';
 
 /* ---------- นับแชท + รางวัล ---------- */
 
@@ -60,6 +61,7 @@ export async function countChat(db, user, buddy) {
       `INSERT INTO buddy_stats (buddy_id, chats) VALUES (?, 1)
        ON CONFLICT(buddy_id) DO UPDATE SET chats = chats + 1`,
     ).bind(buddy.id),
+    weeklyCountStatement(db, buddy.id),
   ]);
   const row = await db.prepare('SELECT chats FROM buddy_stats WHERE buddy_id = ?').bind(buddy.id).first();
   const chats = row?.chats || 0;
