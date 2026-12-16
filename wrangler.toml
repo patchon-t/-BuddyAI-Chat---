@@ -9,7 +9,7 @@ keep_vars = true
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/ads.txt"]
 
 [vars]
 # ลำดับเจ้าที่ใช้ก่อนหลัง (ถ้าเจ้าแรกล่มจะข้ามไปเจ้าถัดไป)

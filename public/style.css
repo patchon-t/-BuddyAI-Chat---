@@ -196,6 +196,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .level-opt span.d { color: var(--muted); font-size: 13px; }
 .level-opt[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .fine { color: var(--muted); font-size: 12px; text-align: center; margin-top: 22px; }
+.fine a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.ad-offer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 18px; }
+.ad-offer b { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.ad-offer small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.ad-offer .btn { flex: none; }
 .danger-text { color: var(--bad); }
 
 /* ปุ่ม */

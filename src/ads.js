@@ -1,0 +1,79 @@
+// ดูโฆษณาแลกเหรียญ (Rewarded Ads ของ Google Ad Manager)
+// ผู้ใช้กดดูเอง → ขอ token จากเซิร์ฟเวอร์ → ดูจบแล้วส่ง token กลับมารับเหรียญ
+// เว็บไม่มีระบบให้ Google ยืนยันกับเซิร์ฟเวอร์โดยตรง จึงกันโกงด้วย token ใช้ครั้งเดียว + ต้องรอเวลาขั้นต่ำ + จำกัดต่อวัน
+import { newId, now } from './db.js';
+import { addCoins, thaiDay } from './economy.js';
+
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+
+export const AD_REWARD = 10;        // เหรียญต่อการดู 1 ครั้ง
+export const AD_DAILY_CAP = 5;      // ครั้งต่อวัน (นับเฉพาะที่รับเหรียญแล้ว)
+export const MIN_WATCH_MS = 15000;  // ต้องผ่านไปอย่างน้อยเท่านี้หลังเริ่ม ถึงจะรับเหรียญได้
+const TOKEN_TTL_MS = 30 * 60 * 1000;
+
+// ค่าที่หน้าเว็บต้องใช้ (null = ยังไม่ได้ตั้งค่า ปุ่มจะไม่แสดง)
+export function adsConfig(env) {
+  const publisher = String(env.ADS_PUBLISHER_ID || '').trim();
+  const unit = String(env.ADS_REWARDED_UNIT || '').trim();
+  if (!/^pub-\d{6,20}$/.test(publisher) || !/^\/\d+(\/[\w.-]+)+$/.test(unit)) return null;
+  return { publisher, unit, reward: AD_REWARD, perDay: AD_DAILY_CAP };
+}
+
+// ไฟล์ ads.txt ที่ Google ใช้ยืนยันว่าเว็บนี้เป็นของเจ้าของบัญชีโฆษณา
+export function adsTxt(env) {
+  const cfg = adsConfig(env);
+  if (!cfg) return null;
+  return `google.com, ${cfg.publisher}, DIRECT, f08c47fec0942fa0\n`;
+}
+
+async function claimedToday(db, userId, day) {
+  const r = await db
+    .prepare('SELECT COUNT(*) AS n FROM ad_rewards WHERE user_id = ? AND day = ? AND claimed_at IS NOT NULL')
+    .bind(userId, day)
+    .first();
+  return r?.n || 0;
+}
+
+export async function adStatus(db, userId) {
+  const used = await claimedToday(db, userId, thaiDay());
+  return { used, left: Math.max(0, AD_DAILY_CAP - used) };
+}
+
+export async function startAd(db, userId) {
+  const day = thaiDay();
+  if ((await claimedToday(db, userId, day)) >= AD_DAILY_CAP) {
+    throw httpError(429, `วันนี้ดูโฆษณารับเหรียญครบ ${AD_DAILY_CAP} ครั้งแล้ว พรุ่งนี้มาใหม่นะ`);
+  }
+  // ล้าง token เก่าที่ไม่ได้ใช้ของผู้ใช้คนนี้
+  await db
+    .prepare('DELETE FROM ad_rewards WHERE user_id = ? AND claimed_at IS NULL AND started_at < ?')
+    .bind(userId, now() - TOKEN_TTL_MS)
+    .run();
+  const token = newId();
+  await db
+    .prepare('INSERT INTO ad_rewards (id, user_id, day, started_at, claimed_at) VALUES (?, ?, ?, ?, NULL)')
+    .bind(token, userId, day, now())
+    .run();
+  return { token };
+}
+
+export async function claimAd(db, userId, token) {
+  if (typeof token !== 'string' || !/^[a-f0-9]{24}$/.test(token)) throw httpError(400, 'ข้อมูลไม่ถูกต้อง');
+  const row = await db.prepare('SELECT user_id, day, started_at, claimed_at FROM ad_rewards WHERE id = ?').bind(token).first();
+  if (!row || row.user_id !== userId) throw httpError(404, 'ไม่พบรายการโฆษณานี้ ลองกดดูใหม่อีกครั้ง');
+  if (row.claimed_at) throw httpError(409, 'รับเหรียญจากโฆษณานี้ไปแล้ว');
+  const t = now();
+  if (t - row.started_at > TOKEN_TTL_MS) throw httpError(410, 'หมดเวลารับเหรียญแล้ว ลองกดดูใหม่อีกครั้ง');
+  if (t - row.started_at < MIN_WATCH_MS) throw httpError(425, 'ดูโฆษณาให้จบก่อนนะ แล้วค่อยรับเหรียญ');
+  if ((await claimedToday(db, userId, row.day)) >= AD_DAILY_CAP) {
+    throw httpError(429, `วันนี้ดูโฆษณารับเหรียญครบ ${AD_DAILY_CAP} ครั้งแล้ว พรุ่งนี้มาใหม่นะ`);
+  }
+  // เคลมได้ครั้งเดียว: อัปเดตเฉพาะแถวที่ยังไม่ถูกเคลม
+  const r = await db
+    .prepare('UPDATE ad_rewards SET claimed_at = ? WHERE id = ? AND user_id = ? AND claimed_at IS NULL')
+    .bind(t, token, userId)
+    .run();
+  if (!r.meta?.changes) throw httpError(409, 'รับเหรียญจากโฆษณานี้ไปแล้ว');
+  await addCoins(db, userId, AD_REWARD);
+  return { reward: AD_REWARD };
+}

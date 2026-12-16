@@ -15,6 +15,7 @@ import {
   ARCADE_REWARD_PER_DAY, CHECKIN_REWARDS, GIFTS, GIFTS_PER_DAY, answerQuiz, buyGift, checkIn, findGift, getWallet,
   playRps, quizQuestion,
 } from './economy.js';
+import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
 import { loadMemory, memorySection, updateMemory } from './memory.js';
 import { ACTIVITIES, GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, listSessions, loadSession, playGame, sessionView, startGame } from './arcade.js';
 import { BIO_MAX, REVIEW_MAX, deleteReview, getLikeCounts, getMyLikes, getProfile, getProfileRow, getRatings, leaderboard, listReportedReviews, listReviews, loadReview, reportReview, restoreReview, saveReview, searchUsers, toggleLike, updateProfile } from './community.js';
@@ -42,6 +43,10 @@ export default {
         return json({ error: e.status ? e.message : 'เซิร์ฟเวอร์ผิดพลาด ลองใหม่อีกครั้ง' }, e.status || 500);
       }
     }
+    if (url.pathname === '/ads.txt') {
+      const txt = adsTxt(env);
+      return new Response(txt || 'not found\n', { status: txt ? 200 : 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
+    }
     return env.ASSETS.fetch(request);
   },
 };
@@ -59,7 +64,7 @@ async function handleApi(request, env, url) {
   // ---------- ไม่ต้องใช้ฐานข้อมูล ----------
   if (path === '/api/status' && method === 'GET') {
     const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: activeModel(p) }));
-    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env) });
+    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env), ads: adsConfig(env) });
   }
 
   // ---------- บัญชีผู้ใช้ ----------
@@ -245,6 +250,17 @@ async function handleApi(request, env, url) {
   // ---------- เฟส 5: เหรียญ เช็กอิน ของขวัญ Arcade ----------
   if (path === '/api/shop' && method === 'GET') {
     return json({ gifts: GIFTS, giftsPerDay: GIFTS_PER_DAY, checkinRewards: CHECKIN_REWARDS, arcadePerDay: ARCADE_REWARD_PER_DAY });
+  }
+  // ดูโฆษณาแลกเหรียญ (แสดงเฉพาะเมื่อแอดมินตั้งค่า ADS_PUBLISHER_ID และ ADS_REWARDED_UNIT แล้ว)
+  if (path.startsWith('/api/ads/')) {
+    if (!adsConfig(env)) throw httpError(404, 'ยังไม่เปิดระบบโฆษณา');
+    if (path === '/api/ads/status' && method === 'GET') return json(await adStatus(db, user.id));
+    if (path === '/api/ads/start' && method === 'POST') return json({ ...(await startAd(db, user.id)), ...(await adStatus(db, user.id)) });
+    if (path === '/api/ads/claim' && method === 'POST') {
+      const body = await readJson(request);
+      const out = await claimAd(db, user.id, body.token);
+      return json({ ...out, ...(await adStatus(db, user.id)), wallet: await getWallet(db, user.id) });
+    }
   }
   if (path === '/api/checkin' && method === 'POST') {
     const out = await checkIn(db, user.id);
