@@ -50,3 +50,15 @@ export async function amazingSet(db, userIds) {
     .all();
   return new Set(results.map((r) => r.user_id));
 }
+
+// แอดมินตั้งสิทธิ์ Amazing ให้ผู้ใช้ (ไว้ทดสอบหรือให้รางวัล): days = 0 คือยกเลิกสิทธิ์
+export async function adminSetPerks(db, username, days) {
+  const name = String(username || '').trim().replace(/^@/, '');
+  const u = await db.prepare('SELECT id, username FROM users WHERE username = ?').bind(name).first();
+  if (!u) throw httpError(404, `ไม่พบผู้ใช้ @${name}`);
+  const d = Math.round(Number(days));
+  if (!Number.isFinite(d) || d < 0 || d > 365) throw httpError(400, 'จำนวนวันต้องอยู่ระหว่าง 0–365');
+  if (d === 0) await db.prepare('UPDATE perks SET until = 0 WHERE user_id = ?').bind(u.id).run();
+  else await grantPerksStmt(db, u.id, d).run();
+  return { username: u.username, perks: await getPerks(db, u.id) };
+}

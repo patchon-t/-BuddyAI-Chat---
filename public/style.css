@@ -1269,3 +1269,13 @@ body[data-theme="ocean"] {
 .perk-box li::before, .pay-steps li::before { content: none; display: none; }
 .slip-thumb { cursor: zoom-in; }
 .slip-thumb.big { max-width: 100%; max-height: none; cursor: zoom-out; }
+#perk-admin-form select { width: 100%; }
+#slip-test-label { margin-top: 6px; cursor: pointer; }
+.slip-test { margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: var(--field); border: 1px solid var(--line); font-size: 13px; }
+.slip-test.good { border-color: color-mix(in srgb, var(--ok) 60%, transparent); }
+.slip-test.warn { border-color: color-mix(in srgb, var(--ochre) 60%, transparent); }
+.slip-test table { width: 100%; margin-top: 8px; border-collapse: collapse; }
+.slip-test th { text-align: left; font-weight: 500; color: var(--muted); padding: 3px 8px 3px 0; white-space: nowrap; vertical-align: top; }
+.slip-test td { padding: 3px 0; word-break: break-all; }
+#perk-admin-form { grid-template-columns: 1fr; }
+#perk-admin-form select { padding: 12px 14px; border-radius: 16px; background: var(--field); border: 1px solid var(--line); color: var(--ink); }

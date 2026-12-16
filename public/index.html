@@ -430,6 +430,20 @@
             <button type="button" role="tab" data-tadm="rejected" aria-selected="false">ปฏิเสธ</button>
           </div>
           <div id="topup-admin-list"></div>
+          <div class="field-label" style="margin-top:16px"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg>เครื่องมือทดสอบ <small>(ไม่ใช้เงินจริง)</small></div>
+          <form id="perk-admin-form" class="coin-admin" autocomplete="off">
+            <input id="perk-admin-user" type="text" placeholder="@ชื่อผู้ใช้ (ว่าง = ตัวเอง)" maxlength="41">
+            <select id="perk-admin-days" aria-label="จำนวนวัน">
+              <option value="14">Amazing 14 วัน (เหมือนแพ็ก 199)</option>
+              <option value="28">Amazing 28 วัน (เหมือนแพ็ก 349)</option>
+              <option value="1">Amazing 1 วัน</option>
+              <option value="0">ยกเลิกสิทธิ์ Amazing</option>
+            </select>
+            <button class="btn btn-primary block" type="submit"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg>ตั้งสิทธิ์ Amazing</button>
+          </form>
+          <p class="hint" style="margin-top:10px">ทดสอบตรวจสลิป: เลือกรูปสลิปโอนเงินจริงใบไหนก็ได้ ระบบจะส่งไปตรวจแล้วแสดงผล โดยไม่เติมเหรียญและไม่บันทึกสลิป</p>
+          <label class="btn btn-ghost block" id="slip-test-label"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>ทดสอบตรวจสลิป<input type="file" id="slip-test-file" accept="image/*" hidden></label>
+          <div id="slip-test-result"></div>
         </div>
         <div class="panel" id="reports-panel" hidden>
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-bug"/></svg>รายงานปัญหาจากผู้ใช้ <span id="bug-count"></span></div>

@@ -275,7 +275,7 @@ async function creditOrder(db, o, transRef, by) {
   try {
     claim = await db
       .prepare("UPDATE topup_orders SET status = 'paid', trans_ref = COALESCE(?, trans_ref), paid_at = ?, slip = '', note = ? WHERE id = ? AND status IN ('pending', 'review')")
-      .bind(transRef, now(), by === 'auto' ? 'ตรวจสลิปผ่านอัตโนมัติ' : 'แอดมินยืนยันแล้ว', o.id)
+      .bind(transRef, now(), by === 'auto' ? 'ตรวจสลิปผ่านอัตโนมัติ' : by === 'test' ? 'ทดสอบโดยแอดมิน (ไม่ใช้เงินจริง)' : 'แอดมินยืนยันแล้ว', o.id)
       .run();
   } catch (e) {
     if (/UNIQUE/i.test(String(e.message))) throw httpError(409, 'สลิปนี้ถูกใช้ไปแล้ว', 'slip_used');
@@ -294,7 +294,7 @@ async function creditOrder(db, o, transRef, by) {
     await db.prepare("UPDATE topup_orders SET status = ?, paid_at = NULL WHERE id = ?").bind(o.status, o.id).run();
     throw e;
   }
-  await logCoins(db, o.user_id, o.coins, `เติมเหรียญ ${o.coins} เหรียญ (${baht(o.amount)} บาท)`);
+  await logCoins(db, o.user_id, o.coins, `${by === 'test' ? '[ทดสอบ] ' : ''}เติมเหรียญ ${o.coins} เหรียญ (${baht(o.amount)} บาท)`);
 }
 
 /* ---------- แอดมิน ---------- */
@@ -323,4 +323,54 @@ export async function adminDecide(db, id, action, note) {
     throw httpError(400, 'คำสั่งไม่ถูกต้อง');
   }
   return orderView(await loadOrder(db, id));
+}
+
+/* ---------- เครื่องมือทดสอบของแอดมิน ---------- */
+
+// จ่ายรายการของตัวเองแบบทดสอบ (ไม่ใช้เงินจริง) เพื่อดูว่าเหรียญ + สิทธิ์เข้าครบไหม
+export async function testPayOrder(db, user, id) {
+  const o = await ownOrder(db, user, id);
+  if (o.status !== 'pending' && o.status !== 'review') throw httpError(409, 'รายการนี้ดำเนินการไปแล้ว');
+  await creditOrder(db, o, null, 'test');
+  return { result: 'paid', test: true, order: orderView(await loadOrder(db, id)), wallet: await getWallet(db, user.id), perks: await getPerks(db, user.id) };
+}
+
+// ทดสอบบริการตรวจสลิป: ส่งรูปสลิปไปตรวจแล้วคืนผลดิบ ไม่เติมเหรียญ ไม่บันทึกอะไร
+export async function testSlip(db, env, dataUrl) {
+  const out = {
+    configured: !!env.SLIP_VERIFY_KEY,
+    url: env.SLIP_VERIFY_URL || DEFAULT_VERIFY_URL,
+    promptpay: !!promptPayTarget(env),
+    receiverName: !!env.TOPUP_RECEIVER_NAME,
+    receiverAccount: !!env.TOPUP_RECEIVER_ACCOUNT,
+  };
+  if (!out.configured) return { ...out, ok: false, verdict: 'ยังไม่ได้ตั้ง SLIP_VERIFY_KEY ใน Cloudflare (ตอนนี้สลิปทุกใบจะไปรอแอดมินตรวจ)' };
+  const slip = decodeSlip(dataUrl);
+  const r = await callVerify(env, slip);
+  const msg = String(r.body?.message || r.body?.error || '');
+  out.httpStatus = r.status;
+  out.ok = r.ok;
+  out.message = msg;
+  if (!r.ok) {
+    out.verdict = r.status === 401 || r.status === 403 || /unauthorized|access_denied|application/i.test(msg)
+      ? 'คีย์ไม่ถูกต้องหรือแอปในบริการตรวจสลิปยังไม่เปิดใช้'
+      : /quota/i.test(msg) ? 'โควตาตรวจสลิปของเดือนนี้หมดแล้ว'
+      : SLIP_BAD.test(msg) ? 'เชื่อมต่อได้ แต่อ่านรูปนี้ไม่ได้ (ลองรูปสลิปจริงจากแอปธนาคาร)'
+      : r.status === 0 ? 'ติดต่อบริการตรวจสลิปไม่ได้ (เช็ก SLIP_VERIFY_URL)'
+      : 'บริการตรวจสลิปตอบกลับเป็นข้อผิดพลาด';
+    return out;
+  }
+  const s = readSlipResult(r.body);
+  const used = s.transRef ? !!(await db.prepare('SELECT 1 FROM topup_orders WHERE trans_ref = ?').bind(s.transRef).first()) : false;
+  out.slip = {
+    transRef: s.transRef, amount: s.amount, date: Number.isFinite(s.date) ? s.date : null,
+    receiverAccounts: s.receiverAccounts, receiverNames: s.receiverNames,
+  };
+  out.receiver = receiverCheck(env, s);
+  out.used = used;
+  out.verdict = !s.transRef ? 'เชื่อมต่อได้ แต่อ่านเลขอ้างอิงไม่ได้ (รูปแบบข้อมูลอาจไม่ตรง)'
+    : out.receiver === 'ok' ? 'ใช้งานได้ ผู้รับตรงกับพร้อมเพย์ของเว็บ'
+    : out.receiver === 'no' ? 'ใช้งานได้ แต่ผู้รับในสลิปนี้ไม่ตรงกับพร้อมเพย์ของเว็บ (สลิปแบบนี้จะไปรอแอดมินตรวจ)'
+    : 'ใช้งานได้ แต่ยืนยันผู้รับไม่ได้ ลองตั้ง TOPUP_RECEIVER_NAME';
+  return out;
 }
