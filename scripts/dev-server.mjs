@@ -42,6 +42,7 @@ class D1Shim {
     catch (e) { this.db.exec('ROLLBACK'); throw e; }
   }
 }
+if (process.env.ADMIN_USERNAMES) env.ADMIN_USERNAMES = process.env.ADMIN_USERNAMES;
 env.DB = new D1Shim(process.env.DEV_DB || join(root, '.dev-data.sqlite'));
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };

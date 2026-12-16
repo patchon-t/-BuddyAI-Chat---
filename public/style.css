@@ -673,3 +673,26 @@ select.input option { background: var(--card); color: var(--ink); }
 .rel-chip.down { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
 .rel-chip.new { animation: rel-pop .45s ease-out; }
 @keyframes rel-pop { from { transform: translateY(4px) scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ประกาศจากผู้พัฒนา */
+.ann {
+  --ann: var(--accent);
+  position: relative; padding: 12px 14px 13px; border-radius: 18px; margin-bottom: 12px;
+  background: color-mix(in srgb, var(--ann) 11%, var(--card)); border: 1px solid color-mix(in srgb, var(--ann) 40%, transparent);
+}
+.ann-event { --ann: #8b7dff; }
+.ann-update { --ann: var(--ok); }
+.ann-warning { --ann: var(--ochre); }
+.ann-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--ann); }
+.ann-head .ico { margin: 0; width: 16px; height: 16px; }
+.ann-kind { flex: 1; }
+.ann-x { width: 28px; height: 28px; margin: -4px -6px -4px 0; }
+.ann-title { display: block; font-family: var(--f-display); font-size: 16px; margin-top: 4px; color: var(--ink); }
+.ann-body { margin: 4px 0 0; font-size: 14px; color: var(--ink-2); line-height: 1.6; overflow-wrap: anywhere; }
+.ann-link { margin-top: 10px; display: inline-flex; text-decoration: none; padding: 6px 16px; font-size: 13.5px; }
+#info-body .ann { margin: 4px 0 0; }
+.ann-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
+.ann-row small { display: block; color: var(--muted); font-size: 12px; }
+.ann-row .ok { color: var(--ok); }
+.ann-row-actions { display: flex; gap: 6px; flex: none; }
+.ann-row-actions .btn { padding: 5px 12px; font-size: 12.5px; }

@@ -185,6 +185,7 @@ function setMe(user) {
     loadPromptPanel();
     loadReports();
     loadAdminStats();
+    loadAnnAdmin();
     if (buddiesLoaded) refreshBuddies();
   }
 }
@@ -1330,6 +1331,90 @@ function afterGame(r) {
   if (r.bond) onBond(r.bond);
 }
 
+/* ---------- ประกาศจากผู้พัฒนา ---------- */
+let announcements = [];
+const ANN_STYLE = {
+  info: { ico: 'megaphone', label: 'ประกาศ' },
+  event: { ico: 'star', label: 'กิจกรรม' },
+  update: { ico: 'spark', label: 'อัปเดตใหม่' },
+  warning: { ico: 'bolt', label: 'แจ้งเตือนสำคัญ' },
+};
+const safeLink = (u) => (/^https:\/\//i.test(u) || /^\/(?!\/)/.test(u) ? u : '');
+
+function annCard(a, { close = false } = {}) {
+  const st = ANN_STYLE[a.style] || ANN_STYLE.info;
+  const link = safeLink(a.link || '');
+  const ext = /^https:/i.test(link);
+  return `<div class="ann ann-${esc(a.style)}" data-ann="${esc(a.id || '')}">
+    <div class="ann-head">${ic(st.ico)}<span class="ann-kind">${st.label}จากผู้พัฒนา</span>
+      ${close ? `<button class="icon-btn ann-x" type="button" data-ann-hide="${esc(a.id)}" aria-label="ซ่อนประกาศ">${ic('close')}</button>` : ''}</div>
+    <b class="ann-title">${esc(a.title)}</b>
+    ${a.body ? `<p class="ann-body">${esc(a.body).replace(/\n/g, '<br>')}</p>` : ''}
+    ${link ? `<a class="btn btn-primary ann-link" href="${esc(link)}"${ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(a.linkLabel || 'ดูเพิ่มเติม')}</a>` : ''}
+  </div>`;
+}
+
+function renderAnnBanners() {
+  const hidden = local.annHidden || [];
+  $('#ann-banners').innerHTML = announcements
+    .filter((a) => a.mode === 'banner' && !hidden.includes(a.id))
+    .map((a) => annCard(a, { close: true })).join('');
+}
+
+// หน้าต่างเด้ง: แสดงครั้งเดียวต่อเครื่อง และรอให้หน้าแจ้งเตือนแรกเข้า/หน้าต่างอื่นปิดก่อน
+function showAnnPopup() {
+  if (!$('#gate').hidden || !$('#info-modal').hidden) return;
+  const seen = local.annSeen || [];
+  const a = announcements.find((x) => x.mode === 'popup' && !seen.includes(x.id));
+  if (!a) return;
+  local.annSeen = [...seen, a.id].slice(-50);
+  saveLocal();
+  openInfoSheet(esc(a.title), annCard({ ...a, title: '' }).replace('<b class="ann-title"></b>', ''));
+}
+
+async function loadAnnouncements(notify = false) {
+  try {
+    const { announcements: list } = await api('/api/announcements');
+    const known = new Set(announcements.map((a) => a.id));
+    const fresh = list.filter((a) => !known.has(a.id) && a.mode === 'banner');
+    announcements = list;
+    renderAnnBanners();
+    showAnnPopup();
+    if (notify && fresh.length) toast(`ประกาศใหม่จากผู้พัฒนา: ${fresh[0].title}`);
+  } catch {
+    // ประกาศโหลดไม่ได้ก็ใช้เว็บต่อได้ตามปกติ
+  }
+}
+
+function annFormData() {
+  const f = $('#ann-form');
+  return Object.fromEntries(['title', 'body', 'style', 'mode', 'link', 'linkLabel', 'hours'].map((k) => [k, f.elements[k].value.trim()]));
+}
+
+function renderAnnPreview() {
+  const d = annFormData();
+  $('#ann-preview').innerHTML = annCard({ ...d, title: d.title || 'หัวข้อประกาศ' });
+}
+
+async function loadAnnAdmin() {
+  const panel = $('#ann-panel');
+  if (!me?.isAdmin) { panel.hidden = true; return; }
+  panel.hidden = false;
+  renderAnnPreview();
+  try {
+    const { announcements: list } = await api('/api/admin/announcements');
+    $('#ann-list').innerHTML = list.map((a) => `<div class="ann-row">
+      <div><b>${esc(a.title)}</b><small>${(ANN_STYLE[a.style] || ANN_STYLE.info).label} · ${a.mode === 'popup' ? 'หน้าต่างเด้ง' : 'แถบ'} · ${timeAgo(a.createdAt)} · @${esc(a.author)}
+        · <span class="${a.live ? 'ok' : 'muted'}">${a.live ? 'กำลังแสดง' : 'ปิดแล้ว'}</span></small></div>
+      <div class="ann-row-actions">
+        ${a.live ? `<button class="btn btn-ghost" type="button" data-ann-end="${a.id}">ปิดประกาศ</button>` : ''}
+        <button class="btn btn-ghost danger-text" type="button" data-ann-del="${a.id}">ลบ</button></div>
+    </div>`).join('') || '<p class="muted">ยังไม่เคยประกาศ</p>';
+  } catch (e) {
+    $('#ann-list').textContent = e.message;
+  }
+}
+
 async function loadAdminStats() {
   const panel = $('#admin-panel');
   if (!me?.isAdmin) { panel.hidden = true; return; }
@@ -1665,12 +1750,50 @@ function bindEvents() {
     toast('ออกจากระบบแล้ว');
   });
 
+  $('#ann-banners').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ann-hide]');
+    if (!b) return;
+    local.annHidden = [...(local.annHidden || []), b.dataset.annHide].slice(-50);
+    saveLocal();
+    renderAnnBanners();
+  });
+  $('#ann-form').addEventListener('input', renderAnnPreview);
+  $('#ann-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = annFormData();
+    if (!confirm(`ประกาศ "${d.title}" ให้ทุกคนบนเว็บเห็นเลยไหม?`)) return;
+    try {
+      const { announcement } = await api('/api/admin/announcements', { method: 'POST', body: d });
+      // คนประกาศไม่ต้องเห็นหน้าต่างเด้งของตัวเอง
+      local.annSeen = [...(local.annSeen || []), announcement.id].slice(-50);
+      saveLocal();
+      e.target.reset();
+      toast('ประกาศแล้ว ทุกคนจะเห็นภายในไม่กี่นาที');
+      loadAnnAdmin();
+      loadAnnouncements();
+    } catch (err) { toast(err.message); }
+  });
+  $('#ann-list').addEventListener('click', async (e) => {
+    const end = e.target.closest('[data-ann-end]');
+    const del = e.target.closest('[data-ann-del]');
+    try {
+      if (end) await api(`/api/admin/announcements/${end.dataset.annEnd}`, { method: 'POST', body: { active: false } });
+      else if (del) {
+        if (!confirm('ลบประกาศนี้ถาวร?')) return;
+        await api(`/api/admin/announcements/${del.dataset.annDel}`, { method: 'DELETE' });
+      } else return;
+      loadAnnAdmin();
+      loadAnnouncements();
+    } catch (err) { toast(err.message); }
+  });
+
   $('#gate-ok').addEventListener('click', () => {
     local.seenGate = true;
     saveLocal();
     $('#gate').hidden = true;
     if (pendingBuddy) { openBuddy(pendingBuddy); pendingBuddy = null; }
     if (pendingProfile) { openProfile(pendingProfile); pendingProfile = null; }
+    showAnnPopup();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -1699,6 +1822,10 @@ async function init() {
   await refreshChats();
   handleGoogleReturn();
   handleBuddyLink();
+  await loadAnnouncements();
+  // คนที่เปิดเว็บค้างไว้ก็ได้เห็นประกาศใหม่
+  setInterval(() => loadAnnouncements(true), 3 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadAnnouncements(true); });
 }
 
 // เฟส 6: แชร์ลิงก์บัดดี้ (เปิดลิงก์แล้วเด้งหน้าแนะนำบัดดี้ตัวนั้น)

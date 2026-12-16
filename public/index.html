@@ -80,6 +80,7 @@
       <symbol id="i-paper" viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/><path d="M9 8h6M9 11.5h6M9 15h4"/></symbol>
       <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6.5" cy="7" r="2.6"/><circle cx="6.5" cy="17" r="2.6"/><path d="M8.6 8.6 20 18.5M8.6 15.4 20 5.5"/></symbol>
       <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M8.5 8.5h.01M15.5 15.5h.01M15.5 8.5h.01M8.5 15.5h.01M12 12h.01" stroke-width="2.6"/></symbol>
+      <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="M4 10v4h3l8 4.5v-13L7 10z"/><path d="M7 14l1.2 5h2.6L9.8 14.6M18.5 9.5a3.5 3.5 0 0 1 0 5"/></symbol>
       <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4.5H5v15h9"/><path d="M10.5 12h10M17 8.5l3.5 3.5-3.5 3.5"/></symbol>
       <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4.5h11.5l2.5 2.5v12.5H5z"/><path d="M8 4.5v4.5h7V4.5M8 19.5v-5.5h8v5.5"/></symbol>
       <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19.5v-15M6.5 10 12 4.5l5.5 5.5"/></symbol>
@@ -103,6 +104,7 @@
           <button class="user-chip" id="user-chip" type="button">เข้าสู่ระบบ</button>
         </div>
       </header>
+      <div id="ann-banners"></div>
       <div id="demo-banner" class="banner" hidden>
         โหมดเดโม: แอดมินยังไม่ได้ตั้ง API key บัดดี้จะตอบได้แค่ข้อความตัวอย่าง
       </div>
@@ -291,6 +293,40 @@
             <summary><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>ดู System Prompt ฉบับเต็มที่ส่งให้ AI</summary>
             <pre id="prompt-preview-text">กดเปิดเพื่อโหลด...</pre>
           </details>
+        </div>
+        <div class="panel" id="ann-panel" hidden>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-megaphone"/></svg>ประกาศถึงทุกคน <small>(เฉพาะผู้พัฒนา · ทุกคนบนเว็บเห็น รวมคนที่ยังไม่ล็อกอิน)</small></div>
+          <form id="ann-form" autocomplete="off">
+            <label class="field-label" for="ann-title">หัวข้อ *</label>
+            <input class="input" id="ann-title" name="title" maxlength="80" required placeholder="เช่น อัปเดตใหม่! เกมไปไหนด้วยกัน">
+            <label class="field-label" for="ann-body">ข้อความ</label>
+            <textarea class="input lab-area" id="ann-body" name="body" rows="4" maxlength="1000" placeholder="รายละเอียดที่อยากบอกทุกคน"></textarea>
+            <div class="two">
+              <div><label class="field-label" for="ann-style">สไตล์</label>
+                <select class="input" id="ann-style" name="style">
+                  <option value="info">ข่าวทั่วไป</option><option value="event">กิจกรรม / อีเวนต์</option>
+                  <option value="update">อัปเดตใหม่</option><option value="warning">แจ้งเตือนสำคัญ</option>
+                </select></div>
+              <div><label class="field-label" for="ann-mode">แสดงเป็น</label>
+                <select class="input" id="ann-mode" name="mode">
+                  <option value="banner">แถบบนหน้าแรก</option><option value="popup">หน้าต่างเด้ง (เห็นครั้งเดียว)</option>
+                </select></div>
+            </div>
+            <div class="two">
+              <div><label class="field-label" for="ann-link">ลิงก์ <small>(ไม่บังคับ)</small></label><input class="input" id="ann-link" name="link" maxlength="300" placeholder="https://… หรือ /?buddy=…"></div>
+              <div><label class="field-label" for="ann-linkLabel">ข้อความปุ่ม</label><input class="input" id="ann-linkLabel" name="linkLabel" maxlength="30" placeholder="ดูเพิ่มเติม"></div>
+            </div>
+            <label class="field-label" for="ann-hours">แสดงนาน</label>
+            <select class="input" id="ann-hours" name="hours">
+              <option value="0">จนกว่าจะปิดเอง</option><option value="6">6 ชั่วโมง</option><option value="24">1 วัน</option>
+              <option value="72">3 วัน</option><option value="168">7 วัน</option><option value="720">30 วัน</option>
+            </select>
+            <div class="field-label">ตัวอย่าง</div>
+            <div id="ann-preview"></div>
+            <button class="btn btn-primary block" type="submit" style="margin-top:10px"><svg class="ico" aria-hidden="true"><use href="#i-megaphone"/></svg>ประกาศเลย</button>
+          </form>
+          <div class="field-label" style="margin-top:16px"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>ประกาศที่ผ่านมา</div>
+          <div id="ann-list"></div>
         </div>
         <div class="panel" id="admin-panel" hidden>
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg>แผงแอดมิน <small>(เฉพาะผู้พัฒนา)</small></div>

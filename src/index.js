@@ -21,6 +21,7 @@ import {
   BIO_MAX, REVIEW_MAX, deleteReview, getLikeCounts, getMyLikes, getProfile, getProfileRow, getRatings, leaderboard,
   listReportedReviews, listReviews, loadReview, reportReview, restoreReview, saveReview, toggleLike, updateProfile,
 } from './community.js';
+import { ANN_LIMITS, createAnnouncement, deleteAnnouncement, listActive, listAll, setAnnouncementActive } from './announce.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
 import {
@@ -90,6 +91,11 @@ async function handleApi(request, env, url) {
   }
 
   const user = await currentUser(db, request);
+
+  // ประกาศจากผู้พัฒนา (ทุกคนเห็น ไม่ต้องล็อกอิน)
+  if (path === '/api/announcements' && method === 'GET') {
+    return json({ announcements: await listActive(db) });
+  }
 
   if (path === '/api/me' && method === 'GET') {
     return json({ user: user ? { ...toUserView(user), isAdmin: isAdmin(env, user), wallet: await getWallet(db, user.id) } : null });
@@ -297,6 +303,22 @@ async function handleApi(request, env, url) {
   }
 
   // ---------- แผงแอดมิน ----------
+  if (path === '/api/admin/announcements') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    if (method === 'GET') return json({ announcements: await listAll(db), limits: ANN_LIMITS });
+    if (method === 'POST') return json({ announcement: await createAnnouncement(db, user, await readJson(request)) }, 201);
+  }
+  const annMatch = path.match(/^\/api\/admin\/announcements\/([a-f0-9]{24})$/);
+  if (annMatch) {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    if (method === 'DELETE') { await deleteAnnouncement(db, annMatch[1]); return json({ ok: true }); }
+    if (method === 'POST') {
+      const body = await readJson(request);
+      await setAnnouncementActive(db, annMatch[1], !!body.active);
+      return json({ ok: true });
+    }
+  }
+
   if (path === '/api/admin/stats' && method === 'GET') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
     const day = now() - 86400000;
