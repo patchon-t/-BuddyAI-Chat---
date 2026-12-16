@@ -1,7 +1,8 @@
 // เข้าสู่ระบบด้วย Google (OAuth 2.0 + PKCE)
 // ต้องตั้งค่า GOOGLE_CLIENT_ID และ GOOGLE_CLIENT_SECRET (แบบ Secret) ใน Cloudflare
 import { newId, now } from './db.js';
-import { createSession, sessionCookie } from './auth.js';
+import { createSession } from './auth.js';
+import { cookiesForLogin } from './accounts.js';
 
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -91,7 +92,7 @@ export async function finishGoogleLogin(request, env, db) {
 
   const userId = await findOrCreateGoogleUser(db, claims);
   const token = await createSession(db, userId);
-  return redirect('/?login=google', [sessionCookie(token, request), stateCookie('', request, 0)]);
+  return redirect('/?login=google', [...(await cookiesForLogin(db, request, token, userId)), stateCookie('', request, 0)]);
 }
 
 function decodeJwt(jwt) {

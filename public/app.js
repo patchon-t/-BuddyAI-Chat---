@@ -282,12 +282,99 @@ function setMe(user) {
   }
 }
 
+/* ---------- หลายบัญชีในเครื่องเดียว ---------- */
+let accounts = [];
+let accountsMax = 5;
+async function loadAccounts() {
+  try {
+    const r = await api('/api/accounts', { retries: 1 });
+    accounts = r.accounts || [];
+    accountsMax = r.max || 5;
+  } catch { accounts = []; }
+  renderAccounts();
+}
+
+function accAvatar(a) {
+  return `<span class="acc-av">${a.avatarUrl ? `<img src="${esc(a.avatarUrl)}" alt="">` : esc(a.emoji)}</span>`;
+}
+
+function accRow(a, withRemove) {
+  return `<div class="acc-row${a.current ? ' on' : ''}">
+    <button class="acc-main" type="button" ${a.current ? 'disabled' : `data-acc-switch="${esc(a.username)}"`}>
+      ${accAvatar(a)}<span><b>${esc(a.displayName)}</b><small>@${esc(a.username)}${a.current ? ' · ใช้อยู่' : ' · แตะเพื่อสลับ'}</small></span></button>
+    ${withRemove && !a.current ? `<button class="icon-btn" type="button" data-acc-remove="${esc(a.username)}" aria-label="เอา @${esc(a.username)} ออกจากเครื่องนี้">${ic('close')}</button>` : ''}
+  </div>`;
+}
+
+function renderAccounts() {
+  const others = accounts.filter((a) => !a.current);
+  if ($('#acc-list')) $('#acc-list').innerHTML = accounts.map((a) => accRow(a, true)).join('');
+  if ($('#acc-add')) $('#acc-add').hidden = accounts.length >= accountsMax;
+  if ($('#logout-all')) $('#logout-all').hidden = others.length === 0;
+  const guest = $('#guest-accounts');
+  if (guest) {
+    guest.hidden = !!me || !others.length;
+    guest.innerHTML = others.length ? `<div class="field-label">บัญชีในเครื่องนี้</div>${others.map((a) => accRow(a, true)).join('')}` : '';
+  }
+  const auth = $('#auth-accounts');
+  if (auth) {
+    auth.hidden = !!me || !others.length;
+    auth.innerHTML = others.length ? `<div class="field-label">กลับไปใช้บัญชีที่เข้าไว้</div>${others.map((a) => accRow(a, false)).join('')}<div class="divider"><span>หรือเข้าบัญชีอื่น</span></div>` : '';
+  }
+}
+
+// สลับบัญชีแล้วโหลดหน้าใหม่ทั้งหมด (แชท เหรียญ ตัวตน เป็นของบัญชีใหม่)
+async function switchAccount(username) {
+  try {
+    await api('/api/accounts/switch', { method: 'POST', body: { username } });
+    saveNav({ view: 'home', chatId: null, y: 0 });
+    location.reload();
+  } catch (e) { toast(e.message); loadAccounts(); }
+}
+
+async function addAccount() {
+  if (accounts.length >= accountsMax) return toast(`เข้าไว้ได้สูงสุด ${accountsMax} บัญชี`);
+  try {
+    await api('/api/accounts/add', { method: 'POST' });
+    setMe(null);
+    chats = [];
+    await loadAccounts();
+    show('home');
+    openAuth('login');
+  } catch (e) { toast(e.message); }
+}
+
+async function removeSavedAccount(username) {
+  if (!confirm(`เอา @${username} ออกจากเครื่องนี้? (ต้องเข้าสู่ระบบใหม่ถ้าจะใช้อีก)`)) return;
+  try { await api('/api/accounts/remove', { method: 'POST', body: { username } }); } catch (e) { toast(e.message); }
+  loadAccounts();
+}
+
+async function doLogout(all = false) {
+  if (all && !confirm('ออกจากระบบทุกบัญชีในเครื่องนี้?')) return;
+  let r = {};
+  try { r = await api('/api/auth/logout', { method: 'POST', body: { all } }); } catch {}
+  if (r.user) {
+    // ยังมีบัญชีอื่นในเครื่อง: สลับไปใช้บัญชีถัดไปเลย
+    saveNav({ view: 'home', chatId: null, y: 0 });
+    toast(`ออกจากระบบแล้ว สลับไปใช้ @${r.user.username}`);
+    setTimeout(() => location.reload(), 600);
+    return;
+  }
+  setMe(null);
+  chats = [];
+  show('home');
+  loadAccounts();
+  toast('ออกจากระบบแล้ว');
+}
+
 /* ---------- เข้าสู่ระบบ / สมัครสมาชิก ---------- */
 function openAuth(mode = 'login', next = null) {
   afterLogin = next;
   setAuthMode(mode);
   $('#auth-error').hidden = true;
   $('#auth').hidden = false;
+  renderAccounts();
   $('#auth-form').username.focus();
 }
 function closeAuth() { $('#auth').hidden = true; afterLogin = null; }
@@ -316,6 +403,7 @@ async function submitAuth(e) {
     const next = afterLogin;
     closeAuth();
     toast(authMode === 'register' ? `ยินดีต้อนรับ ${user.displayName}` : `ยินดีต้อนรับกลับ ${user.displayName}`);
+    loadAccounts();
     await refreshChats();
     if (next) next();
   } catch (err) {
@@ -552,7 +640,7 @@ function searchUsersSoon() {
       box.hidden = !users.length;
       box.innerHTML = users.length ? `<div class="field-label">${ic('user')}ผู้ใช้</div>
         <div class="user-chips">${users.map((u) => `<button class="user-result" type="button" data-profile="${esc(u.username)}">
-          <span class="ue">${esc(u.emoji)}</span><span><b>${esc(u.name || '@' + u.username)}</b>${u.name ? `<small>@${esc(u.username)}</small>` : ''}</span></button>`).join('')}</div>` : '';
+          <span class="ue">${u.avatarUrl ? `<img src="${esc(u.avatarUrl)}" alt="">` : esc(u.emoji)}</span><span><b>${esc(u.name || '@' + u.username)}</b>${u.name ? `<small>@${esc(u.username)}</small>` : ''}</span></button>`).join('')}</div>` : '';
     } catch { box.hidden = true; }
   }, 300);
 }
@@ -562,9 +650,12 @@ async function openProfile(username) {
     const { profile: p } = await api(`/api/users/${encodeURIComponent(username)}`);
     const s = p.stats;
     openInfoSheet(
-      `<span class="profile-emoji">${esc(p.emoji)}</span> ${esc(p.name || '@' + p.username)}`,
-      `<p class="muted small-note">${p.name ? `@${esc(p.username)} · ` : ''}เข้าร่วมเมื่อ ${thaiDate(p.joinedAt)}</p>
+      `${esc(p.name || '@' + p.username)}${p.pronouns ? ` <span class="pf-pron">${esc(p.pronouns)}</span>` : ''}`,
+      `${profileHero(p)}
+       <p class="muted small-note">${p.name ? `@${esc(p.username)} · ` : ''}เข้าร่วมเมื่อ ${thaiDate(p.joinedAt)}</p>
        ${p.bio ? `<p class="prose">${esc(p.bio)}</p>` : ''}
+       ${p.interests?.length ? `<div class="pf-tags">${p.interests.map((t) => `<span>#${esc(t)}</span>`).join('')}</div>` : ''}
+       ${p.favBuddy ? `<div class="field-label" style="margin-top:12px">${ic('heart')}บัดดี้ตัวโปรด</div><div class="mini-list">${miniBuddy(p.favBuddy, esc(p.favBuddy.job || ''))}</div>` : ''}
        <div class="bm-stats">
          <span class="stat-chip">${ic('flask')}${s.buddies} บัดดี้</span><span class="stat-chip">${ic('chat')}${s.chats.toLocaleString()} แชท</span>
          <span class="stat-chip">${ic('heart')}${s.likes.toLocaleString()} ถูกใจ</span><span class="stat-chip">${ic('star')}${s.reviews} รีวิวที่เขียน</span>
@@ -625,6 +716,72 @@ async function shareLink(url, title) {
   }
 }
 
+// ตัวเลือกตกแต่งโปรไฟล์ (id ตรงกับฝั่งเซิร์ฟเวอร์)
+const PF_COLORS = { coral: ['#ff6b4a', '#ffb199'], rose: ['#e8457a', '#ffa3c2'], violet: ['#7c5cff', '#c3b2ff'], sky: ['#2f8fe8', '#9fd3ff'],
+  mint: ['#1fae8a', '#9ff0d6'], lime: ['#7dbb1f', '#d9f59a'], sun: ['#f2a516', '#ffe08a'], ink: ['#39406b', '#8a93c9'] };
+const PF_COLOR_NAMES = { coral: 'ปะการัง', rose: 'กุหลาบ', violet: 'ม่วง', sky: 'ฟ้า', mint: 'มิ้นต์', lime: 'มะนาว', sun: 'ทานตะวัน', ink: 'หมึก' };
+const PF_BANNERS = { plain: 'เรียบ', dots: 'จุด', waves: 'คลื่น', stars: 'ดาว', grid: 'ตาราง', sunset: 'พระอาทิตย์ตก', hearts: 'หัวใจ', aurora: 'แสงเหนือ' };
+const PF_FRAMES = { none: 'ไม่มี', ring: 'วงแหวน', glow: 'เรืองแสง', petal: 'กลีบดอก', double: 'สองชั้น' };
+let pfDraft = {};
+
+function profileBannerStyle(color) {
+  const [a, b] = PF_COLORS[color] || PF_COLORS.coral;
+  return `--pf-a:${a};--pf-b:${b}`;
+}
+
+function profileAvatar(p, cls = '') {
+  return `<span class="pf-av frame-${esc(p.frame || 'none')} ${cls}">${p.avatarUrl ? `<img src="${esc(p.avatarUrl)}" alt="">` : `<span>${esc(p.emoji || '🙂')}</span>`}</span>`;
+}
+
+function profileHero(p) {
+  return `<div class="pf-hero banner-${esc(p.banner || 'plain')}" style="${profileBannerStyle(p.color)}">
+    ${profileAvatar(p)}
+    ${p.status ? `<span class="pf-status">${esc(p.status)}</span>` : ''}
+  </div>`;
+}
+
+function renderPfPreview() {
+  const box = $('#pf-preview');
+  if (!box || !me) return;
+  const p = { ...pfDraft, emoji: $('#pf-emoji').value || '🙂', status: $('#pf-status').value.trim() };
+  const name = $('#pf-name').value.trim() || '@' + me.username;
+  const tags = $('#pf-interests').value.split(/[,\n]/).map((t) => t.trim().replace(/^#/, '')).filter(Boolean).slice(0, 6);
+  box.innerHTML = `${profileHero(p)}
+    <div class="pf-id"><b>${esc(name)}</b>${$('#pf-pronouns').value.trim() ? `<span class="pf-pron">${esc($('#pf-pronouns').value.trim())}</span>` : ''}<small>@${esc(me.username)}</small></div>
+    ${tags.length ? `<div class="pf-tags">${tags.map((t) => `<span>#${esc(t)}</span>`).join('')}</div>` : ''}`;
+}
+
+function renderPfEditor() {
+  $('#pf-colors').innerHTML = Object.entries(PF_COLORS).map(([k, [a, b]]) =>
+    `<button type="button" role="radio" aria-checked="${pfDraft.color === k}" data-pf="${k}" title="${PF_COLOR_NAMES[k]}" aria-label="${PF_COLOR_NAMES[k]}" style="--a:${a};--b:${b}"></button>`).join('');
+  $('#pf-banners').innerHTML = Object.entries(PF_BANNERS).map(([k, n]) =>
+    `<button type="button" role="radio" aria-checked="${pfDraft.banner === k}" data-pf="${k}"><span class="bn banner-${k}" style="${profileBannerStyle(pfDraft.color)}"></span>${n}</button>`).join('');
+  $('#pf-frames').innerHTML = Object.entries(PF_FRAMES).map(([k, n]) =>
+    `<button type="button" role="radio" aria-checked="${pfDraft.frame === k}" data-pf="${k}" style="${profileBannerStyle(pfDraft.color)}">${profileAvatar({ ...pfDraft, frame: k, emoji: $('#pf-emoji').value || '🙂' }, 'mini')}${n}</button>`).join('');
+  $('#pf-avatar-clear').hidden = !pfDraft.avatarUrl;
+  renderPfPreview();
+}
+
+function renderPfFav(sel) {
+  const list = buddies.filter((b) => b.visibility !== 'private' || b.mine);
+  $('#pf-fav').innerHTML = `<option value="">— ไม่เลือก —</option>` +
+    list.map((b) => `<option value="${esc(b.id)}" ${b.id === sel ? 'selected' : ''}>${esc(b.name)}</option>`).join('');
+}
+
+async function uploadAvatar(e) {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    toast('กำลังอัปโหลดรูป…');
+    const { image, url } = await uploadImage(file, 384);
+    pfDraft.avatar = image;
+    pfDraft.avatarUrl = url;
+    renderPfEditor();
+    toast('ได้รูปแล้ว กดบันทึกโปรไฟล์เพื่อใช้รูปนี้');
+  } catch (err) { toast(err.message); }
+}
+
 async function loadMyProfile() {
   if (!me) return;
   $('#pf-username').value = me.username;
@@ -634,6 +791,12 @@ async function loadMyProfile() {
     $('#pf-name').value = profile.name || '';
     $('#pf-bio').value = profile.bio;
     $('#pf-bonds').checked = profile.showBonds;
+    $('#pf-pronouns').value = profile.pronouns || '';
+    $('#pf-status').value = profile.status || '';
+    $('#pf-interests').value = (profile.interests || []).join(', ');
+    pfDraft = { avatar: profile.avatarId || '', avatarUrl: profile.avatarUrl, color: profile.color, banner: profile.banner, frame: profile.frame };
+    renderPfFav(profile.favBuddy);
+    renderPfEditor();
   } catch {}
 }
 
@@ -646,7 +809,12 @@ async function saveMyProfile() {
       const { user } = await api('/api/me', { method: 'PATCH', body: { username } });
       setMe({ ...me, ...user });
     }
-    await api('/api/me/profile', { method: 'PATCH', body: { name: $('#pf-name').value, emoji: $('#pf-emoji').value, bio: $('#pf-bio').value, showBonds: $('#pf-bonds').checked } });
+    await api('/api/me/profile', { method: 'PATCH', body: {
+      name: $('#pf-name').value, emoji: $('#pf-emoji').value, bio: $('#pf-bio').value, showBonds: $('#pf-bonds').checked,
+      avatar: pfDraft.avatar || '', color: pfDraft.color, banner: pfDraft.banner, frame: pfDraft.frame,
+      pronouns: $('#pf-pronouns').value, status: $('#pf-status').value, interests: $('#pf-interests').value, favBuddy: $('#pf-fav').value,
+    } });
+    loadAccounts();
     toast('บันทึกโปรไฟล์แล้ว');
     loadMyProfile();
     refreshBuddies();
@@ -2610,13 +2778,28 @@ function bindEvents() {
       toast(err.message);
     }
   });
-  $('#logout').addEventListener('click', async () => {
-    try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
-    setMe(null);
-    chats = [];
-    show('home');
-    toast('ออกจากระบบแล้ว');
+  $('#logout').addEventListener('click', () => doLogout(false));
+  $('#logout-all').addEventListener('click', () => doLogout(true));
+  $('#acc-add').addEventListener('click', addAccount);
+  document.addEventListener('click', (e) => {
+    const sw = e.target.closest('[data-acc-switch]');
+    if (sw) { closeAuth(); switchAccount(sw.dataset.accSwitch); return; }
+    const rm = e.target.closest('[data-acc-remove]');
+    if (rm) removeSavedAccount(rm.dataset.accRemove);
   });
+  // โปรไฟล์: ตกแต่ง
+  $('#pf-avatar-btn').addEventListener('click', () => $('#pf-avatar-file').click());
+  $('#pf-avatar-file').addEventListener('change', uploadAvatar);
+  $('#pf-avatar-clear').addEventListener('click', () => { pfDraft.avatar = ''; pfDraft.avatarUrl = null; renderPfEditor(); });
+  for (const [box, key] of [['#pf-colors', 'color'], ['#pf-banners', 'banner'], ['#pf-frames', 'frame']]) {
+    $(box).addEventListener('click', (e) => {
+      const o = e.target.closest('[data-pf]');
+      if (!o) return;
+      pfDraft[key] = o.dataset.pf;
+      renderPfEditor();
+    });
+  }
+  for (const id of ['#pf-name', '#pf-emoji', '#pf-pronouns', '#pf-status', '#pf-interests', '#pf-bio']) $(id).addEventListener('input', renderPfPreview);
 
   document.addEventListener('click', (e) => {
     const t = e.target.closest('[data-persona-use],[data-persona-edit],[data-persona-new],[data-persona-del]');
@@ -3266,6 +3449,7 @@ async function init() {
   donateCfg = s.donate || null;
   setupDonate();
   setMe(m.user);
+  loadAccounts();
   renderGrid();
   await waitForImages($('#buddy-grid'), 4000);
   hideBoot();

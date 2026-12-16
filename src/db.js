@@ -330,6 +330,9 @@ export function ensureSchema(db) {
       try { await db.prepare("ALTER TABLE profiles ADD COLUMN public_name TEXT NOT NULL DEFAULT ''").run(); } catch {}
       // เหตุผลที่ AI ไม่ให้ผ่าน (บัดดี้ที่รอแอดมินตรวจ)
       try { await db.prepare("ALTER TABLE buddies ADD COLUMN review_note TEXT NOT NULL DEFAULT ''").run(); } catch {}
+      // โปรไฟล์แบบปรับแต่งได้: รูปโปรไฟล์ + ค่าตกแต่งอื่นๆ (JSON)
+      try { await db.prepare("ALTER TABLE profiles ADD COLUMN avatar_id TEXT NOT NULL DEFAULT ''").run(); } catch {}
+      try { await db.prepare("ALTER TABLE profiles ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'").run(); } catch {}
       await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
       await removeDemoBuddies(db);
     })().catch((err) => {

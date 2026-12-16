@@ -71,7 +71,11 @@ http.createServer(async (req, res) => {
     body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks),
   });
   const response = await worker.fetch(request, env);
-  res.writeHead(response.status, Object.fromEntries(response.headers));
+  // Set-Cookie หลายตัวต้องส่งแยกบรรทัด (Object.fromEntries จะรวมเป็นบรรทัดเดียว เบราว์เซอร์อ่านไม่ได้)
+  const headers = Object.fromEntries([...response.headers].filter(([k]) => k !== 'set-cookie'));
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length) headers['Set-Cookie'] = cookies;
+  res.writeHead(response.status, headers);
   res.end(Buffer.from(await response.arrayBuffer()));
 }).listen(PORT, () => {
   const n = Object.keys(env).filter((k) => k.endsWith('_API_KEY')).length;
