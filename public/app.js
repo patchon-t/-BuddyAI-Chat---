@@ -77,7 +77,7 @@ function fillVars(text, charName) {
 }
 
 // [บรรทัดสถานะ] บรรทัดแรกเป็นแถบเล็ก *การกระทำ* เป็นตัวเอียง ส่วนที่เหลือเป็นคำพูด
-function rich(text) {
+function rich(text, mine = false) {
   let t = String(text || '');
   let head = '';
   const m = t.match(/^\s*\[([^\]\n]+)\][ \t]*\n?/);
@@ -86,8 +86,12 @@ function rich(text) {
     head = `<span class="status-line">${parts.map((x) => `<span>${esc(x)}</span>`).join('')}</span>`;
     t = t.slice(m[0].length);
   }
-  // €ข้อความ€ = ส่วนที่เน้นเป็นพิเศษ
-  const emph = (h) => h.replace(/€([^€\n]+)€/g, '<mark class="emph">$1</mark>');
+  // ตัวเน้น: ข้อความของผู้ใช้ที่อยู่ใน "..." หรือ “...” / ของบัดดี้ใช้ €...€ (ข้อความเก่าที่ใช้ € ยังแสดงเหมือนเดิม)
+  const emph = (h) => {
+    let out = h.replace(/€([^€\n]+)€/g, '<mark class="emph">$1</mark>');
+    if (mine) out = out.replace(/(?:&quot;|“)([^\n]+?)(?:&quot;|”)/g, '<mark class="emph">$1</mark>');
+    return out;
+  };
   return head + t
     .split(/(\*[^*]+\*)/g)
     .filter((p) => p !== '')
@@ -653,7 +657,7 @@ function renderMessages(extraHtml = '') {
     } else {
       html += editing
         ? `<div class="msg user editing">${editorHtml(m)}</div>`
-        : `<div class="msg user"><div class="bubble" data-msg="${i}">${rich(m.content)}</div></div>`;
+        : `<div class="msg user"><div class="bubble" data-msg="${i}">${rich(m.content, true)}</div></div>`;
     }
   });
   $('#chat-messages').innerHTML = html + extraHtml;
@@ -931,12 +935,12 @@ function regenerate(style = 'again') {
   }));
 }
 
-// ปุ่ม € ใส่ตัวเน้น
+// ปุ่ม " ใส่ตัวเน้น
 function insertEmphasis() {
   const input = $('#input');
   const { selectionStart: s, selectionEnd: en, value } = input;
   const picked = value.slice(s, en);
-  input.value = value.slice(0, s) + `€${picked}€` + value.slice(en);
+  input.value = value.slice(0, s) + `"${picked}"` + value.slice(en);
   const pos = picked ? en + 2 : s + 1;
   input.setSelectionRange(pos, pos);
   input.focus();
