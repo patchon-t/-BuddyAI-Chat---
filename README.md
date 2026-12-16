@@ -156,6 +156,10 @@ npm run dev                      # เปิด http://localhost:8787
 ใส่หลายเจ้าได้ ระบบจะใช้ตามลำดับ `PROVIDER_ORDER` ใน `wrangler.toml` ถ้าเจ้าแรกเกินโควตาจะข้ามไปเจ้าถัดไปเอง
 เปลี่ยนโมเดลได้ด้วยตัวแปร `<เจ้า>_MODEL` เช่น `GEMINI_MODEL=gemini-2.5-flash`
 
+**โมเดลสำรองในเจ้าเดียวกัน:** Groq แยกโควตาต่อวันตามโมเดล ถ้าโมเดลหลักเต็ม (429) ระบบจะลองโมเดลอื่นของ Groq ต่อก่อนข้ามไปเจ้าถัดไป และจะข้ามโมเดลที่เต็มไปจนกว่าจะครบเวลาที่ Groq บอก
+ค่าเริ่มต้นของ Groq: `llama-3.3-70b-versatile, openai/gpt-oss-20b, meta-llama/llama-4-scout-17b-16e-instruct, llama-3.1-8b-instant`
+ตั้งเองได้ด้วย `<เจ้า>_FALLBACK_MODELS` เช่น `GROQ_FALLBACK_MODELS=llama-3.3-70b-versatile,llama-3.1-8b-instant` (ตั้งเป็นค่าว่าง = ใช้แค่โมเดลหลัก)
+
 ## 🚀 ขึ้นเว็บจริงบน Cloudflare (ฟรี)
 1. สมัครบัญชีที่ dash.cloudflare.com
 2. ติดตั้งและล็อกอิน

@@ -5,7 +5,7 @@ import {
   listPendingBuddies,
 } from './lab.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, REGEN_STYLES } from './prompt.js';
-import { activeModel, chatWithFallback, configuredProviders } from './providers.js';
+import { activeModel, chatWithFallback, configuredProviders, estimateTokens } from './providers.js';
 import { REL_MAX, check, extractRel, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, stripTimeSkip } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
 import {
@@ -36,7 +36,8 @@ import {
   changePassword, clearCookie, createSession, currentUser, login, logout, register, sessionCookie,
 } from './auth.js';
 
-const MAX_HISTORY = 30;          // ส่งให้ AI เฉพาะข้อความล่าสุด (เฟส 5 จะเพิ่มระบบสรุปความจำ)
+const MAX_HISTORY = 16;          // ส่งให้ AI เฉพาะข้อความล่าสุด ส่วนที่เก่ากว่านี้ระบบความจำสรุปไว้ให้แล้ว
+const HISTORY_TOKENS = 4000;     // งบ token ของประวัติแชทต่อครั้ง (ภาษาไทยกิน token เยอะ ส่งยาวเกินจะเปลืองโควตา)
 const MAX_MESSAGE_LEN = 2000;
 const MAX_EDIT_LEN = 6000;         // แก้คำตอบของบัดดี้ได้ยาวสุดเท่านี้
 const DEFAULT_DAILY_LIMIT = 300; // จำนวนข้อความต่อผู้ใช้ต่อ 24 ชม. (กันโควตา AI หมด)
@@ -775,16 +776,23 @@ async function replyAndSave(db, env, user, buddy, chatId, opts = {}) {
     .prepare('SELECT role, content FROM messages WHERE chat_id = ? AND id != ? ORDER BY id DESC LIMIT ?')
     .bind(chatId, opts.skipId || 0, MAX_HISTORY)
     .all();
-  const history = results.reverse();
-  const persona = await getActivePersona(db, user.id);
+  // เก็บข้อความล่าสุดไว้ก่อน ตัดของเก่าทิ้งเมื่อเกินงบ token
+  let budget = HISTORY_TOKENS;
+  let keep = 0;
+  while (keep < results.length && (keep === 0 || budget - estimateTokens(results[keep].content) >= 0)) budget -= estimateTokens(results[keep++].content);
+  const history = results.slice(0, keep).reverse();
+  // ดึงข้อมูลประกอบพร้อมกันทีเดียว ไม่ต้องรอทีละอย่าง
+  const [persona, custom, bondRow, mem, premium, level] = await Promise.all([
+    getActivePersona(db, user.id), customPrompts(db, buddy), getBond(db, user.id, buddy.id),
+    loadMemory(db, chatId), hasPremiumModel(db, user.id), levelFor(db, user, buddy.id),
+  ]);
   const userName = persona?.name || user.display_name;
-  const custom = await customPrompts(db, buddy);
   custom.persona = personaSection(persona);
-  custom.bond = bondPromptSection(await getBond(db, user.id, buddy.id), userName);
-  custom.memory = memorySection((await loadMemory(db, chatId)).summary, buddy.name, userName);
+  custom.bond = bondPromptSection(bondRow, userName);
+  custom.memory = memorySection(mem.summary, buddy.name, userName);
   custom.hint = opts.hint || '';
-  custom.premium = await hasPremiumModel(db, user.id);
-  const reply = await generateReply(env, buddy, userName, await levelFor(db, user, buddy.id), history, results.length === MAX_HISTORY, custom);
+  custom.premium = premium;
+  const reply = await generateReply(env, buddy, userName, level, history, results.length === MAX_HISTORY || keep < results.length, custom);
   // ค่าความสัมพันธ์: เก็บเป็นแท็กบรรทัดแรกของข้อความ หน้าเว็บแสดงเป็นป้ายเหนือคำตอบ
   let bond;
   let shown = opts.keepRel || 0;
