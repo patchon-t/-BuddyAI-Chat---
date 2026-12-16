@@ -15,6 +15,7 @@ import {
   ARCADE_REWARD_PER_DAY, CHECKIN_REWARDS, GIFTS, GIFTS_PER_DAY, answerQuiz, buyGift, checkIn, findGift, getWallet,
   playRps, quizQuestion,
 } from './economy.js';
+import { donateConfig, donateQrSvg } from './donate.js';
 import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
 import { loadMemory, memorySection, updateMemory } from './memory.js';
 import { ACTIVITIES, GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, listSessions, loadSession, playGame, sessionView, startGame } from './arcade.js';
@@ -64,7 +65,14 @@ async function handleApi(request, env, url) {
   // ---------- ไม่ต้องใช้ฐานข้อมูล ----------
   if (path === '/api/status' && method === 'GET') {
     const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: activeModel(p) }));
-    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env), ads: adsConfig(env) });
+    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env), ads: adsConfig(env), donate: donateConfig(env) });
+  }
+
+  // QR พร้อมเพย์สำหรับบริจาค (ไม่ต้องล็อกอิน)
+  if (path === '/api/donate/qr' && method === 'GET') {
+    return new Response(donateQrSvg(env, url.searchParams.get('amount')), {
+      headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' },
+    });
   }
 
   // ---------- บัญชีผู้ใช้ ----------

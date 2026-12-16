@@ -197,6 +197,12 @@ input, textarea, select { font: inherit; color: inherit; }
 .level-opt[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .fine { color: var(--muted); font-size: 12px; text-align: center; margin-top: 22px; }
 .fine a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.donate-amounts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.donate-amounts button { flex: 1 1 auto; padding: 9px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--field); color: var(--ink-2); font: inherit; font-size: 14px; cursor: pointer; }
+.donate-amounts button.active { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+.donate-qr { margin: 0 auto 14px; width: fit-content; text-align: center; }
+.donate-qr img { display: block; width: 220px; height: 220px; padding: 10px; background: #fff; border-radius: 18px; image-rendering: pixelated; }
+.donate-qr figcaption { margin-top: 8px; color: var(--muted); font-size: 13px; font-family: var(--f-mono); }
 .ad-offer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 18px; }
 .ad-offer b { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .ad-offer small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
