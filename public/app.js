@@ -52,13 +52,36 @@ function saveLocal() {
 }
 
 /* ---------- เรียก API ---------- */
-async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch(path, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
-    credentials: 'same-origin',
-  });
+// คำขอที่ค้างนานเกินไปจะถูกยกเลิกเอง แล้วลองใหม่อัตโนมัติ (เฉพาะ GET ที่ส่งซ้ำได้ปลอดภัย)
+const API_TIMEOUT = 25000;
+async function api(path, { method = 'GET', body, timeout, retries } = {}) {
+  const tries = retries ?? (method === 'GET' ? 2 : 0);
+  let res;
+  for (let attempt = 0; ; attempt++) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeout || API_TIMEOUT);
+    try {
+      res = await fetch(path, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined,
+        credentials: 'same-origin',
+        signal: ctl.signal,
+      });
+      clearTimeout(timer);
+      // เซิร์ฟเวอร์กำลัง deploy หรือสะดุดชั่วคราว: GET ลองใหม่ได้
+      if (res.status >= 502 && res.status <= 504 && attempt < tries) throw Object.assign(new Error('busy'), { transient: true });
+      break;
+    } catch (e) {
+      clearTimeout(timer);
+      if (attempt < tries) { await new Promise((r) => setTimeout(r, 800 * (attempt + 1))); continue; }
+      if (e.transient) break;
+      const err = new Error(e.name === 'AbortError' ? 'เซิร์ฟเวอร์ตอบช้าเกินไป' : 'เชื่อมต่อไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่');
+      err.code = e.name === 'AbortError' ? 'timeout' : 'network';
+      err.status = 0;
+      throw err;
+    }
+  }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && me && !path.startsWith('/api/auth/')) {
     setMe(null);
@@ -166,6 +189,51 @@ function sceneArt(b, item, i) {
     </svg><figcaption>${esc(caption)}</figcaption></figure>`;
 }
 
+/* ---------- จำตำแหน่งไว้ รีเฟรชแล้วกลับมาที่เดิม ---------- */
+const NAV_KEY = 'buddyai:nav';
+function readNav() {
+  try { return JSON.parse(sessionStorage.getItem(NAV_KEY)) || {}; } catch { return {}; }
+}
+function saveNav(patch) {
+  try { sessionStorage.setItem(NAV_KEY, JSON.stringify({ ...readNav(), ...patch })); } catch {}
+}
+let navTimer = 0;
+function saveScrollSoon() {
+  clearTimeout(navTimer);
+  navTimer = setTimeout(() => {
+    if (currentView === 'chat') {
+      const sc = $('#chat-scroll');
+      saveNav({ chatScroll: sc.scrollTop, chatAtBottom: sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80 });
+    } else saveNav({ y: window.scrollY });
+  }, 250);
+}
+function saveDraft() {
+  if (!current) return;
+  const drafts = readNav().drafts || {};
+  const v = $('#input').value;
+  if (v) drafts[current.chat.id] = v.slice(0, 2000); else delete drafts[current.chat.id];
+  saveNav({ drafts });
+}
+
+// เปิดเว็บใหม่ (หรือรีเฟรช): กลับไปหน้าเดิม แชทเดิม และตำแหน่งเดิม
+async function restoreNav() {
+  const params = new URLSearchParams(location.search);
+  if (params.has('buddy') || params.has('user') || params.has('login')) return;
+  const nav = readNav();
+  if (nav.view === 'chat' && nav.chatId && me) {
+    await openChat(nav.chatId, { quiet: true });
+    if (currentView === 'chat') {
+      const sc = $('#chat-scroll');
+      requestAnimationFrame(() => { sc.scrollTop = nav.chatAtBottom === false ? nav.chatScroll || 0 : sc.scrollHeight; });
+    }
+    return;
+  }
+  if (['chats', 'lab', 'settings', 'editor'].includes(nav.view) && me) {
+    show(nav.view === 'editor' ? 'lab' : nav.view);
+    if (nav.y) setTimeout(() => window.scrollTo(0, nav.y), 120);
+  }
+}
+
 /* ---------- การนำทาง ---------- */
 let currentView = 'home';
 function show(view) {
@@ -177,6 +245,7 @@ function show(view) {
   if (view === 'chats') loadChatList();
   if (view === 'settings') { renderSettings(); loadMyProfile(); loadBugs(); }
   if (view === 'lab') renderLab();
+  saveNav({ view, y: 0, ...(view === 'chat' ? {} : { chatId: null }) });
   const navView = view === 'editor' ? 'lab' : view;
   document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === navView));
   window.scrollTo(0, 0);
@@ -198,6 +267,7 @@ function setMe(user) {
   renderWallet();
   applyLevel();
   renderSettings();
+  loadBuddyLevels();
   // โหลดช่อง System Prompt ใหม่เมื่อเปลี่ยนบัญชี
   if ((me?.id ?? null) !== promptPanelFor) {
     promptPanelFor = me?.id ?? null;
@@ -599,13 +669,14 @@ async function startNewChat(buddyId) {
   }
 }
 
-async function openChat(chatId) {
+async function openChat(chatId, { quiet = false } = {}) {
   if (!me) return openAuth('login', () => openChat(chatId));
   try {
     const { chat, buddy, bond } = await api(`/api/chats/${chatId}`);
     enterChat(chat, buddy, bond);
   } catch (e) {
-    toast(e.message);
+    if (quiet) saveNav({ view: 'home', chatId: null });
+    else toast(e.message);
   }
 }
 
@@ -624,8 +695,15 @@ function enterChat(chat, fallback = null, bond = null) {
     ? `linear-gradient(color-mix(in srgb, var(--paper) 55%, transparent), color-mix(in srgb, var(--paper) 80%, transparent)), url("${buddy.backgroundUrl}")`
     : '';
   show('chat');
+  saveNav({ chatId: chat.id });
   renderMessages();
+  renderChatLevel();
+  renderQuickShortcuts();
+  const draft = readNav().drafts?.[chat.id];
+  $('#input').value = draft || '';
+  autosize();
   $('#input').focus();
+  maybeAskLevel();
 }
 
 let selectedMsg = -1;   // ข้อความที่เปิดเมนูกดค้างไว้ (ไม่เลื่อนจอระหว่างนั้น)
@@ -848,30 +926,85 @@ async function saveEdit(resend) {
   }
 }
 
-function typingHtml() {
+function typingHtml(note = '') {
   return `<div class="msg bot"><div class="av">${portrait(current.buddy, 'av')}</div>
-    <div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div></div>`;
+    <div class="bubble"><span class="typing"><i></i><i></i><i></i></span>${note ? `<small class="typing-note">${esc(note)}</small>` : ''}</div></div>`;
 }
 
-async function runReply(request) {
+const REPLY_TIMEOUT = 50000;   // รอคำตอบนานสุดเท่านี้ แล้วดึงแชทจากเซิร์ฟเวอร์ใหม่เอง
+const lastServerId = (msgs) => msgs.reduce((m, x) => (x.id != null && x.id > m ? x.id : m), 0);
+
+// ดึงแชทจากเซิร์ฟเวอร์ซ้ำเรื่อยๆ จนกว่าคำตอบใหม่จะมา (ใช้ตอนคำขอค้างหรือเน็ตหลุด)
+async function resyncChat(chatId, sinceId, maxMs = 45000) {
+  const until = Date.now() + maxMs;
+  let last = null;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 3000));
+    try {
+      last = await api(`/api/chats/${chatId}`, { timeout: 15000, retries: 0 });
+      const msgs = last.chat.messages;
+      const newest = msgs[msgs.length - 1];
+      if (newest && newest.role === 'assistant' && (newest.id || 0) > sinceId) return { done: true, data: last };
+    } catch { /* เน็ตยังไม่กลับ ลองรอบถัดไป */ }
+  }
+  return { done: false, data: last };
+}
+
+function applyReply(data) {
+  current.chat = data.chat;
+  if (data.bond) onBond(data.bond);
+  if (data.count) onCount(data.count);
+  const row = chats.find((c) => c.id === data.chat.id);
+  if (row) { row.preview = data.chat.preview; row.updatedAt = data.chat.updatedAt; }
+}
+
+async function runReply(request, { text = null, autoRegen = true } = {}) {
   sending = true;
   $('#send').disabled = true;
+  const chatId = current.chat.id;
+  const sinceId = lastServerId(current.chat.messages);
   renderMessages(typingHtml());
   try {
-    const data = await request();
-    current.chat = data.chat;
-    if (data.bond) onBond(data.bond);
-    if (data.count) onCount(data.count);
-    const row = chats.find((c) => c.id === data.chat.id);
-    if (row) { row.preview = data.chat.preview; row.updatedAt = data.chat.updatedAt; }
+    applyReply(await request());
     sending = false;
     renderMessages();
   } catch (e) {
+    if (e.code === 'timeout' || e.code === 'network') {
+      // คำขอค้าง: ไม่ต้องรีเฟรชเอง ระบบดึงคำตอบล่าสุดให้อัตโนมัติ
+      renderMessages(typingHtml('การเชื่อมต่อช้า กำลังดึงคำตอบล่าสุดให้อัตโนมัติ…'));
+      const r = await resyncChat(chatId, sinceId);
+      if (current?.chat.id !== chatId) { sending = false; $('#send').disabled = false; return; }
+      if (r.done) {
+        applyReply(r.data);
+        sending = false;
+        renderMessages();
+        $('#send').disabled = false;
+        return;
+      }
+      const msgs = r.data?.chat.messages || [];
+      const newest = msgs[msgs.length - 1];
+      if (r.data) current.chat = r.data.chat;
+      sending = false;
+      $('#send').disabled = false;
+      // ข้อความของเราถึงเซิร์ฟเวอร์แล้วแต่บัดดี้ยังไม่ตอบ: ให้ตอบใหม่เองหนึ่งครั้ง
+      if (newest?.role === 'user' && (newest.id || 0) > sinceId && autoRegen) {
+        runReply(() => api(`/api/chats/${chatId}/regenerate`, { method: 'POST', body: { style: 'again' }, timeout: REPLY_TIMEOUT }), { autoRegen: false });
+        return;
+      }
+      // ข้อความไม่ถึงเซิร์ฟเวอร์: คืนข้อความไว้ในช่องพิมพ์ ส่งใหม่ได้ทันที
+      if (text && !(newest?.role === 'user' && (newest.id || 0) > sinceId)) {
+        const input = $('#input');
+        if (!input.value.trim()) { input.value = text; autosize(); saveDraft(); }
+      }
+      renderMessages(`<div class="msg error"><div class="bubble">ยังติดต่อบัดดี้ไม่ได้ ${text ? 'ข้อความยังอยู่ในช่องพิมพ์ กดส่งใหม่ได้เลย' : 'ลองอีกครั้งนะ'}</div></div>
+        ${text ? '' : '<div class="msg-tools"><button type="button" data-act="retry">ลองอีกครั้ง</button></div>'}`);
+      return;
+    }
     sending = false;
     renderMessages(`<div class="msg error"><div class="bubble">ส่งไม่สำเร็จ: ${esc(e.message)}</div></div>
       <div class="msg-tools"><button type="button" data-act="retry">ลองอีกครั้ง</button></div>`);
   } finally {
-    $('#send').disabled = false;
+    if (!sending) $('#send').disabled = false;
   }
 }
 
@@ -879,16 +1012,16 @@ function sendMessage(e) {
   e.preventDefault();
   if (sending || !current) return;
   const input = $('#input');
-  const text = expandShortcut(input.value.trim());
+  const text = input.value.trim();
   if (!text) return;
   input.value = '';
-  hideSuggest();
+  saveDraft();
   hideReplyOpts();
   closeTray();
   autosize();
   // แสดงข้อความของเราทันที ระหว่างรอบัดดี้ตอบ
   current.chat.messages.push({ role: 'user', content: text });
-  runReply(() => api(`/api/chats/${current.chat.id}/messages`, { method: 'POST', body: { text } }));
+  runReply(() => api(`/api/chats/${current.chat.id}/messages`, { method: 'POST', body: { text }, timeout: REPLY_TIMEOUT }), { text });
 }
 
 /* ---------- เฟส 4: Buddy Bond + ยอดแชท ---------- */
@@ -966,34 +1099,28 @@ function regenerate(style = 'again') {
   const old = msgs[msgs.length - 1]?.role === 'assistant' ? msgs.pop() : null;
   editingMsg = -1;
   selectedMsg = -1;
-  runReply(() => api(`/api/chats/${current.chat.id}/regenerate`, { method: 'POST', body: { style } }).catch((e) => {
+  runReply(() => api(`/api/chats/${current.chat.id}/regenerate`, { method: 'POST', body: { style }, timeout: REPLY_TIMEOUT }).catch((e) => {
     if (old) msgs.push(old);
     throw e;
   }));
 }
 
 // ปุ่ม " ใส่ตัวเน้น
-function insertEmphasis() {
+// ใส่เครื่องหมายครอบข้อความ: ไม่ได้เลือกคำ จะเว้นวรรคต่อท้ายข้อความเดิมให้แล้ววางเคอร์เซอร์ไว้ตรงกลาง
+function wrapMark(mark) {
   const input = $('#input');
   const { selectionStart: s, selectionEnd: en, value } = input;
   const picked = value.slice(s, en);
-  input.value = value.slice(0, s) + `"${picked}"` + value.slice(en);
-  const pos = picked ? en + 2 : s + 1;
+  const pad = !picked && s > 0 && !/\s/.test(value[s - 1]) ? ' ' : '';
+  input.value = value.slice(0, s) + pad + `${mark}${picked}${mark}` + value.slice(en);
+  const pos = picked ? en + 2 : s + pad.length + 1;
   input.setSelectionRange(pos, pos);
   input.focus();
   autosize();
+  saveDraft();
 }
-
-function insertAction() {
-  const input = $('#input');
-  const { selectionStart: s, selectionEnd: en, value } = input;
-  const picked = value.slice(s, en);
-  input.value = value.slice(0, s) + `*${picked}*` + value.slice(en);
-  const pos = picked ? en + 2 : s + 1;
-  input.setSelectionRange(pos, pos);
-  input.focus();
-  autosize();
-}
+function insertEmphasis() { wrapMark('"'); }
+function insertAction() { wrapMark('*'); }
 
 function autosize() {
   const t = $('#input');
@@ -1399,7 +1526,8 @@ async function openCheckin() {
      <p class="muted" style="text-align:center;margin:0 0 10px">สตรีคตอนนี้ <b class="num">${w.streak}</b> วัน</p>
      <button class="btn btn-primary block" id="do-checkin" type="button" ${w.checkedIn ? 'disabled' : ''}>
        ${w.checkedIn ? 'วันนี้เช็กอินแล้ว พรุ่งนี้มาใหม่นะ' : 'เช็กอินวันนี้'}</button>
-     ${adsCfg && ad ? adOfferHtml(ad) : ''}`,
+     ${adsCfg && ad ? adOfferHtml(ad) : ''}
+     <button class="btn btn-ghost block" type="button" data-coin-history style="margin-top:10px">${ic('history')}ประวัติเหรียญ (ได้รับ / ใช้ไป)</button>`,
   );
 }
 
@@ -1817,9 +1945,10 @@ async function playRps(pick) {
 
 async function showQuiz() {
   try {
-    const q = await api(`/api/arcade/quiz?buddyId=${encodeURIComponent(current.buddy.id)}`);
+    $('#game-area').innerHTML = '<div class="game-loading"><span class="typing"><i></i><i></i><i></i></span>บัดดี้กำลังคิดคำถามใหม่…</div>';
+    const q = await api(`/api/arcade/quiz?buddyId=${encodeURIComponent(current.buddy.id)}`, { timeout: 40000, retries: 0 });
     $('#game-area').innerHTML = `<p class="field-label" style="text-align:center">${esc(q.question)}</p>
-      <div class="pick-grid two">${q.choices.map((c) => `<button class="pick" type="button" data-quiz="${esc(c)}" data-field="${q.field}">${esc(c)}</button>`).join('')}</div>
+      <div class="pick-grid two">${q.choices.map((c) => `<button class="pick" type="button" data-quiz="${esc(c)}" data-round="${q.round}">${esc(c)}</button>`).join('')}</div>
       <div id="quiz-result"></div>`;
   } catch (e) {
     toast(e.message);
@@ -1829,7 +1958,7 @@ async function showQuiz() {
 async function answerQuiz(btn) {
   document.querySelectorAll('[data-quiz]').forEach((b) => (b.disabled = true));
   try {
-    const r = await api('/api/arcade/quiz', { method: 'POST', body: { buddyId: current.buddy.id, field: btn.dataset.field, choice: btn.dataset.quiz } });
+    const r = await api('/api/arcade/quiz', { method: 'POST', body: { buddyId: current.buddy.id, round: btn.dataset.round, choice: btn.dataset.quiz } });
     afterGame(r);
     document.querySelectorAll('[data-quiz]').forEach((b) => {
       if (b.dataset.quiz === r.answer) b.classList.add('right');
@@ -2573,7 +2702,7 @@ function toggleTray(open) {
   const on = open ?? tray.hidden;
   tray.hidden = !on;
   $('#plus-btn').setAttribute('aria-expanded', String(on));
-  if (on) { hideSuggest(); loadSuggestStatus(); }
+  if (on) loadSuggestStatus();
 }
 function closeTray() {
   const tray = $('#plus-tray');
@@ -2599,38 +2728,25 @@ async function loadShortcuts() {
 
 const scFill = (text) => fillVars(text, current?.buddy?.name || '{{char}}');
 
-// "/ชื่อ ข้อความต่อท้าย" ตอนต้นข้อความ → แทนด้วยข้อความของคำสั่งลัด
-function expandShortcut(text) {
-  const m = text.match(/^\/([^\s/]+)(\s[\s\S]*)?$/);
-  if (!m) return text;
-  const sc = shortcuts.find((s) => s.name.toLowerCase() === m[1].toLowerCase());
-  return sc ? (scFill(sc.text) + (m[2] || '')).trim() : text;
-}
-
+// กดปุ่มคำสั่งลัด: ข้อความต่อท้ายสิ่งที่พิมพ์ไว้ทันที (ไม่ต้องพิมพ์ /)
 function useShortcut(sc) {
+  if (!sc) return;
   const input = $('#input');
-  const rest = input.value.replace(/^\/[^\s]*\s?/, '');
-  input.value = scFill(sc.text) + (rest ? ` ${rest}` : '');
-  hideSuggest();
+  const add = scFill(sc.text);
+  const cur = input.value.replace(/\s+$/, '');
+  input.value = cur ? `${cur} ${add}` : add;
   closeTray();
   autosize();
+  saveDraft();
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
-function hideSuggest() { const s = $('#sc-suggest'); if (s) s.hidden = true; }
-
-function updateSuggest() {
-  const box = $('#sc-suggest');
-  const m = $('#input').value.match(/^\/([^\s]*)$/);
-  if (!m || !current) return hideSuggest();
-  const q = m[1].toLowerCase();
-  const list = shortcuts.filter((s) => s.name.toLowerCase().startsWith(q)).slice(0, 8);
-  box.innerHTML = list.length
-    ? list.map((s) => `<button type="button" class="sc-chip" data-sc="${s.id}"><b>/${esc(s.name)}</b><span>${esc(scFill(s.text))}</span></button>`).join('')
-    : `<button type="button" class="sc-chip" data-sc-manage><b>${shortcuts.length ? 'ไม่พบคำสั่งลัดนี้' : 'ยังไม่มีคำสั่งลัด'}</b><span>แตะเพื่อสร้างในหน้าตั้งค่า</span></button>`;
-  box.hidden = false;
-  closeTray();
+function renderQuickShortcuts() {
+  const box = $('#qb-shortcuts');
+  if (!box) return;
+  box.innerHTML = shortcuts.map((s) =>
+    `<button class="qb" type="button" data-qb="${s.id}" title="${esc(scFill(s.text))}">${esc(s.name)}</button>`).join('');
 }
 
 function openShortcutPicker() {
@@ -2639,16 +2755,15 @@ function openShortcutPicker() {
   openInfoSheet(
     `${ic('command')}คำสั่งลัด`,
     shortcuts.length
-      ? `<div class="sc-pick">${shortcuts.map((s) => `<button type="button" class="sc-chip" data-sc="${s.id}" style="max-width:none"><b>/${esc(s.name)}</b><span style="max-width:none;white-space:normal">${esc(scFill(s.text))}</span></button>`).join('')}</div>
+      ? `<div class="sc-pick">${shortcuts.map((s) => `<button type="button" class="sc-chip" data-sc="${s.id}" style="max-width:none"><b>${esc(s.name)}</b><span style="max-width:none;white-space:normal">${esc(scFill(s.text))}</span></button>`).join('')}</div>
          <button class="btn btn-ghost block" type="button" data-sc-manage style="margin-top:12px">จัดการคำสั่งลัด</button>`
-      : `<p class="hint">ยังไม่มีคำสั่งลัด สร้างข้อความที่ใช้บ่อยไว้ แล้วพิมพ์ /ชื่อ หรือกดเลือกจากตรงนี้ได้เลย</p>
+      : `<p class="hint">ยังไม่มีคำสั่งลัด สร้างข้อความที่ใช้บ่อยไว้ แล้วกดปุ่มในห้องแชทได้เลย ข้อความจะต่อท้ายสิ่งที่พิมพ์ไว้</p>
          <button class="btn btn-primary block" type="button" data-sc-manage>สร้างคำสั่งลัด</button>`,
   );
 }
 
 function manageShortcuts() {
   $('#info-modal').hidden = true;
-  hideSuggest();
   show('settings');
   const p = $('#shortcut-panel');
   setTimeout(() => { p.scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#sc-name').focus({ preventScroll: true }); }, 60);
@@ -2658,10 +2773,11 @@ function renderShortcutPanel() {
   const list = $('#sc-list');
   if (!list) return;
   list.innerHTML = shortcuts.length
-    ? shortcuts.map((s) => `<div class="sc-row"><div><b>/${esc(s.name)}</b><p>${esc(s.text)}</p></div>
-        <div class="row-btns"><button class="icon-btn" type="button" data-sc-edit="${s.id}" aria-label="แก้ไข /${esc(s.name)}">${ic('pen')}</button>
-        <button class="icon-btn danger-text" type="button" data-sc-del="${s.id}" aria-label="ลบ /${esc(s.name)}">${ic('trash')}</button></div></div>`).join('')
+    ? shortcuts.map((s) => `<div class="sc-row"><div><b>${esc(s.name)}</b><p>${esc(s.text)}</p></div>
+        <div class="row-btns"><button class="icon-btn" type="button" data-sc-edit="${s.id}" aria-label="แก้ไข ${esc(s.name)}">${ic('pen')}</button>
+        <button class="icon-btn danger-text" type="button" data-sc-del="${s.id}" aria-label="ลบ ${esc(s.name)}">${ic('trash')}</button></div></div>`).join('')
     : '<p class="muted" style="margin:0">ยังไม่มีคำสั่งลัด</p>';
+  renderQuickShortcuts();
   $('#sc-examples').hidden = shortcuts.length > 0 || !scExamples.length;
   $('#sc-save').textContent = scEditing ? 'บันทึกการแก้ไข' : 'เพิ่มคำสั่งลัด';
   $('#sc-cancel').hidden = !scEditing;
@@ -2673,7 +2789,7 @@ async function saveShortcut(e) {
   try {
     if (scEditing) await api(`/api/shortcuts/${scEditing}`, { method: 'PUT', body });
     else await api('/api/shortcuts', { method: 'POST', body });
-    toast(scEditing ? 'แก้คำสั่งลัดแล้ว' : `เพิ่ม /${body.name.replace(/^\/+/, '').trim()} แล้ว`);
+    toast(scEditing ? 'แก้คำสั่งลัดแล้ว' : `เพิ่มปุ่ม "${body.name.replace(/^\/+/, '').trim()}" แล้ว`);
     scEditing = null;
     $('#sc-form').reset();
     await loadShortcuts();
@@ -2826,7 +2942,6 @@ async function askSuggest() {
   const box = $('#reply-opts');
   box.innerHTML = `<div class="reply-head">${ic('spark')}กำลังคิดคำตอบให้…</div><div class="reply-skel"></div><div class="reply-skel"></div><div class="reply-skel"></div>`;
   box.hidden = false;
-  hideSuggest();
   try {
     const r = await api(`/api/chats/${current.chat.id}/suggest`, { method: 'POST' });
     suggestInfo = r.status;
@@ -2931,19 +3046,33 @@ function bindUiPack() {
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#plus-tray, #plus-btn')) closeTray();
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeTray(); hideSuggest(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTray(); });
   $('#insert-action').addEventListener('click', closeTray);
   $('#insert-emph').addEventListener('click', closeTray);
   $('#tool-shortcuts').addEventListener('click', openShortcutPicker);
   $('#tool-bug').addEventListener('click', openBug);
-  $('#input').addEventListener('input', updateSuggest);
-  $('#sc-suggest').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-sc], [data-sc-manage]');
-    if (!b) return;
-    if (b.dataset.sc) useShortcut(shortcuts.find((s) => s.id === b.dataset.sc));
-    else manageShortcuts();
+  $('#input').addEventListener('input', saveDraft);
+  $('#quick-row').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-qb]');
+    if (b) useShortcut(shortcuts.find((s) => s.id === b.dataset.qb));
+  });
+  $('#qb-manage').addEventListener('click', () => { if (!me) return openAuth('login'); manageShortcuts(); });
+  $('#chat-level').addEventListener('click', () => openLevelPicker());
+  $('#chat-scroll').addEventListener('scroll', saveScrollSoon, { passive: true });
+  window.addEventListener('scroll', saveScrollSoon, { passive: true });
+  // กลับมาที่แท็บหลังจากหายไปนาน: ดึงแชทล่าสุดให้เอง ไม่ต้องรีเฟรช
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 30000 && currentView === 'chat' && current && !sending) refreshCurrentChat();
   });
   $('#info-modal').addEventListener('click', (e) => {
+    const lv = e.target.closest('[data-buddy-level]');
+    if (lv) return setBuddyLevel(lv.dataset.buddyLevel);
+    if (e.target.closest('[data-coin-history]')) return openCoinHistory('all');
+    const tab = e.target.closest('[data-coin-tab]');
+    if (tab) return openCoinHistory(tab.dataset.coinTab);
+    if (e.target.closest('[data-coin-more]')) return openCoinHistory(coinTab, true);
     const b = e.target.closest('[data-sc], [data-sc-manage]');
     if (!b) return;
     if (b.dataset.sc) { $('#info-modal').hidden = true; useShortcut(shortcuts.find((s) => s.id === b.dataset.sc)); }
@@ -2966,7 +3095,7 @@ function bindUiPack() {
     }
     if (del) {
       const s = shortcuts.find((x) => x.id === del.dataset.scDel);
-      if (!confirm(`ลบคำสั่งลัด /${s.name}?`)) return;
+      if (!confirm(`ลบคำสั่งลัด "${s.name}"?`)) return;
       try { await api(`/api/shortcuts/${s.id}`, { method: 'DELETE' }); await loadShortcuts(); } catch (err) { toast(err.message); }
     }
   });
@@ -2988,6 +3117,123 @@ function bindUiPack() {
   $('#idcard-open').addEventListener('click', (e) => { closeIdCard(); openBuddy(e.currentTarget.dataset.id); });
   $('#idcard-stage').addEventListener('pointermove', tiltIdCard);
   $('#idcard-stage').addEventListener('pointerleave', () => { const t = $('#idcard-tilt'); if (t) { t.style.setProperty('--rx', '0deg'); t.style.setProperty('--ry', '0deg'); } });
+}
+
+/* ---------- ระดับการคุยแยกตามบัดดี้ ---------- */
+let buddyLevels = {};
+let levelsLoaded = false;
+async function loadBuddyLevels() {
+  if (!me) { buddyLevels = {}; levelsLoaded = false; return; }
+  try { buddyLevels = (await api('/api/buddy-levels')).levels || {}; levelsLoaded = true; } catch { buddyLevels = {}; }
+  renderChatLevel();
+}
+const levelOf = (buddyId) => buddyLevels[buddyId] || level();
+
+function renderChatLevel() {
+  const el = $('#chat-level');
+  if (!el) return;
+  el.hidden = !me || !current;
+  if (el.hidden) return;
+  const id = levelOf(current.buddy.id);
+  const lv = LEVELS[id];
+  el.innerHTML = `${ic(lv.ico)}<b>${lv.name}</b>`;
+  el.title = `ระดับการคุยกับ ${current.buddy.name}${buddyLevels[current.buddy.id] ? '' : ' (ค่าเริ่มต้นของบัญชี)'}`;
+  document.querySelectorAll('.chat-head [data-level-pill]').forEach((p) => (p.innerHTML = `${ic(lv.ico)}${lv.name}`));
+}
+
+function openLevelPicker(first = false) {
+  if (!me || !current) return;
+  const b = current.buddy;
+  const now = levelOf(b.id);
+  const own = !!buddyLevels[b.id];
+  openInfoSheet(
+    `${ic('sliders')}ระดับการคุยกับ ${esc(b.name)}`,
+    `<p class="hint">${first ? `เลือกบรรยากาศการคุยกับ ${esc(b.name)} ก่อนเริ่มนะ ` : ''}ตั้งแยกได้ทุกบัดดี้ ไม่กระทบตัวอื่น เปลี่ยนได้ตลอดที่ปุ่มข้าง "เล่นเป็น"</p>
+     <div class="level-options">${Object.entries(LEVELS).map(([id, lv]) => `
+       <button class="level-opt" role="radio" aria-checked="${own ? Number(id) === now : false}" data-buddy-level="${id}" type="button">
+         <span class="ico">${ic(lv.ico)}</span>
+         <span><b>ระดับ ${id === '4' ? 'สูงสุด' : id} · ${lv.name}</b><span class="d">${lv.desc}</span></span>
+       </button>`).join('')}</div>
+     <button class="btn btn-ghost block" type="button" data-buddy-level="default" style="margin-top:10px">
+       ใช้ค่าเริ่มต้นของบัญชี (${LEVELS[level()].name})${own ? '' : ' · ตอนนี้ใช้อยู่'}</button>`,
+  );
+}
+
+async function setBuddyLevel(val) {
+  if (!current) return;
+  const b = current.buddy;
+  try {
+    const r = await api(`/api/buddies/${b.id}/level`, { method: 'PUT', body: { level: val === 'default' ? null : Number(val) } });
+    if (r.own) buddyLevels[b.id] = r.level; else delete buddyLevels[b.id];
+    markLevelAsked(b.id);
+    $('#info-modal').hidden = true;
+    renderChatLevel();
+    toast(`คุยกับ ${b.name} แบบ${LEVELS[levelOf(b.id)].name}`);
+  } catch (e) { toast(e.message); }
+}
+
+function markLevelAsked(id) {
+  const asked = new Set(local.levelAsked || []);
+  asked.add(id);
+  local.levelAsked = [...asked].slice(-300);
+  saveLocal();
+}
+
+// เข้าห้องแชทกับบัดดี้ที่ยังไม่เคยเลือกระดับ: ถามก่อนหนึ่งครั้ง
+function maybeAskLevel() {
+  if (!me || !current || !levelsLoaded) return;
+  const id = current.buddy.id;
+  if (buddyLevels[id] || (local.levelAsked || []).includes(id)) return;
+  markLevelAsked(id);
+  openLevelPicker(true);
+}
+
+async function refreshCurrentChat() {
+  if (!current) return;
+  try {
+    const { chat, bond } = await api(`/api/chats/${current.chat.id}`, { retries: 1 });
+    if (!current || current.chat.id !== chat.id || sending) return;
+    const before = lastServerId(current.chat.messages);
+    current.chat = chat;
+    if (bond) renderBond(bond);
+    if (lastServerId(chat.messages) !== before) renderMessages();
+  } catch { /* เงียบไว้ */ }
+}
+
+/* ---------- ประวัติเหรียญ ---------- */
+let coinTab = 'all';
+let coinItems = [];
+let coinMore = false;
+const COIN_TABS = { all: 'ทั้งหมด', in: 'ได้รับ', out: 'ใช้ไป' };
+
+function coinDate(t) {
+  const d = new Date(t);
+  return d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+}
+
+async function openCoinHistory(tab = coinTab, more = false) {
+  if (!me) return openAuth('login');
+  coinTab = tab;
+  try {
+    const before = more && coinItems.length ? coinItems[coinItems.length - 1].id : '';
+    const r = await api(`/api/wallet/history?kind=${tab}${before ? `&before=${before}` : ''}`);
+    coinItems = more ? [...coinItems, ...r.items] : r.items;
+    coinMore = r.more;
+    if (r.wallet) setWallet(r.wallet);
+    openInfoSheet(
+      `${ic('history')}ประวัติเหรียญ <span class="num">${(me.wallet?.coins || 0).toLocaleString()}</span>`,
+      `<div class="coin-sum"><div class="in"><small>ได้รับทั้งหมด</small><b>+${r.totals.got.toLocaleString()}</b></div>
+         <div class="out"><small>ใช้ไปทั้งหมด</small><b>${r.totals.spent ? "-" : ""}${r.totals.spent.toLocaleString()}</b></div></div>
+       <div class="tabs coin-tabs" role="tablist">${Object.entries(COIN_TABS).map(([k, v]) =>
+         `<button type="button" role="tab" aria-selected="${k === tab}" data-coin-tab="${k}">${v}</button>`).join('')}</div>
+       ${coinItems.length ? `<ul class="coin-log">${coinItems.map((x) => `
+         <li class="${x.amount > 0 ? 'in' : 'out'}"><span class="cl-ico">${ic(x.amount > 0 ? 'plus' : 'coin')}</span>
+           <span class="cl-txt"><b>${esc(x.reason)}</b><small>${coinDate(x.createdAt)}</small></span>
+           <span class="cl-amt num">${x.amount > 0 ? '+' : ''}${x.amount.toLocaleString()}</span></li>`).join('')}</ul>`
+        : `<p class="empty" style="margin:16px 0">${tab === 'out' ? 'ยังไม่เคยใช้เหรียญ' : tab === 'in' ? 'ยังไม่เคยได้รับเหรียญ' : 'ยังไม่มีประวัติเหรียญ'}<br><small class="muted">ประวัติเริ่มบันทึกตั้งแต่อัปเดตนี้</small></p>`}
+       ${coinMore ? '<button class="btn btn-ghost block" type="button" data-coin-more>ดูเพิ่ม</button>' : ''}`,
+    );
+  } catch (e) { toast(e.message); }
 }
 
 async function init() {
@@ -3026,6 +3272,7 @@ async function init() {
   await refreshChats();
   handleGoogleReturn();
   handleBuddyLink();
+  await restoreNav();
   await loadAnnouncements();
   // คนที่เปิดเว็บค้างไว้ก็ได้เห็นประกาศใหม่
   setInterval(() => loadAnnouncements(true), 3 * 60 * 1000);
