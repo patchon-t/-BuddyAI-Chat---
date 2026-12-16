@@ -931,7 +931,7 @@ function regenerate(style = 'again') {
   }));
 }
 
-// ปุ่ม € ใส่เครื่องหมายเน้นข้อความ
+// ปุ่ม € ใส่ตัวเน้น
 function insertEmphasis() {
   const input = $('#input');
   const { selectionStart: s, selectionEnd: en, value } = input;
@@ -1933,6 +1933,7 @@ async function loadAdminStats() {
   const panel = $('#admin-panel');
   if (!me?.isAdmin) { panel.hidden = true; return; }
   panel.hidden = false;
+  loadCoinAdmin();
   try {
     const s = await api('/api/admin/stats');
     $('#admin-stats').innerHTML = `
@@ -1951,6 +1952,87 @@ async function loadAdminStats() {
   } catch (e) {
     $('#admin-stats').textContent = e.message;
   }
+}
+
+/* ---------- แอดมิน: จัดการเหรียญ ---------- */
+const COIN_ACTION_NAME = { give: 'ให้', take: 'ยึด', set: 'ตั้งยอด' };
+let coinSearchTimer = 0;
+
+async function loadCoinAdmin(q = $('#coin-admin-search').value) {
+  if (!me?.isAdmin) return;
+  try {
+    const d = await api(`/api/admin/wallets${q ? `?q=${encodeURIComponent(q)}` : ''}`);
+    renderCoinAdmin(d.users, d.log);
+  } catch (e) {
+    $('#coin-admin-list').textContent = e.message;
+  }
+}
+
+function renderCoinAdmin(users, log) {
+  if (users) {
+    $('#coin-admin-list').innerHTML = users.map((u) => `
+      <button type="button" class="coin-admin-row" data-coin-user="${esc(u.username)}">
+        <span>@${esc(u.username)} <small>${esc(u.displayName)}</small></span>
+        <b class="num">${ic('coin')}${u.coins.toLocaleString()}</b>
+      </button>`).join('') || '<p class="muted">ไม่พบผู้ใช้</p>';
+  }
+  if (log) {
+    $('#coin-admin-log').innerHTML = log.map((l) => `
+      <div class="coin-log-row"><span><b>@${esc(l.admin || '?')}</b>
+        ${l.action === 'give' ? `ให้ ${l.amount.toLocaleString()} เหรียญแก่` : l.action === 'take' ? `ยึด ${l.amount.toLocaleString()} เหรียญจาก` : 'ตั้งยอดเหรียญของ'} <b>@${esc(l.target || '?')}</b>
+        ${l.reason ? `<small>· ${esc(l.reason)}</small>` : ''}</span>
+        <small class="num">${l.before.toLocaleString()} → ${l.after.toLocaleString()} · ${timeAgo(l.createdAt)}</small></div>`).join('')
+      || '<p class="muted">ยังไม่มีบันทึก</p>';
+  }
+}
+
+async function submitCoinAdmin(action) {
+  const username = $('#coin-admin-user').value.trim().replace(/^@/, '');
+  const amount = Number($('#coin-admin-amount').value);
+  const reason = $('#coin-admin-reason').value.trim();
+  if (!username) return toast('ใส่ชื่อผู้ใช้ก่อน');
+  if (!Number.isInteger(amount) || amount < (action === 'set' ? 0 : 1)) return toast('ใส่จำนวนเหรียญเป็นจำนวนเต็ม');
+  const what = action === 'give' ? `ให้ ${amount.toLocaleString()} เหรียญแก่ @${username}`
+    : action === 'take' ? `ยึด ${amount.toLocaleString()} เหรียญจาก @${username}`
+      : `ตั้งยอดเหรียญของ @${username} เป็น ${amount.toLocaleString()}`;
+  if (!confirm(`${what} ใช่ไหม?`)) return;
+  try {
+    const r = await api('/api/admin/coins', { method: 'POST', body: { username, action, amount, reason } });
+    toast(`${COIN_ACTION_NAME[action]}แล้ว · @${r.username} มี ${r.after.toLocaleString()} เหรียญ`);
+    $('#coin-admin-amount').value = '';
+    $('#coin-admin-reason').value = '';
+    renderCoinAdmin(null, r.log);
+    loadCoinAdmin();
+    if (r.username.toLowerCase() === me.username.toLowerCase()) {
+      const m = await api('/api/me').catch(() => null);
+      if (m?.user?.wallet) setWallet(m.user.wallet);
+    }
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function bindCoinAdmin() {
+  let action = 'give';
+  $('#coin-admin-form').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-coin-action]');
+    if (b) action = b.dataset.coinAction;
+  });
+  $('#coin-admin-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const b = e.submitter?.closest?.('[data-coin-action]');
+    submitCoinAdmin(b ? b.dataset.coinAction : action);
+  });
+  $('#coin-admin-search').addEventListener('input', (e) => {
+    clearTimeout(coinSearchTimer);
+    coinSearchTimer = setTimeout(() => loadCoinAdmin(e.target.value.trim()), 250);
+  });
+  $('#coin-admin-list').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-coin-user]');
+    if (!row) return;
+    $('#coin-admin-user').value = '@' + row.dataset.coinUser;
+    $('#coin-admin-amount').focus();
+  });
 }
 
 /* ---------- ตั้งค่า ---------- */
@@ -2175,6 +2257,7 @@ function bindEvents() {
   $('#chat-info').addEventListener('click', () => openBuddy(current.buddy.id));
   $('#chat-bond').addEventListener('click', showBondInfo);
   $('#coin-chip').addEventListener('click', openCheckin);
+  bindCoinAdmin();
   $('#chat-gift').addEventListener('click', openGifts);
   $('#chat-threads').addEventListener('click', openThreads);
   $('#chat-arcade').addEventListener('click', openArcade);

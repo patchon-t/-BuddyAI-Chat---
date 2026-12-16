@@ -99,6 +99,17 @@ const SCHEMA = [
     checkin_day TEXT NOT NULL DEFAULT '',
     streak INTEGER NOT NULL DEFAULT 0
   )`,
+  `CREATE TABLE IF NOT EXISTS coin_admin_log (
+    id TEXT PRIMARY KEY,
+    admin_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    before INTEGER NOT NULL,
+    after INTEGER NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS ad_rewards (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
