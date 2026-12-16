@@ -34,7 +34,8 @@ let afterLogin = null;  // งานที่รอทำหลังล็อ�
 let authMode = 'login';
 let googleLogin = false;
 let googleMissing = [];
-let adsCfg = null;          // ค่าโฆษณาแลกเหรียญจาก /api/status (null = ปิด)
+let adsCfg = null;
+let donateCfg = null;       // ค่าบริจาคพร้อมเพย์จาก /api/status (null = ปิด)          // ค่าโฆษณาแลกเหรียญจาก /api/status (null = ปิด)
 
 /* ---------- ข้อมูลในเครื่อง (แค่สถานะหน้าแจ้งเตือน) ---------- */
 function loadLocal() {
@@ -1274,6 +1275,61 @@ async function openCheckin() {
   );
 }
 
+/* ---------- บริจาคผ่านพร้อมเพย์ ---------- */
+
+let donateAmount = 0;
+function setupDonate() {
+  const panel = $('#donate-panel');
+  if (!donateCfg) { panel.hidden = true; return; }
+  panel.hidden = false;
+  donateAmount = donateCfg.amounts[1] || donateCfg.amounts[0] || 0;
+  const opts = [...donateCfg.amounts, 0];
+  $('#donate-amounts').innerHTML = opts.map((a) =>
+    `<button type="button" role="radio" data-donate="${a}">${a ? `${a} บาท` : 'ใส่เองในแอป'}</button>`).join('');
+  $('#donate-amounts').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-donate]');
+    if (!b) return;
+    donateAmount = Number(b.dataset.donate);
+    renderDonate();
+  });
+  $('#donate-save').addEventListener('click', saveDonateQr);
+  renderDonate();
+}
+
+function renderDonate() {
+  document.querySelectorAll('#donate-amounts [data-donate]').forEach((b) => {
+    const on = Number(b.dataset.donate) === donateAmount;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+  $('#donate-qr').src = `/api/donate/qr${donateAmount ? `?amount=${donateAmount}` : ''}`;
+  $('#donate-caption').textContent = donateAmount ? `พร้อมเพย์ · ${donateAmount} บาท` : 'พร้อมเพย์ · ใส่จำนวนเงินเองในแอปธนาคาร';
+}
+
+// แปลง SVG เป็น PNG เพราะแอปธนาคารอ่าน QR จากรูปในเครื่องได้แค่ PNG/JPG
+async function saveDonateQr() {
+  try {
+    const svg = await (await fetch($('#donate-qr').src)).text();
+    const img = new Image();
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = 720; c.height = 720;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(img, 0, 0, 720, 720);
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = `buddyai-promptpay${donateAmount ? '-' + donateAmount : ''}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.parentNode.removeChild(a);
+    toast('บันทึกรูป QR แล้ว เปิดแอปธนาคารแล้วเลือกสแกนจากรูปได้เลย');
+  } catch {
+    toast('บันทึกรูปไม่ได้ ลองกดค้างที่รูป QR แล้วเลือกบันทึกรูปแทนนะ');
+  }
+}
+
 /* ---------- ดูโฆษณาแลกเหรียญ (Google Ad Manager · Rewarded) ---------- */
 
 function adOfferHtml(ad) {
@@ -2284,6 +2340,8 @@ async function init() {
   googleLogin = !!s.googleLogin;
   googleMissing = s.googleMissing || [];
   adsCfg = s.ads || null;
+  donateCfg = s.donate || null;
+  setupDonate();
   setMe(m.user);
   renderGrid();
   await refreshChats();

@@ -351,6 +351,18 @@
         </div>
         <button id="logout" class="btn btn-ghost block danger-text" type="button"><svg class="ico" aria-hidden="true"><use href="#i-logout"/></svg>ออกจากระบบ</button>
       </div>
+      <div class="panel donate-panel" id="donate-panel" hidden>
+        <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-heart"/></svg>สนับสนุนผู้พัฒนา <small>(บริจาคผ่านพร้อมเพย์)</small></div>
+        <p class="muted" style="margin:0 0 12px">ค่า AI และเซิร์ฟเวอร์มาจากเงินผู้พัฒนาเอง ถ้าชอบ Buddy AI ช่วยเลี้ยงกาแฟได้นะ</p>
+        <div class="donate-amounts" id="donate-amounts" role="radiogroup" aria-label="จำนวนเงิน"></div>
+        <figure class="donate-qr">
+          <img id="donate-qr" alt="QR พร้อมเพย์สำหรับบริจาค" width="220" height="220">
+          <figcaption id="donate-caption"></figcaption>
+        </figure>
+        <button class="btn block" id="donate-save" type="button"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>บันทึกรูป QR ไว้สแกนในแอปธนาคาร</button>
+        <p class="hint" style="margin:10px 0 0">สแกนด้วยแอปธนาคารแล้วตรวจชื่อบัญชีก่อนโอนทุกครั้ง · เงินบริจาคไม่ได้เหรียญหรือของในแอป
+          · ถ้าอายุยังไม่ถึง 18 ปี ขออนุญาตผู้ปกครองก่อนนะ</p>
+      </div>
       <p class="fine">Buddy AI · ตัวละครทุกตัวเป็น AI และเรื่องสมมติ · <a href="privacy.html">นโยบายความเป็นส่วนตัว</a></p>
     </section>
 
