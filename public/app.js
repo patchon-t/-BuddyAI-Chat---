@@ -9,7 +9,7 @@ const LOCAL_KEY = 'buddyai:v2';
 
 // ไอคอนเส้น (SVG sprite ใน index.html) ใช้แทนอีโมจิในส่วนติดต่อผู้ใช้
 const ic = (name, cls = '') => `<svg class="ico${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-const GAME_ICON = { mind: 'heart', ab: 'split', mystery: 'search', adventure: 'compass', letter: 'mail', riddle: 'puzzle', twenty: 'question', story: 'book', rps: 'scissors', quiz: 'bulb' };
+const GAME_ICON = { mind: 'heart', ab: 'split', mystery: 'search', adventure: 'compass', letter: 'mail', riddle: 'puzzle', twenty: 'question', story: 'book', together: 'moon', rps: 'scissors', quiz: 'bulb' };
 const GIFT_ICON = { flower: 'flower', cake: 'cake', gift: 'gift' };
 const BADGE_ICON = { verified: 'seal', exclusive: 'crown' };
 const RPS_ICON = { rock: 'rock', paper: 'paper', scissors: 'scissors' };
@@ -72,9 +72,17 @@ function fillVars(text, charName) {
   );
 }
 
-// *การกระทำ* เป็นตัวเอียง ส่วนที่เหลือเป็นคำพูด
+// [บรรทัดสถานะ] บรรทัดแรกเป็นแถบเล็ก *การกระทำ* เป็นตัวเอียง ส่วนที่เหลือเป็นคำพูด
 function rich(text) {
-  return text
+  let t = String(text || '');
+  let head = '';
+  const m = t.match(/^\s*\[([^\]\n]+)\][ \t]*\n?/);
+  if (m) {
+    const parts = m[1].split('|').map((x) => x.trim()).filter(Boolean);
+    head = `<span class="status-line">${parts.map((x) => `<span>${esc(x)}</span>`).join('')}</span>`;
+    t = t.slice(m[0].length);
+  }
+  return head + t
     .split(/(\*[^*]+\*)/g)
     .filter((p) => p !== '')
     .map((p) => (/^\*[^*]+\*$/.test(p)
@@ -82,6 +90,12 @@ function rich(text) {
       : `<span class="say">${esc(p)}</span>`))
     .join('')
     .replace(/\n/g, '<br>');
+}
+
+// แท็ก [rel ±N] บรรทัดแรกของคำตอบบัดดี้ = ค่าความสัมพันธ์ที่เปลี่ยน แสดงเป็นป้ายแทน
+function splitRel(content) {
+  const m = String(content || '').match(/^\s*\[rel\s*([+-]?\d+)\][ \t]*\n?/i);
+  return m ? { rel: Number(m[1]), text: content.slice(m[0].length) } : { rel: 0, text: content };
 }
 
 let toastTimer;
@@ -110,7 +124,7 @@ function portrait(b, id = 'p') {
   const hair = b.gender === 'หญิง'
     ? `<path d="M58 98c0-30 18-50 42-50s42 20 42 50v62c-8 4-16 6-22 6V112H80v54c-6 0-14-2-22-6z" fill="#0d0a10" opacity=".85"/>`
     : `<path d="M64 92c0-24 16-40 36-40s36 16 36 40c-6-10-18-16-36-16s-30 6-36 16z" fill="#0d0a10" opacity=".85"/>`;
-  return `<svg viewBox="0 0 200 266" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(b.name)}">
+  return `<svg viewBox="0 0 200 266" preserveAspectRatio="xMidYMin slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(b.name)}">
     <defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
     <rect width="200" height="266" fill="url(#${gid})"/>
@@ -171,6 +185,7 @@ function setMe(user) {
     loadPromptPanel();
     loadReports();
     loadAdminStats();
+    loadAnnAdmin();
     if (buddiesLoaded) refreshBuddies();
   }
 }
@@ -554,7 +569,7 @@ function enterChat(chat, fallback = null, bond = null) {
   const sc = $('#chat-scroll');
   sc.classList.toggle('has-bg', !!buddy.backgroundUrl);
   sc.style.backgroundImage = buddy.backgroundUrl
-    ? `linear-gradient(color-mix(in srgb, var(--bg) 78%, transparent), color-mix(in srgb, var(--bg) 88%, transparent)), url("${buddy.backgroundUrl}")`
+    ? `linear-gradient(color-mix(in srgb, var(--paper) 55%, transparent), color-mix(in srgb, var(--paper) 80%, transparent)), url("${buddy.backgroundUrl}")`
     : '';
   show('chat');
   renderMessages();
@@ -569,7 +584,9 @@ function renderMessages(extraHtml = '') {
   let html = buddy.scene ? `<div class="scene"><span class="scene-label">ฉากเปิด</span>${esc(fillVars(buddy.scene, buddy.name))}</div>` : '';
   msgs.forEach((m, i) => {
     if (m.role === 'assistant') {
-      html += `<div class="msg bot">${av}<div class="bubble">${rich(fillVars(m.content, buddy.name))}</div></div>`;
+      const { rel, text } = splitRel(m.content);
+      const chip = rel ? `<span class="rel-chip ${rel > 0 ? 'up' : 'down'}${i === lastIdx ? ' new' : ''}">${ic('heart')}ความสัมพันธ์ ${rel > 0 ? '+' : ''}${rel}</span>` : '';
+      html += `<div class="msg bot">${av}<div class="msg-col">${chip}<div class="bubble">${rich(fillVars(text, buddy.name))}</div></div></div>`;
       if (i === lastIdx && i > 0 && !sending) {
         html += `<div class="msg-tools"><button type="button" data-act="regen">${ic('refresh')}ตอบใหม่</button></div>`;
       }
@@ -807,7 +824,7 @@ async function openEditor(id = null) {
   if (id) {
     try {
       const { buddy: d } = await api(`/api/lab/buddies/${id}`);
-      for (const k of ['name', 'emoji', 'gender', 'age', 'job', 'tagline', 'speechSelf', 'speechYou', 'speechStyle',
+      for (const k of ['name', 'emoji', 'gender', 'age', 'job', 'tagline', 'speechSelf', 'speechYou', 'speechStyle', 'statusLine',
         'publicInfo', 'personality', 'scene', 'firstMessage', 'creatorNote', 'systemPrompt']) {
         if (f.elements[k]) f.elements[k].value = d[k] ?? '';
       }
@@ -900,7 +917,7 @@ async function saveBuddy(e) {
   const body = {
     name: v('name'), emoji: v('emoji'), gender: v('gender'), age: Number(v('age')), job: v('job'),
     tags: v('tags'), tagline: v('tagline'), speechSelf: v('speechSelf'), speechYou: v('speechYou'),
-    speechStyle: v('speechStyle'), publicInfo: v('publicInfo'), personality: v('personality'), scene: v('scene'),
+    speechStyle: v('speechStyle'), statusLine: v('statusLine'), publicInfo: v('publicInfo'), personality: v('personality'), scene: v('scene'),
     firstMessage: v('firstMessage'), creatorNote: v('creatorNote'), systemPrompt: v('systemPrompt'),
     visibility: f.querySelector('[name=visibility]:checked').value,
     avatar: labAvatar,
@@ -1065,6 +1082,7 @@ function sendGift(id) {
 }
 
 let arcadeGames = null;
+let arcadeActivities = [];
 let gameSession = null;
 let gameBusy = false;
 
@@ -1073,10 +1091,11 @@ async function openArcade() {
   let hist = { sessions: [], stats: { total: { played: 0, won: 0 }, byGame: {} } };
   try {
     const [g, h] = await Promise.all([
-      arcadeGames ? { games: arcadeGames } : api('/api/arcade/games'),
+      arcadeGames ? { games: arcadeGames, activities: arcadeActivities } : api('/api/arcade/games'),
       api(`/api/arcade/sessions?buddyId=${encodeURIComponent(current.buddy.id)}`).catch(() => hist),
     ]);
     arcadeGames = g.games;
+    arcadeActivities = g.activities || [];
     hist = h;
   } catch (e) { return toast(e.message); }
   gameSession = null;
@@ -1139,6 +1158,11 @@ function startPaidGame(id) {
       <textarea id="letter-text" class="input" rows="5" maxlength="1000" placeholder="ถึง ${esc(current.buddy.name)}…"></textarea>
       <button class="btn btn-primary block" type="button" data-send-letter style="margin-top:8px">${ic('mail')}ส่งจดหมาย · ${g.price} เหรียญ</button></div>`);
   }
+  if (id === 'together') {
+    return gameArea(`<div class="game-box"><div class="game-title">${ic(GAME_ICON[g.id] || 'dice')}${esc(g.name)} <small>${coin(g.price)}</small></div>
+      <p class="hint">วันนี้อยากไปไหนกับ ${esc(current.buddy.name)} ดี</p>
+      <div class="pick-grid two">${arcadeActivities.map((a) => `<button class="pick" type="button" data-together="${esc(a.id)}">${esc(a.name)}</button>`).join('')}</div></div>`);
+  }
   runGame(() => api('/api/arcade/start', { method: 'POST', body: { buddyId: current.buddy.id, game: id } }));
 }
 
@@ -1166,7 +1190,7 @@ function playTurn(payload) {
   runGame(() => api(`/api/arcade/play/${gameSession.id}`, { method: 'POST', body: payload }));
 }
 
-const bubble = (text) => `<div class="game-line"><b>${esc(current.buddy.name)}:</b> ${esc(text)}</div>`;
+const bubble = (text) => `<div class="game-line"><b>${esc(current.buddy.name)}:</b> ${rich(text)}</div>`;
 
 function renderSession(s, locked = false) {
   const dis = locked || s.done ? 'disabled' : '';
@@ -1212,6 +1236,14 @@ function renderSession(s, locked = false) {
         <div class="pick-grid one">${s.current.choices.map((c, i) => `<button class="pick" type="button" data-gplay='{"choice":${i}}' ${dis}>${esc(c)}</button>`).join('')}</div>`;
     }
     if (s.done) html += `<div class="game-note">${ic('flag')}ตอนจบ</div>${bubble(s.ending)}` + endBox('จบการผจญภัย');
+  } else if (s.game === 'together') {
+    html = `<div class="game-note">${ic('moon')}${esc(s.activityName)}</div>` +
+      s.history.map((h, i) => `<div class="game-note">ช่วงที่ ${i + 1}</div>${bubble(h.scene)}<div class="game-note">→ คุณ: <b>${esc(h.pick)}</b></div>`).join('');
+    if (s.current) {
+      html += `<div class="game-note">ช่วงที่ ${s.step}/${s.total}</div>${bubble(s.current.scene)}
+        <div class="pick-grid one">${s.current.choices.map((c, i) => `<button class="pick" type="button" data-gplay='{"choice":${i}}' ${dis}>${esc(c)}</button>`).join('')}</div>`;
+    }
+    if (s.done) html += `<div class="game-note">${ic('heart')}ก่อนแยกกัน</div>${bubble(s.ending)}` + endBox('วันนี้ได้ใช้เวลาด้วยกันแล้ว');
   } else if (s.game === 'riddle') {
     html = bubble(s.riddle) +
       s.hints.map((h, i) => `<div class="game-note">${ic('bulb')}คำใบ้ ${i + 1}: ${esc(h)}</div>`).join('') +
@@ -1297,6 +1329,90 @@ async function answerQuiz(btn) {
 function afterGame(r) {
   setWallet(r.wallet);
   if (r.bond) onBond(r.bond);
+}
+
+/* ---------- ประกาศจากผู้พัฒนา ---------- */
+let announcements = [];
+const ANN_STYLE = {
+  info: { ico: 'megaphone', label: 'ประกาศ' },
+  event: { ico: 'star', label: 'กิจกรรม' },
+  update: { ico: 'spark', label: 'อัปเดตใหม่' },
+  warning: { ico: 'bolt', label: 'แจ้งเตือนสำคัญ' },
+};
+const safeLink = (u) => (/^https:\/\//i.test(u) || /^\/(?!\/)/.test(u) ? u : '');
+
+function annCard(a, { close = false } = {}) {
+  const st = ANN_STYLE[a.style] || ANN_STYLE.info;
+  const link = safeLink(a.link || '');
+  const ext = /^https:/i.test(link);
+  return `<div class="ann ann-${esc(a.style)}" data-ann="${esc(a.id || '')}">
+    <div class="ann-head">${ic(st.ico)}<span class="ann-kind">${st.label}จากผู้พัฒนา</span>
+      ${close ? `<button class="icon-btn ann-x" type="button" data-ann-hide="${esc(a.id)}" aria-label="ซ่อนประกาศ">${ic('close')}</button>` : ''}</div>
+    <b class="ann-title">${esc(a.title)}</b>
+    ${a.body ? `<p class="ann-body">${esc(a.body).replace(/\n/g, '<br>')}</p>` : ''}
+    ${link ? `<a class="btn btn-primary ann-link" href="${esc(link)}"${ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(a.linkLabel || 'ดูเพิ่มเติม')}</a>` : ''}
+  </div>`;
+}
+
+function renderAnnBanners() {
+  const hidden = local.annHidden || [];
+  $('#ann-banners').innerHTML = announcements
+    .filter((a) => a.mode === 'banner' && !hidden.includes(a.id))
+    .map((a) => annCard(a, { close: true })).join('');
+}
+
+// หน้าต่างเด้ง: แสดงครั้งเดียวต่อเครื่อง และรอให้หน้าแจ้งเตือนแรกเข้า/หน้าต่างอื่นปิดก่อน
+function showAnnPopup() {
+  if (!$('#gate').hidden || !$('#info-modal').hidden) return;
+  const seen = local.annSeen || [];
+  const a = announcements.find((x) => x.mode === 'popup' && !seen.includes(x.id));
+  if (!a) return;
+  local.annSeen = [...seen, a.id].slice(-50);
+  saveLocal();
+  openInfoSheet(esc(a.title), annCard({ ...a, title: '' }).replace('<b class="ann-title"></b>', ''));
+}
+
+async function loadAnnouncements(notify = false) {
+  try {
+    const { announcements: list } = await api('/api/announcements');
+    const known = new Set(announcements.map((a) => a.id));
+    const fresh = list.filter((a) => !known.has(a.id) && a.mode === 'banner');
+    announcements = list;
+    renderAnnBanners();
+    showAnnPopup();
+    if (notify && fresh.length) toast(`ประกาศใหม่จากผู้พัฒนา: ${fresh[0].title}`);
+  } catch {
+    // ประกาศโหลดไม่ได้ก็ใช้เว็บต่อได้ตามปกติ
+  }
+}
+
+function annFormData() {
+  const f = $('#ann-form');
+  return Object.fromEntries(['title', 'body', 'style', 'mode', 'link', 'linkLabel', 'hours'].map((k) => [k, f.elements[k].value.trim()]));
+}
+
+function renderAnnPreview() {
+  const d = annFormData();
+  $('#ann-preview').innerHTML = annCard({ ...d, title: d.title || 'หัวข้อประกาศ' });
+}
+
+async function loadAnnAdmin() {
+  const panel = $('#ann-panel');
+  if (!me?.isAdmin) { panel.hidden = true; return; }
+  panel.hidden = false;
+  renderAnnPreview();
+  try {
+    const { announcements: list } = await api('/api/admin/announcements');
+    $('#ann-list').innerHTML = list.map((a) => `<div class="ann-row">
+      <div><b>${esc(a.title)}</b><small>${(ANN_STYLE[a.style] || ANN_STYLE.info).label} · ${a.mode === 'popup' ? 'หน้าต่างเด้ง' : 'แถบ'} · ${timeAgo(a.createdAt)} · @${esc(a.author)}
+        · <span class="${a.live ? 'ok' : 'muted'}">${a.live ? 'กำลังแสดง' : 'ปิดแล้ว'}</span></small></div>
+      <div class="ann-row-actions">
+        ${a.live ? `<button class="btn btn-ghost" type="button" data-ann-end="${a.id}">ปิดประกาศ</button>` : ''}
+        <button class="btn btn-ghost danger-text" type="button" data-ann-del="${a.id}">ลบ</button></div>
+    </div>`).join('') || '<p class="muted">ยังไม่เคยประกาศ</p>';
+  } catch (e) {
+    $('#ann-list').textContent = e.message;
+  }
 }
 
 async function loadAdminStats() {
@@ -1432,6 +1548,10 @@ function bindEvents() {
   });
   $('#editor-back').addEventListener('click', () => show('lab'));
   $('#lab-form').addEventListener('submit', saveBuddy);
+  $('#lab-form').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-status-preset]');
+    if (b) $('#f-statusLine').value = b.dataset.statusPreset;
+  });
   $('#lab-form').addEventListener('input', (e) => {
     if (e.target.dataset.caption !== undefined) labImages[Number(e.target.dataset.caption)].caption = e.target.value;
     else updateLabCounters();
@@ -1563,6 +1683,7 @@ function bindEvents() {
       if (!v) return toast('พิมพ์ก่อนนะ');
       playTurn({ [t.dataset.gsend]: v });
     } else if (t.dataset.start) startPaidGame(t.dataset.start);
+    else if (t.dataset.together) runGame(() => api('/api/arcade/start', { method: 'POST', body: { buddyId: current.buddy.id, game: 'together', activity: t.dataset.together } }));
     else if (t.dataset.gplay) playTurn(JSON.parse(t.dataset.gplay));
     else if (t.dataset.ask !== undefined) {
       const q = $('#mystery-q').value.trim();
@@ -1629,12 +1750,50 @@ function bindEvents() {
     toast('ออกจากระบบแล้ว');
   });
 
+  $('#ann-banners').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ann-hide]');
+    if (!b) return;
+    local.annHidden = [...(local.annHidden || []), b.dataset.annHide].slice(-50);
+    saveLocal();
+    renderAnnBanners();
+  });
+  $('#ann-form').addEventListener('input', renderAnnPreview);
+  $('#ann-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = annFormData();
+    if (!confirm(`ประกาศ "${d.title}" ให้ทุกคนบนเว็บเห็นเลยไหม?`)) return;
+    try {
+      const { announcement } = await api('/api/admin/announcements', { method: 'POST', body: d });
+      // คนประกาศไม่ต้องเห็นหน้าต่างเด้งของตัวเอง
+      local.annSeen = [...(local.annSeen || []), announcement.id].slice(-50);
+      saveLocal();
+      e.target.reset();
+      toast('ประกาศแล้ว ทุกคนจะเห็นภายในไม่กี่นาที');
+      loadAnnAdmin();
+      loadAnnouncements();
+    } catch (err) { toast(err.message); }
+  });
+  $('#ann-list').addEventListener('click', async (e) => {
+    const end = e.target.closest('[data-ann-end]');
+    const del = e.target.closest('[data-ann-del]');
+    try {
+      if (end) await api(`/api/admin/announcements/${end.dataset.annEnd}`, { method: 'POST', body: { active: false } });
+      else if (del) {
+        if (!confirm('ลบประกาศนี้ถาวร?')) return;
+        await api(`/api/admin/announcements/${del.dataset.annDel}`, { method: 'DELETE' });
+      } else return;
+      loadAnnAdmin();
+      loadAnnouncements();
+    } catch (err) { toast(err.message); }
+  });
+
   $('#gate-ok').addEventListener('click', () => {
     local.seenGate = true;
     saveLocal();
     $('#gate').hidden = true;
     if (pendingBuddy) { openBuddy(pendingBuddy); pendingBuddy = null; }
     if (pendingProfile) { openProfile(pendingProfile); pendingProfile = null; }
+    showAnnPopup();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -1663,6 +1822,10 @@ async function init() {
   await refreshChats();
   handleGoogleReturn();
   handleBuddyLink();
+  await loadAnnouncements();
+  // คนที่เปิดเว็บค้างไว้ก็ได้เห็นประกาศใหม่
+  setInterval(() => loadAnnouncements(true), 3 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadAnnouncements(true); });
 }
 
 // เฟส 6: แชร์ลิงก์บัดดี้ (เปิดลิงก์แล้วเด้งหน้าแนะนำบัดดี้ตัวนั้น)

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Buddy AI — เพื่อนคู่หูคู่ใจทุกเวลา</title>
-  <meta name="theme-color" content="#f5f6fb">
+  <meta name="theme-color" content="#12142a">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="favicon.png" type="image/png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -31,6 +31,7 @@
       <symbol id="i-pad" viewBox="0 0 24 24"><path d="M7.5 7.5h9a4.5 4.5 0 0 1 4.5 4.5v1.8a2.9 2.9 0 0 1-5.2 1.7l-1-1.5h-5.6l-1 1.5A2.9 2.9 0 0 1 3 13.8V12a4.5 4.5 0 0 1 4.5-4.5z"/><path d="M7.5 10v3.4M5.8 11.7h3.4"/><path d="M15.5 11h.01M17.5 12.6h.01"/></symbol>
       <symbol id="i-send" viewBox="0 0 24 24"><path d="M4.5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
       <symbol id="i-asterisk" viewBox="0 0 24 24"><path d="M12 4.5v15M5.5 8.2l13 7.6M18.5 8.2l-13 7.6"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A7.8 7.8 0 0 1 9.5 4.5a7.8 7.8 0 1 0 10 10z"/></symbol>
       <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.8-4.6-7.8-10.3A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.8 2.5C19.8 15.4 12 20 12 20z"/></symbol>
       <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.8 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.6-5 2.6.9-5.6-4-4 5.6-.8z"/></symbol>
       <symbol id="i-crown" viewBox="0 0 24 24"><path d="M4 18.5h16"/><path d="M4.5 16 3.5 7.5l4.7 3.6L12 5l3.8 6.1 4.7-3.6-1 8.5z"/></symbol>
@@ -79,6 +80,7 @@
       <symbol id="i-paper" viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/><path d="M9 8h6M9 11.5h6M9 15h4"/></symbol>
       <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6.5" cy="7" r="2.6"/><circle cx="6.5" cy="17" r="2.6"/><path d="M8.6 8.6 20 18.5M8.6 15.4 20 5.5"/></symbol>
       <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M8.5 8.5h.01M15.5 15.5h.01M15.5 8.5h.01M8.5 15.5h.01M12 12h.01" stroke-width="2.6"/></symbol>
+      <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="M4 10v4h3l8 4.5v-13L7 10z"/><path d="M7 14l1.2 5h2.6L9.8 14.6M18.5 9.5a3.5 3.5 0 0 1 0 5"/></symbol>
       <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4.5H5v15h9"/><path d="M10.5 12h10M17 8.5l3.5 3.5-3.5 3.5"/></symbol>
       <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4.5h11.5l2.5 2.5v12.5H5z"/><path d="M8 4.5v4.5h7V4.5M8 19.5v-5.5h8v5.5"/></symbol>
       <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19.5v-15M6.5 10 12 4.5l5.5 5.5"/></symbol>
@@ -102,6 +104,7 @@
           <button class="user-chip" id="user-chip" type="button">เข้าสู่ระบบ</button>
         </div>
       </header>
+      <div id="ann-banners"></div>
       <div id="demo-banner" class="banner" hidden>
         โหมดเดโม: แอดมินยังไม่ได้ตั้ง API key บัดดี้จะตอบได้แค่ข้อความตัวอย่าง
       </div>
@@ -182,7 +185,18 @@
             <div><label class="field-label" for="f-speechSelf">แทนตัวเองว่า</label><input class="input" id="f-speechSelf" name="speechSelf" maxlength="12" placeholder="ผม / ฉัน / เรา"></div>
             <div><label class="field-label" for="f-speechYou">เรียกผู้เล่นว่า</label><input class="input" id="f-speechYou" name="speechYou" maxlength="12" placeholder="คุณ / นาย / เธอ"></div>
           </div>
-          <label class="field-label" for="f-speechStyle">สไตล์การพูด</label><input class="input" id="f-speechStyle" name="speechStyle" maxlength="200" placeholder="เช่น พูดเร็ว ร่าเริง ชอบลงท้ายด้วย นะ">
+          <label class="field-label" for="f-speechStyle">สไตล์การพูด <small>(เขียนอิสระได้ทั้งน้ำเสียง คำลงท้าย และรูปแบบคำตอบ)</small></label>
+          <textarea class="input lab-area" id="f-speechStyle" name="speechStyle" rows="3" maxlength="600" placeholder="เช่น พูดเร็ว ร่าเริง ชอบลงท้ายด้วย นะ ตอบสั้นๆ 2-3 บรรทัด ใช้คำแสลงวัยรุ่น"></textarea>
+          <div class="counter" data-count="speechStyle"></div>
+          <label class="field-label" for="f-statusLine">บรรทัดสถานะ <small>(ไม่บังคับ บัดดี้จะขึ้นบรรทัดนี้ก่อนทุกคำตอบ แล้วเติมค่าให้ตรงกับเรื่อง)</small></label>
+          <input class="input" id="f-statusLine" name="statusLine" maxlength="200" placeholder="[วัน | เวลา | สถานที่]">
+          <div class="chip-row status-presets">
+            <button class="chip" type="button" data-status-preset="[📅 วัน | 🕒 เวลา | 📍 สถานที่]">วัน เวลา สถานที่</button>
+            <button class="chip" type="button" data-status-preset="[📍 สถานที่ | 🌤 อากาศ | 💭 อารมณ์ของ {{char}}]">สถานที่ อากาศ อารมณ์</button>
+            <button class="chip" type="button" data-status-preset="[❤ ความรู้สึกต่อ {{user}} | 👕 ชุดที่ใส่ | 🎯 สิ่งที่กำลังทำ]">สถานะตัวละคร</button>
+            <button class="chip" type="button" data-status-preset="[💭 ความคิดในใจของ {{char}}]">ความคิดในใจ</button>
+            <button class="chip" type="button" data-status-preset="">ไม่ใช้</button>
+          </div>
         </div>
         <div class="panel">
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>เรื่องราว <small>ใช้ {{user}} แทนผู้เล่น และ {{char}} แทนบัดดี้ได้</small></div>
@@ -279,6 +293,40 @@
             <summary><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>ดู System Prompt ฉบับเต็มที่ส่งให้ AI</summary>
             <pre id="prompt-preview-text">กดเปิดเพื่อโหลด...</pre>
           </details>
+        </div>
+        <div class="panel" id="ann-panel" hidden>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-megaphone"/></svg>ประกาศถึงทุกคน <small>(เฉพาะผู้พัฒนา · ทุกคนบนเว็บเห็น รวมคนที่ยังไม่ล็อกอิน)</small></div>
+          <form id="ann-form" autocomplete="off">
+            <label class="field-label" for="ann-title">หัวข้อ *</label>
+            <input class="input" id="ann-title" name="title" maxlength="80" required placeholder="เช่น อัปเดตใหม่! เกมไปไหนด้วยกัน">
+            <label class="field-label" for="ann-body">ข้อความ</label>
+            <textarea class="input lab-area" id="ann-body" name="body" rows="4" maxlength="1000" placeholder="รายละเอียดที่อยากบอกทุกคน"></textarea>
+            <div class="two">
+              <div><label class="field-label" for="ann-style">สไตล์</label>
+                <select class="input" id="ann-style" name="style">
+                  <option value="info">ข่าวทั่วไป</option><option value="event">กิจกรรม / อีเวนต์</option>
+                  <option value="update">อัปเดตใหม่</option><option value="warning">แจ้งเตือนสำคัญ</option>
+                </select></div>
+              <div><label class="field-label" for="ann-mode">แสดงเป็น</label>
+                <select class="input" id="ann-mode" name="mode">
+                  <option value="banner">แถบบนหน้าแรก</option><option value="popup">หน้าต่างเด้ง (เห็นครั้งเดียว)</option>
+                </select></div>
+            </div>
+            <div class="two">
+              <div><label class="field-label" for="ann-link">ลิงก์ <small>(ไม่บังคับ)</small></label><input class="input" id="ann-link" name="link" maxlength="300" placeholder="https://… หรือ /?buddy=…"></div>
+              <div><label class="field-label" for="ann-linkLabel">ข้อความปุ่ม</label><input class="input" id="ann-linkLabel" name="linkLabel" maxlength="30" placeholder="ดูเพิ่มเติม"></div>
+            </div>
+            <label class="field-label" for="ann-hours">แสดงนาน</label>
+            <select class="input" id="ann-hours" name="hours">
+              <option value="0">จนกว่าจะปิดเอง</option><option value="6">6 ชั่วโมง</option><option value="24">1 วัน</option>
+              <option value="72">3 วัน</option><option value="168">7 วัน</option><option value="720">30 วัน</option>
+            </select>
+            <div class="field-label">ตัวอย่าง</div>
+            <div id="ann-preview"></div>
+            <button class="btn btn-primary block" type="submit" style="margin-top:10px"><svg class="ico" aria-hidden="true"><use href="#i-megaphone"/></svg>ประกาศเลย</button>
+          </form>
+          <div class="field-label" style="margin-top:16px"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>ประกาศที่ผ่านมา</div>
+          <div id="ann-list"></div>
         </div>
         <div class="panel" id="admin-panel" hidden>
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg>แผงแอดมิน <small>(เฉพาะผู้พัฒนา)</small></div>

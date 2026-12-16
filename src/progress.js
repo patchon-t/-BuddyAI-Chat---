@@ -125,9 +125,9 @@ export async function getBonds(db, userId) {
   return out;
 }
 
-export async function addBond(db, userId, buddyId, delta) {
+export async function addBond(db, userId, buddyId, delta, step = BOND_STEP) {
   const before = await getBond(db, userId, buddyId);
-  const d = Math.max(-BOND_STEP, Math.min(BOND_STEP, Math.round(Number(delta) || 0)));
+  const d = Math.max(-step, Math.min(step, Math.round(Number(delta) || 0)));
   const after = Math.max(BOND_MIN, Math.min(BOND_MAX, before + d));
   if (after !== before) {
     await db.prepare(

@@ -167,6 +167,19 @@ const SCHEMA = [
     PRIMARY KEY (week, buddy_id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_weekly_week ON buddy_weekly(week, chats DESC)`,
+  `CREATE TABLE IF NOT EXISTS announcements (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    style TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    link_url TEXT NOT NULL DEFAULT '',
+    link_label TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER,
+    author TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS chat_memory (
     chat_id TEXT PRIMARY KEY,
     summary TEXT NOT NULL,

@@ -1,4 +1,4 @@
-// ตรวจและซ่อมรูปแบบคำตอบของบัดดี้ ให้ทุกส่วนเป็น *การกระทำ* หรือ "คำพูด" เสมอ
+// ตรวจและซ่อมรูปแบบคำตอบของบัดดี้ ให้ทุกส่วนเป็น *การกระทำ* "คำพูด" หรือ [บรรทัดสถานะ] เสมอ
 
 const SAFETY = /1323/;
 
@@ -7,6 +7,7 @@ export function normalize(text, charName) {
   let t = String(text || '');
   t = t.replace(/<think>[\s\S]*?<\/think>/gi, '');                 // ความคิดของโมเดลบางรุ่น
   t = t.replace(/[“”„‟«»]/g, '"').replace(/[‘’]/g, "'");
+  t = t.replace(/[【［]/g, '[').replace(/[】］]/g, ']');
   t = t.replace(/\*\*\*([^*]+)\*\*\*/g, '*$1*').replace(/\*\*([^*]+)\*\*/g, '*$1*');
   t = t.replace(/(^|\s)_([^_\n]+)_(?=\s|$)/g, '$1*$2*');
   t = t.replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/^\s*[-•]\s+/gm, '');
@@ -20,15 +21,15 @@ export function normalize(text, charName) {
     .join('\n');
 }
 
-// แยกบรรทัดเป็นชิ้น: action / quote / plain
+// แยกบรรทัดเป็นชิ้น: action / quote / status / plain
 function tokenize(line) {
   const out = [];
-  const re = /\*[^*]+\*|"[^"]*"/g;
+  const re = /\*[^*]+\*|"[^"]*"|\[[^\]\n]+\]/g;
   let last = 0;
   let m;
   while ((m = re.exec(line))) {
     if (m.index > last) out.push({ type: 'plain', text: line.slice(last, m.index) });
-    out.push({ type: m[0][0] === '*' ? 'action' : 'quote', text: m[0] });
+    out.push({ type: m[0][0] === '*' ? 'action' : m[0][0] === '[' ? 'status' : 'quote', text: m[0] });
     last = re.lastIndex;
   }
   if (last < line.length) out.push({ type: 'plain', text: line.slice(last) });
@@ -51,6 +52,19 @@ export function check(text) {
   const unbalanced = (text.match(/\*/g) || []).length % 2 === 1 || (text.match(/"/g) || []).length % 2 === 1;
   return { ok: lines.length > 0 && actions > 0 && stray === 0 && !unbalanced, actions, stray, unbalanced };
 }
+
+// แท็กค่าความสัมพันธ์ที่ AI ใส่ไว้บรรทัดแรก เช่น [rel +3] ดึงออกจากข้อความแล้วคืนเป็นตัวเลข (±REL_MAX)
+export const REL_MAX = 5;
+const REL_LINE = /^[ \t]*\[\s*(?:rel|relationship|ความสัมพันธ์)\s*[:：]?\s*([+-]?\s*\d+)\s*\][ \t]*$/gim;
+export function extractRel(text) {
+  let rel = null;
+  const out = String(text || '').replace(REL_LINE, (_, n) => {
+    if (rel === null) rel = Math.max(-REL_MAX, Math.min(REL_MAX, Number(n.replace(/\s/g, '')) || 0));
+    return '';
+  });
+  return { rel, text: out.split('\n').filter((l) => l.trim()).join('\n') };
+}
+export const relTag = (n) => (n ? `[rel ${n > 0 ? '+' : ''}${n}]\n` : '');
 
 export const isSafetyMessage = (text) => SAFETY.test(text);
 
@@ -95,7 +109,7 @@ export function forceFormat(text, charName) {
   });
 
   if (!lines.some((l) => /\*[^*]+\*/.test(l))) {
-    lines.unshift(`*${charName}นิ่งไปครู่หนึ่ง*`);
+    lines.splice(/^\[[^\]]+\]$/.test(lines[0] || '') ? 1 : 0, 0, `*${charName}นิ่งไปครู่หนึ่ง*`);
   }
   return lines.join('\n');
 }

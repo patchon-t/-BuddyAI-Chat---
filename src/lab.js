@@ -24,12 +24,12 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
 const LIMITS = {
   name: [1, 40], job: [1, 60], gender: [1, 20], tagline: [0, 150], creatorNote: [0, 500],
   publicInfo: [1, 3000], personality: [1, 15000], scene: [0, 1000], firstMessage: [1, 2000],
-  speechSelf: [0, 12], speechYou: [0, 12], speechStyle: [0, 200], systemPrompt: [0, 8000],
+  speechSelf: [0, 12], speechYou: [0, 12], speechStyle: [0, 600], statusLine: [0, 200], systemPrompt: [0, 8000],
 };
 const LABELS = {
   name: 'ชื่อบัดดี้', job: 'อาชีพ', gender: 'เพศ', tagline: 'คำโปรย', creatorNote: 'โน้ตจากผู้ปั้น',
   publicInfo: 'ข้อมูลสาธารณะ', personality: 'นิสัยใจคอ', scene: 'ฉากเปิด', firstMessage: 'ข้อความแรก',
-  speechSelf: 'สรรพนามแทนตัวเอง', speechYou: 'สรรพนามเรียกผู้เล่น', speechStyle: 'สไตล์การพูด', systemPrompt: 'System Prompt',
+  speechSelf: 'สรรพนามแทนตัวเอง', speechYou: 'สรรพนามเรียกผู้เล่น', speechStyle: 'สไตล์การพูด', statusLine: 'บรรทัดสถานะ', systemPrompt: 'System Prompt',
 };
 
 const clean = (v) => String(v ?? '').replace(/\r\n/g, '\n').replace(/[<>]/g, '').trim();
@@ -96,6 +96,7 @@ function rowToBuddy(row, creatorName) {
       self: d.speechSelf || (d.gender === 'หญิง' ? 'ฉัน' : 'ผม'),
       you: d.speechYou || 'คุณ',
       style: d.speechStyle || 'เป็นธรรมชาติตามนิสัย',
+      status: d.statusLine || '',
     },
     raw: d,
     updatedAt: row.updated_at,
