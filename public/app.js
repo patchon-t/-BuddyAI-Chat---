@@ -288,6 +288,9 @@ function openBuddy(id) {
   const prev = latestChatFor(b.id);
   $('#bm-continue').hidden = !prev;
   $('#bm-continue').dataset.chat = prev ? prev.id : '';
+  $('#bm-continue').className = `btn ${prev ? 'btn-primary' : 'btn-ghost'}`;
+  $('#bm-start').className = `btn ${prev ? 'btn-ghost' : 'btn-primary'}`;
+  $('#bm-start').textContent = prev ? '＋ แชทใหม่' : 'ทักบัดดี้ (เริ่มแชท)';
   $('#bm-start').dataset.id = b.id;
   $('#bm-share').dataset.id = b.id;
   $('#bm-share').hidden = b.userMade && b.visibility !== 'public';
@@ -690,13 +693,63 @@ async function refreshChats() {
 async function loadChatList() {
   $('#chat-list').innerHTML = '<p class="loading">กำลังโหลด…</p>';
   await refreshChats();
-  const rows = chats.map((c) => ({ c, b: buddies.find((x) => x.id === c.buddyId) })).filter((r) => r.b);
+  // 1 แถวต่อบัดดี้ 1 ตัว (แชทเรียงจากล่าสุดอยู่แล้ว แถวแรกของแต่ละบัดดี้คือแชทล่าสุด)
+  const groups = new Map();
+  for (const c of chats) {
+    const b = buddies.find((x) => x.id === c.buddyId);
+    if (!b) continue;
+    if (!groups.has(b.id)) groups.set(b.id, { b, latest: c, count: 0 });
+    groups.get(b.id).count++;
+  }
+  const rows = [...groups.values()];
   $('#chat-list').innerHTML = rows.length
-    ? rows.map(({ b, c }) => `<button class="chat-row" data-open="${c.id}" type="button">
+    ? rows.map(({ b, latest, count }) => `<button class="chat-row" data-open="${latest.id}" type="button">
           <div class="mini">${portrait(b, 'row')}</div>
-          <div class="txt"><div class="name">${esc(b.name)}</div><div class="last">${esc(fillVars(c.preview, b.name))}</div></div>
-          <time>${timeAgo(c.updatedAt)}</time></button>`).join('')
+          <div class="txt"><div class="name">${esc(b.name)}${count > 1 ? ` <span class="thread-count">${count} แชท</span>` : ''}</div>
+            <div class="last">${esc(fillVars(latest.preview, b.name))}</div></div>
+          <time>${timeAgo(latest.updatedAt)}</time></button>`).join('')
     : '<p class="empty">ยังไม่มีแชท ไปทักบัดดี้ที่ลานบัดดี้ได้เลย</p>';
+}
+
+// สลับแชทกับบัดดี้ตัวเดิม / เริ่มแชทใหม่ / ลบแชท (เปิดจากปุ่ม 🗂️ ในห้องแชท)
+async function openThreads() {
+  if (!current) return;
+  await refreshChats();
+  const b = current.buddy;
+  const list = chats.filter((c) => c.buddyId === b.id);
+  openInfoSheet(
+    `🗂️ แชทกับ ${esc(b.name)}`,
+    `<p class="hint">แชททุกเรื่องกับ ${esc(b.name)} อยู่ที่นี่ แต่ละแชทเป็นเรื่องแยกกัน ความสนิทใช้ร่วมกันทุกแชท</p>
+     <button class="btn btn-primary block" type="button" data-thread-new>＋ เริ่มแชทใหม่กับ ${esc(b.name)}</button>
+     <div class="thread-list">${list.map((c, i) => `
+       <div class="thread ${c.id === current.chat.id ? 'now' : ''}">
+         <button class="thread-main" type="button" data-thread-open="${c.id}">
+           <b>แชทที่ ${list.length - i}${c.id === current.chat.id ? ' · กำลังคุยอยู่' : ''}</b>
+           <span class="last">${esc(fillVars(c.preview, b.name))}</span>
+           <small>${timeAgo(c.updatedAt)}</small>
+         </button>
+         <button class="icon-btn" type="button" data-thread-del="${c.id}" aria-label="ลบแชทนี้" title="ลบแชทนี้">🗑️</button>
+       </div>`).join('')}</div>`,
+  );
+}
+
+async function deleteThread(id) {
+  if (!confirm('ลบแชทนี้ถาวร? ข้อความในแชทนี้จะหายทั้งหมด (ความสนิทไม่หาย)')) return;
+  try {
+    await api(`/api/chats/${id}`, { method: 'DELETE' });
+    chats = chats.filter((c) => c.id !== id);
+    if (current && current.chat.id === id) {
+      const next = chats.find((c) => c.buddyId === current.buddy.id);
+      $('#info-modal').hidden = true;
+      if (next) await openChat(next.id);
+      else show('chats');
+    } else {
+      openThreads();
+    }
+    toast('ลบแชทแล้ว');
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 
@@ -1007,24 +1060,58 @@ let gameBusy = false;
 
 async function openArcade() {
   if (!current) return;
-  try { arcadeGames = arcadeGames || (await api('/api/arcade/games')).games; } catch (e) { return toast(e.message); }
+  let hist = { sessions: [], stats: { total: { played: 0, won: 0 }, byGame: {} } };
+  try {
+    const [g, h] = await Promise.all([
+      arcadeGames ? { games: arcadeGames } : api('/api/arcade/games'),
+      api(`/api/arcade/sessions?buddyId=${encodeURIComponent(current.buddy.id)}`).catch(() => hist),
+    ]);
+    arcadeGames = g.games;
+    hist = h;
+  } catch (e) { return toast(e.message); }
   gameSession = null;
   const coins = me?.wallet?.coins ?? 0;
+  const { total, byGame } = hist.stats;
+  const playing = hist.sessions.filter((x) => x.status === 'playing');
+  const ended = hist.sessions.filter((x) => x.status !== 'playing');
+  const resultIcon = { won: '🏆', lost: '💔', playing: '⏳' };
+  const row = (x) => `<button class="hist-row" type="button" data-resume="${x.id}">
+      <span>${x.emoji} ${esc(x.name)}</span><small>${resultIcon[x.status] || ''} ${timeAgo(x.updatedAt)}</small></button>`;
   openInfoSheet(
     `🎮 ลานเกมบัดดี้ กับ ${esc(current.buddy.name)}`,
-    `<p class="hint">มีอยู่ 🪙 ${coins.toLocaleString()} · ${esc(current.buddy.name)} คุมเกมตามบุคลิกของตัวเอง เล่นจบหรือชนะได้ความสนิทเพิ่ม</p>
+    `<p class="hint">มีอยู่ 🪙 ${coins.toLocaleString()} · ${esc(current.buddy.name)} คุมเกมตามบุคลิกของตัวเอง เล่นจบหรือชนะได้ความสนิทเพิ่ม
+       ${total.played ? `<br>เล่นด้วยกันแล้ว ${total.played} เกม · ชนะ ${total.won} เกม` : ''}</p>
+     ${playing.length ? `<div class="field-label">⏳ เกมที่ยังเล่นค้างไว้</div><div class="hist-list">${playing.map(row).join('')}</div>` : ''}
      <div class="field-label">🎟️ เกมหลัก (ใช้เหรียญ)</div>
-     <div class="pick-grid two">${arcadeGames.map((g) => `
+     <div class="pick-grid two">${arcadeGames.map((g) => {
+       const st = byGame[g.id];
+       return `
        <button class="pick" type="button" data-start="${g.id}" ${coins < g.price ? 'disabled style="opacity:.45"' : ''}>
-         <span class="big">${g.emoji}</span>${esc(g.name)}<small>${esc(g.desc)}</small><small>🪙 ${g.price} · 💞 +${g.bond}</small></button>`).join('')}
+         <span class="big">${g.emoji}</span>${esc(g.name)}<small>${esc(g.desc)}</small><small>🪙 ${g.price} · 💞 +${g.bond}</small>
+         ${st ? `<small class="pick-stat">เล่น ${st.played} · ชนะ ${st.won}</small>` : ''}</button>`;
+     }).join('')}
      </div>
      <div class="field-label">🆓 เกมหาเหรียญ (ฟรี ได้เหรียญสูงสุดวันละ 20 ครั้ง)</div>
      <div class="pick-grid two">
        <button class="pick" type="button" data-game="rps"><span class="big">✊✋✌️</span>เป่ายิ้งฉุบ<small>ชนะ +3 🪙 · 💞 +1</small></button>
        <button class="pick" type="button" data-game="quiz"><span class="big">🧠</span>รู้จักบัดดี้แค่ไหน<small>ถูก +5 🪙 · 💞 +2</small></button>
-     </div><div id="game-area"></div>`,
+     </div>
+     ${ended.length ? `<details class="hist"><summary>📜 ประวัติเกมกับ ${esc(current.buddy.name)} (${ended.length})</summary>
+       <div class="hist-list">${ended.map(row).join('')}</div></details>` : ''}
+     <div id="game-area"></div>`,
   );
 }
+
+async function resumeGame(id) {
+  runGame(async () => {
+    const r = await api(`/api/arcade/session/${id}`);
+    return { session: r.session, wallet: me?.wallet };
+  });
+}
+
+const inputRow = (id, key, placeholder, label, max, dis) => `<div class="ask-row">
+    <input id="${id}" class="input" maxlength="${max}" placeholder="${placeholder}" data-enter ${dis}>
+    <button class="btn btn-primary" type="button" data-gsend="${key}" data-from="${id}" ${dis}>${label}</button></div>`;
 
 function gameArea(html) {
   const el = $('#game-area');
@@ -1053,7 +1140,7 @@ async function runGame(request) {
   try {
     const r = await request();
     gameSession = r.session;
-    setWallet(r.wallet);
+    if (r.wallet) setWallet(r.wallet);
     if (r.bond) onBond(r.bond);
     gameArea(renderSession(r.session));
   } catch (e) {
@@ -1115,6 +1202,32 @@ function renderSession(s, locked = false) {
         <div class="pick-grid one">${s.current.choices.map((c, i) => `<button class="pick" type="button" data-gplay='{"choice":${i}}' ${dis}>${esc(c)}</button>`).join('')}</div>`;
     }
     if (s.done) html += `<div class="game-note">🏁 ตอนจบ</div>${bubble(s.ending)}` + endBox('จบการผจญภัย 🗡️');
+  } else if (s.game === 'riddle') {
+    html = bubble(s.riddle) +
+      s.hints.map((h, i) => `<div class="game-note">💡 คำใบ้ ${i + 1}: ${esc(h)}</div>`).join('') +
+      s.guesses.map((g) => `<div class="game-note">${g.ok ? '✅' : '❌'} ทายว่า <b>${esc(g.text)}</b></div>`).join('');
+    if (!s.done) html += inputRow('riddle-guess', 'guess', `พิมพ์คำตอบ (ทายได้อีก ${s.guessesLeft} ครั้ง)`, 'ทาย', 100, dis);
+    else html += bubble(s.line) + `<div class="game-note">เฉลย: <b>${esc(s.answer)}</b></div>` + endBox(s.status === 'won' ? 'ไขปริศนาได้! 🧩' : 'ยอมแพ้ปริศนานี้ไปก่อน');
+  } else if (s.game === 'twenty') {
+    html = `<div class="game-note">หมวด: <b>${esc(s.category)}</b></div>${bubble(s.intro)}` +
+      s.qa.map((x, i) => `<div class="game-note">❓ ${i + 1}. ${esc(x.q)}</div>${bubble(`${x.a}${x.line ? ' · ' + x.line : ''}`)}`).join('') +
+      s.guesses.map((g) => `<div class="game-note">${g.ok ? '✅' : '❌'} ทายว่า <b>${esc(g.text)}</b></div>`).join('');
+    if (!s.done) {
+      if (s.questionsLeft > 0) html += inputRow('twenty-q', 'ask', `ถามใช่/ไม่ใช่ (เหลือ ${s.questionsLeft} ข้อ)`, 'ถาม', 200, dis);
+      html += inputRow('twenty-guess', 'guess', `ทายคำตอบ (เหลือ ${s.guessesLeft} ครั้ง)`, 'ทาย', 100, dis);
+    } else {
+      html += bubble(s.line) + `<div class="game-note">คำตอบ: <b>${esc(s.answer)}</b></div>` + endBox(s.status === 'won' ? 'ทายถูก! 🎭' : 'ครั้งหน้าเอาใหม่นะ');
+    }
+  } else if (s.game === 'story') {
+    html = `<div class="game-note">ธีม: ${esc(s.theme)}</div>${bubble(s.opening)}` +
+      s.turns.map((t, i) => `<div class="story-line mine"><small>ท่อนที่ ${i + 1} ของคุณ</small>${esc(t.user)}</div>${t.buddy ? bubble(t.buddy) : ''}`).join('');
+    if (!s.done) {
+      html += `<div class="game-note">ถึงตาคุณแต่งต่อ (ท่อนที่ ${s.turn}/${s.total}${s.turn === s.total ? ' · ท่อนสุดท้าย บัดดี้จะปิดเรื่องให้' : ''})</div>
+        <textarea id="story-line" class="input" rows="2" maxlength="${s.lineMax}" placeholder="แต่งต่ออีก 1–2 ประโยค" ${dis}></textarea>
+        <button class="btn btn-primary block" type="button" data-gsend="line" data-from="story-line" style="margin-top:8px" ${dis}>✍️ ส่งท่อนนี้</button>`;
+    } else {
+      html += `<div class="game-note">🏁 ตอนจบ</div>${bubble(s.ending)}` + endBox('นิทานเรื่องนี้จบแล้ว 📖');
+    }
   } else if (s.game === 'letter') {
     html = `<div class="letter mine"><div class="game-note">จดหมายของคุณ</div>${esc(s.letter)}</div>
       <div class="letter"><div class="game-note">💌 จดหมายตอบจาก ${esc(current.buddy.name)}</div>${esc(s.reply)}</div>` + endBox('ได้รับจดหมายแล้ว 💌');
@@ -1415,6 +1528,7 @@ function bindEvents() {
   $('#chat-bond').addEventListener('click', showBondInfo);
   $('#coin-chip').addEventListener('click', openCheckin);
   $('#chat-gift').addEventListener('click', openGifts);
+  $('#chat-threads').addEventListener('click', openThreads);
   $('#chat-arcade').addEventListener('click', openArcade);
   $('#info-body').addEventListener('click', (e) => {
     const t = e.target.closest('button');
@@ -1422,13 +1536,23 @@ function bindEvents() {
     if (t.id === 'do-checkin') doCheckin();
     else if (t.dataset.gift) sendGift(t.dataset.gift);
     else if (t.dataset.profile) openProfile(t.dataset.profile);
+    else if (t.dataset.threadOpen) {
+      $('#info-modal').hidden = true;
+      if (t.dataset.threadOpen !== current?.chat.id) openChat(t.dataset.threadOpen);
+    } else if (t.dataset.threadNew !== undefined) { $('#info-modal').hidden = true; startNewChat(current.buddy.id); }
+    else if (t.dataset.threadDel) deleteThread(t.dataset.threadDel);
     else if (t.dataset.openBuddy) {
       if (!buddies.some((b) => b.id === t.dataset.openBuddy)) return toast('บัดดี้ตัวนี้เปิดดูไม่ได้');
       $('#info-modal').hidden = true;
       openBuddy(t.dataset.openBuddy);
     } else if (t.dataset.shareProfile) shareLink(`${location.origin}/?user=${encodeURIComponent(t.dataset.shareProfile)}`, `@${t.dataset.shareProfile} บน Buddy AI`);
     else if (t.dataset.editProfile !== undefined) { $('#info-modal').hidden = true; closeModal(); show('settings'); }
-    else if (t.dataset.start) startPaidGame(t.dataset.start);
+    else if (t.dataset.resume) resumeGame(t.dataset.resume);
+    else if (t.dataset.gsend) {
+      const v = $(`#${t.dataset.from}`)?.value.trim();
+      if (!v) return toast('พิมพ์ก่อนนะ');
+      playTurn({ [t.dataset.gsend]: v });
+    } else if (t.dataset.start) startPaidGame(t.dataset.start);
     else if (t.dataset.gplay) playTurn(JSON.parse(t.dataset.gplay));
     else if (t.dataset.ask !== undefined) {
       const q = $('#mystery-q').value.trim();
@@ -1445,6 +1569,7 @@ function bindEvents() {
   });
   $('#info-body').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.id === 'mystery-q') { e.preventDefault(); document.querySelector('[data-ask]')?.click(); }
+    if (e.key === 'Enter' && e.target.matches('input[data-enter]') && !e.isComposing) { e.preventDefault(); e.target.nextElementSibling?.click(); }
   });
   $('#info-modal').addEventListener('click', (e) => {
     if (e.target.closest('[data-close-info]') || e.target === e.currentTarget) $('#info-modal').hidden = true;
