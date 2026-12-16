@@ -112,6 +112,18 @@ const SCHEMA = [
     plays INTEGER NOT NULL,
     PRIMARY KEY (user_id, day)
   )`,
+  `CREATE TABLE IF NOT EXISTS arcade_sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    buddy_id TEXT NOT NULL,
+    game TEXT NOT NULL,
+    day TEXT NOT NULL,
+    state TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_arcade_user_day ON arcade_sessions(user_id, day)`,
   `CREATE TABLE IF NOT EXISTS chat_memory (
     chat_id TEXT PRIMARY KEY,
     summary TEXT NOT NULL,
