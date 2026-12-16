@@ -8,7 +8,7 @@ const clean = (v) => String(v ?? '').replace(/\r\n/g, '\n').replace(/\n{3,}/g, '
 /* ---------- คำสั่งลัด ---------- */
 export const SHORTCUT_MAX = 30;
 export const SHORTCUT_TEXT_MAX = 1000;
-const NAME_RE = /^[\p{L}\p{M}\p{N}_-]{1,20}$/u;
+const NAME_RE = /^[\p{L}\p{M}\p{N}_-]+(?: [\p{L}\p{M}\p{N}_-]+)*$/u;
 const SC_ID_RE = /^[a-f0-9]{24}$/;
 
 // ตัวอย่างให้กดเพิ่มทีเดียว (แก้ภายหลังได้)
@@ -19,9 +19,9 @@ export const SHORTCUT_EXAMPLES = [
 ];
 
 function validShortcut(body) {
-  const name = clean(body?.name).replace(/^\/+/, '');
+  const name = clean(body?.name).replace(/^\/+/, '').replace(/\s+/g, ' ').trim();
   const text = clean(body?.text);
-  if (!NAME_RE.test(name)) throw httpError(400, 'ชื่อคำสั่งลัดใช้ตัวอักษร ตัวเลข _ หรือ - ได้ 1–20 ตัว (ไม่มีเว้นวรรค)');
+  if (name.length > 20 || !NAME_RE.test(name)) throw httpError(400, 'ชื่อปุ่มคำสั่งลัดใช้ตัวอักษร ตัวเลข เว้นวรรค _ หรือ - ได้ 1–20 ตัว');
   if (!text) throw httpError(400, 'ใส่ข้อความของคำสั่งลัดด้วย');
   if (text.length > SHORTCUT_TEXT_MAX) throw httpError(400, `ข้อความยาวได้ไม่เกิน ${SHORTCUT_TEXT_MAX} ตัวอักษร`);
   return { name, text };
@@ -47,7 +47,7 @@ export async function createShortcut(db, userId, body) {
   const { name, text } = validShortcut(body);
   const { n } = await db.prepare('SELECT COUNT(*) AS n FROM shortcuts WHERE user_id = ?').bind(userId).first();
   if (n >= SHORTCUT_MAX) throw httpError(400, `สร้างคำสั่งลัดได้สูงสุด ${SHORTCUT_MAX} อัน`);
-  if (await nameTaken(db, userId, name)) throw httpError(409, `มีคำสั่งลัด /${name} อยู่แล้ว`);
+  if (await nameTaken(db, userId, name)) throw httpError(409, `มีคำสั่งลัด "${name}" อยู่แล้ว`);
   const id = newId();
   await db
     .prepare('INSERT INTO shortcuts (id, user_id, name, text, created_at) VALUES (?, ?, ?, ?, ?)')
@@ -59,7 +59,7 @@ export async function createShortcut(db, userId, body) {
 export async function updateShortcut(db, userId, id, body) {
   if (!SC_ID_RE.test(String(id || ''))) throw httpError(404, 'ไม่พบคำสั่งลัดนี้');
   const { name, text } = validShortcut(body);
-  if (await nameTaken(db, userId, name, id)) throw httpError(409, `มีคำสั่งลัด /${name} อยู่แล้ว`);
+  if (await nameTaken(db, userId, name, id)) throw httpError(409, `มีคำสั่งลัด "${name}" อยู่แล้ว`);
   const r = await db
     .prepare('UPDATE shortcuts SET name = ?, text = ? WHERE id = ? AND user_id = ?')
     .bind(name, text, id, userId)

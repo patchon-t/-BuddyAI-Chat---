@@ -75,6 +75,6 @@ export async function claimAd(db, userId, token) {
     .bind(t, token, userId)
     .run();
   if (!r.meta?.changes) throw httpError(409, 'รับเหรียญจากโฆษณานี้ไปแล้ว');
-  await addCoins(db, userId, AD_REWARD);
+  await addCoins(db, userId, AD_REWARD, 'ดูโฆษณา');
   return { reward: AD_REWARD };
 }

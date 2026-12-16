@@ -1,5 +1,6 @@
 // แอดมินจัดการเหรียญของผู้ใช้: ให้ ยึด หรือตั้งยอดใหม่ ทุกครั้งมีบันทึกย้อนหลัง
 import { newId, now } from './db.js';
+import { logCoins } from './economy.js';
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
@@ -60,6 +61,7 @@ export async function adjustCoins(db, admin, body) {
       .prepare('INSERT INTO coin_admin_log (id, admin_id, user_id, action, amount, before, after, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(newId(), admin.id, target.id, action, amount, before, after, reason, now()),
   ]);
+  await logCoins(db, target.id, after - before, `แอดมินปรับเหรียญ${reason ? ': ' + reason : ''}`);
   return { username: target.username, displayName: target.display_name, action, amount, before, after };
 }
 

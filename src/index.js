@@ -13,9 +13,10 @@ import {
   getChatCounts, nextBadge, scoreMessage,
 } from './progress.js';
 import {
-  ARCADE_REWARD_PER_DAY, CHECKIN_REWARDS, GIFTS, GIFTS_PER_DAY, answerQuiz, buyGift, checkIn, findGift, getWallet,
-  playRps, quizQuestion,
+  ARCADE_REWARD_PER_DAY, CHECKIN_REWARDS, GIFTS, GIFTS_PER_DAY, arcadeReward, buyGift, checkIn, coinHistory, findGift, getWallet,
+  playRps,
 } from './economy.js';
+import { answerQuizRound, newQuizRound } from './quiz.js';
 import { adjustCoins, coinLog, listWallets } from './admin-coins.js';
 import { WALLET_PEEK_COST, peekWallet, suggestReplies, suggestStatus, walletHistory } from './buddy-extras.js';
 import { SHORTCUT_EXAMPLES, SHORTCUT_MAX, createBug, createShortcut, deleteBug, deleteShortcut, listBugs, listShortcuts, setBugStatus, updateShortcut } from './extras.js';
@@ -321,13 +322,42 @@ async function handleApi(request, env, url) {
     const body = method === 'POST' ? await readJson(request) : {};
     const buddy = await getBuddy(db, env, user, body.buddyId || url.searchParams.get('buddyId'));
     if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
-    if (game === 'quiz' && method === 'GET') return json(quizQuestion(buddy));
+    if (game === 'quiz' && method === 'GET') return json(await newQuizRound(db, env, user, buddy));
     if (method !== 'POST') throw httpError(405, 'ไม่รองรับ');
     const out = game === 'rps'
       ? await playRps(db, user.id, body.pick)
-      : await answerQuiz(db, user.id, buddy, body.field, body.choice);
+      : await answerQuizRound(db, user, buddy, body.round, body.choice, (c) => arcadeReward(db, user.id, c, `ตอบถูกเกมรู้จัก ${buddy.name}`));
     const bond = out.bond ? await addBond(db, user.id, buddy.id, out.bond) : null;
     return json({ ...out, bond, wallet: await getWallet(db, user.id) });
+  }
+
+  // ประวัติเหรียญ (ได้รับ / ใช้ไป)
+  if (path === '/api/wallet/history' && method === 'GET') {
+    const kind = url.searchParams.get('kind');
+    return json({ ...(await coinHistory(db, user.id, kind, url.searchParams.get('before'))), wallet: await getWallet(db, user.id) });
+  }
+
+  // ระดับการคุยแยกตามบัดดี้
+  if (path === '/api/buddy-levels' && method === 'GET') {
+    const { results } = await db.prepare('SELECT buddy_id, level FROM buddy_levels WHERE user_id = ?').bind(user.id).all();
+    return json({ levels: Object.fromEntries(results.map((r) => [r.buddy_id, r.level])), defaultLevel: user.level });
+  }
+  const levelMatch = path.match(/^\/api\/buddies\/([a-z0-9_]{2,40})\/level$/);
+  if (levelMatch && method === 'PUT') {
+    const buddy = await getBuddy(db, env, user, levelMatch[1]);
+    if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+    const body = await readJson(request);
+    if (body.level === null) {
+      await db.prepare('DELETE FROM buddy_levels WHERE user_id = ? AND buddy_id = ?').bind(user.id, buddy.id).run();
+      return json({ level: user.level, own: false });
+    }
+    const lv = Number(body.level);
+    if (!LEVELS[lv]) throw httpError(400, 'ระดับการคุยไม่ถูกต้อง');
+    await db
+      .prepare('INSERT INTO buddy_levels (user_id, buddy_id, level) VALUES (?, ?, ?) ON CONFLICT(user_id, buddy_id) DO UPDATE SET level = excluded.level')
+      .bind(user.id, buddy.id, lv)
+      .run();
+    return json({ level: lv, own: true });
   }
 
   // ---------- ตัวตนของผู้เล่น ----------
@@ -484,7 +514,7 @@ async function handleApi(request, env, url) {
     const custom = await customPrompts(db, buddy);
     const persona = await getActivePersona(db, user.id);
     custom.persona = personaSection(persona);
-    return json({ prompt: buildSystemPrompt(buddy, persona?.name || user.display_name, user.level, custom) });
+    return json({ prompt: buildSystemPrompt(buddy, persona?.name || user.display_name, await levelFor(db, user, buddy.id), custom) });
   }
 
   // ---------- แชท ----------
@@ -656,6 +686,12 @@ async function handleApi(request, env, url) {
 
 /* ---------- สร้างคำตอบของบัดดี้ ---------- */
 
+// ระดับการคุยของบัดดี้ตัวนี้ (ถ้าไม่ได้ตั้งแยก ใช้ระดับหลักของบัญชี)
+async function levelFor(db, user, buddyId) {
+  const r = await db.prepare('SELECT level FROM buddy_levels WHERE user_id = ? AND buddy_id = ?').bind(user.id, buddyId).first();
+  return r?.level || user.level;
+}
+
 async function replyAndSave(db, env, user, buddy, chatId, opts = {}) {
   const { results } = await db
     .prepare('SELECT role, content FROM messages WHERE chat_id = ? AND id != ? ORDER BY id DESC LIMIT ?')
@@ -669,7 +705,7 @@ async function replyAndSave(db, env, user, buddy, chatId, opts = {}) {
   custom.bond = bondPromptSection(await getBond(db, user.id, buddy.id), userName);
   custom.memory = memorySection((await loadMemory(db, chatId)).summary, buddy.name, userName);
   custom.hint = opts.hint || '';
-  const reply = await generateReply(env, buddy, userName, user.level, history, results.length === MAX_HISTORY, custom);
+  const reply = await generateReply(env, buddy, userName, await levelFor(db, user, buddy.id), history, results.length === MAX_HISTORY, custom);
   // ค่าความสัมพันธ์: เก็บเป็นแท็กบรรทัดแรกของข้อความ หน้าเว็บแสดงเป็นป้ายเหนือคำตอบ
   let bond;
   let shown = opts.keepRel || 0;

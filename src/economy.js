@@ -1,6 +1,5 @@
 // เฟส 5: เหรียญบัดดี้ (🪙) — เช็กอินรายวัน ของขวัญให้บัดดี้ และ Buddy Arcade
 import { now } from './db.js';
-import { BUDDIES } from './buddies.js';
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
@@ -25,7 +24,39 @@ export async function getWallet(db, userId) {
 }
 
 // เปลี่ยนจำนวนเหรียญ (ติดลบไม่ได้) — คืนยอดใหม่
-export async function addCoins(db, userId, amount) {
+// บันทึกประวัติเหรียญ (ให้ผู้ใช้ดูย้อนหลังได้)
+export async function logCoins(db, userId, amount, reason) {
+  if (!amount) return;
+  await db
+    .prepare('INSERT INTO coin_ledger (user_id, amount, reason, created_at) VALUES (?, ?, ?, ?)')
+    .bind(userId, Math.round(amount), String(reason || (amount > 0 ? 'ได้รับเหรียญ' : 'ใช้เหรียญ')).slice(0, 120), now())
+    .run();
+}
+
+export const COIN_HISTORY_PAGE = 30;
+
+export async function coinHistory(db, userId, kind, before) {
+  const cond = kind === 'in' ? 'AND amount > 0' : kind === 'out' ? 'AND amount < 0' : '';
+  const cursor = Number(before) > 0 ? Number(before) : null;
+  const { results } = await db
+    .prepare(`SELECT id, amount, reason, created_at FROM coin_ledger WHERE user_id = ? ${cond} ${cursor ? 'AND id < ?' : ''}
+              ORDER BY id DESC LIMIT ${COIN_HISTORY_PAGE + 1}`)
+    .bind(...(cursor ? [userId, cursor] : [userId]))
+    .all();
+  const more = results.length > COIN_HISTORY_PAGE;
+  const rows = results.slice(0, COIN_HISTORY_PAGE);
+  const sums = await db
+    .prepare('SELECT COALESCE(SUM(CASE WHEN amount > 0 THEN amount END), 0) AS got, COALESCE(-SUM(CASE WHEN amount < 0 THEN amount END), 0) AS spent FROM coin_ledger WHERE user_id = ?')
+    .bind(userId)
+    .first();
+  return {
+    items: rows.map((r) => ({ id: r.id, amount: r.amount, reason: r.reason, createdAt: r.created_at })),
+    more,
+    totals: { got: sums?.got || 0, spent: sums?.spent || 0 },
+  };
+}
+
+export async function addCoins(db, userId, amount, reason) {
   if (amount < 0) {
     const r = await db
       .prepare('UPDATE wallets SET coins = coins + ? WHERE user_id = ? AND coins >= ?')
@@ -41,6 +72,7 @@ export async function addCoins(db, userId, amount) {
       .bind(userId, amount)
       .run();
   }
+  await logCoins(db, userId, amount, reason);
   return (await getWallet(db, userId)).coins;
 }
 
@@ -61,6 +93,7 @@ export async function checkIn(db, userId) {
     )
     .bind(userId, reward, w.today, streak)
     .run();
+  await logCoins(db, userId, reward, `เช็กอินรายวัน (วันที่ ${((streak - 1) % CHECKIN_REWARDS.length) + 1})`);
   return { reward, streak, coins: w.coins + reward };
 }
 
@@ -82,7 +115,7 @@ export async function buyGift(db, userId, buddyId, gift) {
   const day = thaiDay();
   const row = await db.prepare('SELECT n FROM gift_log WHERE user_id = ? AND buddy_id = ? AND day = ?').bind(userId, buddyId, day).first();
   if ((row?.n || 0) >= GIFTS_PER_DAY) throw httpError(429, `วันนี้ให้ของขวัญบัดดี้ตัวนี้ครบ ${GIFTS_PER_DAY} ครั้งแล้ว`);
-  const coins = await addCoins(db, userId, -gift.price);
+  const coins = await addCoins(db, userId, -gift.price, `ให้ของขวัญ ${gift.name}`);
   await db
     .prepare(
       `INSERT INTO gift_log (user_id, buddy_id, day, n) VALUES (?, ?, ?, 1)
@@ -97,7 +130,7 @@ export async function buyGift(db, userId, buddyId, gift) {
 
 export const ARCADE_REWARD_PER_DAY = 20; // ได้เหรียญจากการชนะสูงสุด 20 ครั้งต่อวัน
 
-async function arcadeReward(db, userId, coins) {
+export async function arcadeReward(db, userId, coins, reason = 'ชนะมินิเกม') {
   const day = thaiDay();
   const row = await db.prepare('SELECT plays FROM arcade_log WHERE user_id = ? AND day = ?').bind(userId, day).first();
   const plays = row?.plays || 0;
@@ -109,7 +142,7 @@ async function arcadeReward(db, userId, coins) {
     )
     .bind(userId, day)
     .run();
-  await addCoins(db, userId, coins);
+  await addCoins(db, userId, coins, reason);
   return { coins, left: ARCADE_REWARD_PER_DAY - plays - 1 };
 }
 
@@ -122,43 +155,6 @@ export async function playRps(db, userId, pick) {
   const keys = Object.keys(RPS);
   const buddyPick = keys[crypto.getRandomValues(new Uint32Array(1))[0] % 3];
   const result = pick === buddyPick ? 'draw' : BEATS[pick] === buddyPick ? 'win' : 'lose';
-  const reward = result === 'win' ? await arcadeReward(db, userId, 3) : { coins: 0 };
+  const reward = result === 'win' ? await arcadeReward(db, userId, 3, 'ชนะเป่ายิ้งฉุบ') : { coins: 0 };
   return { game: 'rps', pick, buddyPick, emoji: RPS[pick], buddyEmoji: RPS[buddyPick], result, reward, bond: result === 'win' ? 1 : 0 };
-}
-
-// ทายใจบัดดี้: คำถามจากข้อมูลจริงของบัดดี้ ตัวเลือกหลอกมาจากบัดดี้ตัวอื่น
-const QUIZ = [
-  { field: 'job', q: (b) => `${b.name} ทำอาชีพอะไร`, get: (b) => b.job },
-  { field: 'age', q: (b) => `${b.name} อายุเท่าไหร่`, get: (b) => `${b.age} ปี` },
-  { field: 'self', q: (b) => `${b.name} แทนตัวเองว่าอะไร`, get: (b) => b.speech?.self },
-  { field: 'tag', q: (b) => `ข้อไหนคือแท็กของ ${b.name}`, get: (b) => b.tags?.[0] },
-];
-const POOL = {
-  job: ['นักเขียน', 'บาริสต้า', 'หมอ', 'นักดนตรี', 'ช่างภาพ', 'นักบิน', 'เชฟ', 'ครู', 'นักสืบ', 'โปรแกรมเมอร์'],
-  age: ['19 ปี', '21 ปี', '23 ปี', '25 ปี', '27 ปี', '30 ปี', '35 ปี', '120 ปี'],
-  self: ['ผม', 'ฉัน', 'เรา', 'ข้า', 'พี่', 'เค้า', 'หนู', 'อั๊ว'],
-  tag: ['#ร่าเริง', '#เย็นชา', '#ขี้อ้อน', '#ลึกลับ', '#สายฮา', '#นักสู้', '#อบอุ่น', '#ขี้หึง'],
-};
-
-function shuffle(a) {
-  const r = crypto.getRandomValues(new Uint32Array(a.length));
-  return a.map((x, i) => [r[i], x]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
-}
-
-export function quizQuestion(buddy) {
-  const usable = QUIZ.filter((x) => x.get(buddy));
-  const item = usable[crypto.getRandomValues(new Uint32Array(1))[0] % usable.length];
-  const answer = String(item.get(buddy));
-  const others = BUDDIES.map((b) => item.get(b)).filter(Boolean).map(String);
-  const wrong = shuffle([...new Set([...others, ...POOL[item.field]])].filter((x) => x !== answer)).slice(0, 3);
-  return { game: 'quiz', field: item.field, question: item.q(buddy), choices: shuffle([answer, ...wrong]) };
-}
-
-export async function answerQuiz(db, userId, buddy, field, choice) {
-  const item = QUIZ.find((x) => x.field === field);
-  if (!item || !item.get(buddy)) throw httpError(400, 'ไม่พบคำถามนี้');
-  const answer = String(item.get(buddy));
-  const correct = String(choice) === answer;
-  const reward = correct ? await arcadeReward(db, userId, 5) : { coins: 0 };
-  return { game: 'quiz', correct, answer, reward, bond: correct ? 2 : 0 };
 }

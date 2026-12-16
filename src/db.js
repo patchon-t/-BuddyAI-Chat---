@@ -254,6 +254,34 @@ const SCHEMA = [
     expires_at INTEGER,
     author TEXT NOT NULL
   )`,
+  // ประวัติเหรียญ: ทุกครั้งที่ได้หรือใช้เหรียญ (amount บวก = ได้รับ, ลบ = ใช้)
+  `CREATE TABLE IF NOT EXISTS coin_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_coin_ledger ON coin_ledger(user_id, id DESC)`,
+  // ระดับการคุยแยกตามบัดดี้ (ไม่มีแถว = ใช้ระดับหลักของบัญชี)
+  `CREATE TABLE IF NOT EXISTS buddy_levels (
+    user_id TEXT NOT NULL,
+    buddy_id TEXT NOT NULL,
+    level INTEGER NOT NULL,
+    PRIMARY KEY (user_id, buddy_id)
+  )`,
+  // คำถามเกม "รู้จักบัดดี้แค่ไหน" ที่ AI สร้าง (เก็บไว้ตรวจคำตอบและกันคำถามซ้ำ)
+  `CREATE TABLE IF NOT EXISTS quiz_rounds (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    buddy_id TEXT NOT NULL,
+    question TEXT NOT NULL,
+    choices TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    answered INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_quiz_rounds ON quiz_rounds(user_id, buddy_id, created_at DESC)`,
   `CREATE TABLE IF NOT EXISTS chat_memory (
     chat_id TEXT PRIMARY KEY,
     summary TEXT NOT NULL,
@@ -263,6 +291,29 @@ const SCHEMA = [
 ];
 
 let ready = null;
+
+// ลบบัดดี้เดโมเดิม 6 ตัวและข้อมูลทั้งหมดที่ผูกกับตัวเหล่านั้น (ทำซ้ำได้ ไม่มีผลถ้าลบไปแล้ว)
+const DEMO_IDS = ['tham', 'ploysai', 'ken', 'lalin', 'akin', 'phop'];
+const DEMO_TABLES = ['reports', 'buddy_stats', 'chat_quota', 'bonds', 'wallet_peeks', 'gift_log', 'arcade_sessions',
+  'buddy_likes', 'buddy_reviews', 'buddy_weekly', 'buddy_levels', 'quiz_rounds'];
+
+async function removeDemoBuddies(db) {
+  const marks = DEMO_IDS.map(() => '?').join(', ');
+  const has = await db.prepare(`SELECT 1 FROM chats WHERE buddy_id IN (${marks}) LIMIT 1`).bind(...DEMO_IDS).first();
+  const hasBond = await db.prepare(`SELECT 1 FROM bonds WHERE buddy_id IN (${marks}) LIMIT 1`).bind(...DEMO_IDS).first();
+  if (!has && !hasBond) return;
+  const chatSel = `SELECT id FROM chats WHERE buddy_id IN (${marks})`;
+  const stmts = [
+    db.prepare(`DELETE FROM messages WHERE chat_id IN (${chatSel})`).bind(...DEMO_IDS),
+    db.prepare(`DELETE FROM chat_memory WHERE chat_id IN (${chatSel})`).bind(...DEMO_IDS),
+    db.prepare(`DELETE FROM chats WHERE buddy_id IN (${marks})`).bind(...DEMO_IDS),
+    db.prepare(`DELETE FROM prompts WHERE scope IN (${marks})`).bind(...DEMO_IDS.map((id) => `buddy:${id}`)),
+  ];
+  for (const t of DEMO_TABLES) {
+    stmts.push(db.prepare(`DELETE FROM ${t} WHERE buddy_id IN (${marks})`).bind(...DEMO_IDS));
+  }
+  await db.batch(stmts);
+}
 
 export function ensureSchema(db) {
   if (!db) {
@@ -280,6 +331,7 @@ export function ensureSchema(db) {
       // เหตุผลที่ AI ไม่ให้ผ่าน (บัดดี้ที่รอแอดมินตรวจ)
       try { await db.prepare("ALTER TABLE buddies ADD COLUMN review_note TEXT NOT NULL DEFAULT ''").run(); } catch {}
       await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
+      await removeDemoBuddies(db);
     })().catch((err) => {
       ready = null;
       throw err;

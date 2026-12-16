@@ -302,11 +302,11 @@ const THEMES = ['ตามหาสมบัติในป่าลึกลั
 
 /* ---------- ตัวจัดการเกม ---------- */
 
-async function chargeGame(db, userId, game) {
+async function chargeGame(db, userId, game, buddy) {
   const day = thaiDay();
   const row = await db.prepare('SELECT COUNT(*) AS n FROM arcade_sessions WHERE user_id = ? AND day = ?').bind(userId, day).first();
   if ((row?.n || 0) >= GAMES_PER_DAY) throw httpError(429, `วันนี้เล่นเกมครบ ${GAMES_PER_DAY} ครั้งแล้ว พรุ่งนี้มาเล่นใหม่นะ`);
-  await addCoins(db, userId, -game.price);
+  await addCoins(db, userId, -game.price, `เล่นเกม ${game.name}${buddy ? ' กับ ' + buddy.name : ''}`);
 }
 
 async function save(db, s) {
@@ -388,7 +388,7 @@ export async function startGame(db, env, user, buddy, gameId, body = {}) {
   }
   const activity = game.id === 'together' ? findActivity(body.activity) : null;
   if (game.id === 'together' && !activity) throw httpError(400, 'เลือกกิจกรรมก่อน');
-  await chargeGame(db, user.id, game);
+  await chargeGame(db, user.id, game, buddy);
   let state;
   try {
     if (game.id === 'mind') state = await startMind(env, buddy, userName);
@@ -425,7 +425,7 @@ export async function startGame(db, env, user, buddy, gameId, body = {}) {
     }
   } catch (e) {
     // สร้างเกมไม่สำเร็จ: คืนเหรียญ
-    await addCoins(db, user.id, game.price);
+    await addCoins(db, user.id, game.price, `คืนเหรียญเกม ${game.name} (บัดดี้เตรียมเกมไม่ทัน)`);
     console.error('arcade start', game.id, e);
     throw httpError(503, 'บัดดี้ยังเตรียมเกมไม่ทัน ลองใหม่อีกครั้งนะ (คืนเหรียญให้แล้ว)');
   }

@@ -108,7 +108,7 @@ export async function peekWallet(db, env, user, buddy, chatId) {
     data = cleanWallet(raw);
     if (!data.items.length) throw httpError(503, 'ส่องกระเป๋าไม่สำเร็จ ลองใหม่อีกครั้ง (ยังไม่หักเหรียญ)');
   }
-  const left = await addCoins(db, user.id, -WALLET_PEEK_COST);
+  const left = await addCoins(db, user.id, -WALLET_PEEK_COST, `ส่องกระเป๋าเงิน ${buddy.name}`);
   const id = newId();
   const t = now();
   await db
@@ -178,7 +178,7 @@ export async function suggestReplies(db, env, user, buddy, chatId) {
     if (options.length < 2) throw httpError(503, 'คิดคำตอบไม่สำเร็จ ลองใหม่อีกครั้ง (ยังไม่หักเหรียญ/สิทธิ์)');
   }
   let coins;
-  if (!free) coins = await addCoins(db, user.id, -SUGGEST_COST);
+  if (!free) coins = await addCoins(db, user.id, -SUGGEST_COST, `ช่วยคิดคำตอบ (คุยกับ ${buddy.name})`);
   await db
     .prepare('INSERT INTO suggest_uses (id, user_id, day, free, created_at) VALUES (?, ?, ?, ?, ?)')
     .bind(newId(), user.id, thaiDay(), free ? 1 : 0, now())

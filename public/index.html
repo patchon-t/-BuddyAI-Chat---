@@ -299,11 +299,11 @@
           <div id="persona-list"></div>
         </div>
         <div class="panel">
-          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>ระดับการคุย <small>(ใช้กับบัดดี้ทุกตัว)</small></div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>ระดับการคุย <small>(ค่าเริ่มต้น · ตั้งแยกแต่ละบัดดี้ได้ที่ปุ่มระดับในห้องแชท)</small></div>
           <div id="level-options" class="level-options"></div>
         </div>
         <div class="panel" id="shortcut-panel">
-          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-command"/></svg>คำสั่งลัดของฉัน <small>(พิมพ์ /ชื่อ ในช่องแชท หรือกดปุ่ม + แล้วเลือก)</small></div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-command"/></svg>คำสั่งลัดของฉัน <small>(เป็นปุ่มในห้องแชท ข้างปุ่ม "เล่นเป็น" กดแล้วข้อความจะต่อท้ายสิ่งที่พิมพ์ไว้ทันที)</small></div>
           <div id="sc-list" class="sc-list"></div>
           <form id="sc-form" class="sc-form" autocomplete="off">
             <div class="sc-name"><span>/</span><input id="sc-name" class="input" maxlength="20" placeholder="ชื่อ เช่น กอด" required></div>
@@ -455,12 +455,19 @@
       <div class="chat-scroll" id="chat-scroll">
         <div id="chat-messages" class="messages"></div>
       </div>
-      <div class="persona-bar"><button type="button" class="persona-chip" id="persona-chip"></button></div>
-      <div class="sc-suggest" id="sc-suggest" hidden></div>
+      <div class="persona-bar" id="quick-bar">
+        <button type="button" class="persona-chip" id="persona-chip"></button>
+        <button type="button" class="persona-chip level-chip" id="chat-level" aria-label="ระดับการคุยกับบัดดี้ตัวนี้"></button>
+        <span class="qb-sep" aria-hidden="true"></span>
+        <div class="quick-row" id="quick-row" role="toolbar" aria-label="ปุ่มลัด">
+          <button class="qb" id="insert-action" type="button"><svg class="ico" aria-hidden="true"><use href="#i-asterisk"/></svg>การกระทำ</button>
+          <button class="qb" id="insert-emph" type="button"><svg class="ico" aria-hidden="true"><use href="#i-quote"/></svg>ตัวเน้น</button>
+          <span class="qb-group" id="qb-shortcuts"></span>
+          <button class="qb qb-add" id="qb-manage" type="button" aria-label="เพิ่มหรือแก้ปุ่มคำสั่งลัด"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>คำสั่งลัด</button>
+        </div>
+      </div>
       <div class="reply-opts" id="reply-opts" hidden></div>
       <div class="plus-tray" id="plus-tray" hidden>
-        <button class="tool" id="insert-action" type="button"><span class="tool-ico"><svg class="ico" aria-hidden="true"><use href="#i-asterisk"/></svg></span>การกระทำ</button>
-        <button class="tool" id="insert-emph" type="button"><span class="tool-ico"><svg class="ico" aria-hidden="true"><use href="#i-quote"/></svg></span>ตัวเน้น</button>
         <button class="tool" id="tool-shortcuts" type="button"><span class="tool-ico"><svg class="ico" aria-hidden="true"><use href="#i-command"/></svg></span>คำสั่งลัด</button>
         <button class="tool" id="tool-suggest" type="button"><span class="tool-ico"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg></span>ช่วยคิดคำตอบ<small class="cost" id="suggest-cost"></small></button>
         <button class="tool" id="tool-wallet" type="button"><span class="tool-ico"><svg class="ico" aria-hidden="true"><use href="#i-wallet"/></svg></span>กระเป๋าบัดดี้<small class="cost">10 เหรียญ</small></button>
@@ -468,7 +475,7 @@
       </div>
       <form class="composer" id="composer">
         <button class="icon-btn plus-btn" id="plus-btn" type="button" aria-label="เครื่องมือเพิ่มเติม" aria-expanded="false" aria-controls="plus-tray"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button>
-        <textarea id="input" rows="1" placeholder="พิมพ์ข้อความ หรือ /คำสั่งลัด" maxlength="2000"></textarea>
+        <textarea id="input" rows="1" placeholder="พิมพ์ข้อความ…" maxlength="2000"></textarea>
         <button class="send-btn" id="send" type="submit" aria-label="ส่ง"><svg class="ico" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
       </form>
     </section>

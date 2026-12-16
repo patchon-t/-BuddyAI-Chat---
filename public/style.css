@@ -1009,7 +1009,7 @@ mark.emph {
 @media (prefers-reduced-motion: reduce) { .idcard, .idcard::after, .idc-stamp, .idc-holo { animation-duration: .01s; } }
 
 /* ---------- ถาดเครื่องมือ 6 ช่อง ---------- */
-.plus-tray { grid-template-columns: repeat(3, 1fr); }
+.plus-tray { grid-template-columns: repeat(4, 1fr); }
 
 /* ---------- ช่วยคิดคำตอบ ---------- */
 .reply-opts { padding: 10px 10px 4px; background: var(--card); border-top: 1px solid var(--line); display: grid; gap: 8px; animation: tray-in .2s ease; }
@@ -1053,3 +1053,49 @@ mark.emph {
 .wfine { font-size: 11px; color: var(--muted); margin: 0; }
 .gate-card .wtx li { margin-bottom: 0; padding-left: 2px; }
 .gate-card .wtx li::before { content: none; display: none; }
+
+/* แถบปุ่มลัดข้าง "เล่นเป็น" (กดแล้วข้อความต่อท้ายทันที) */
+.persona-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px 0; overflow: hidden; }
+.persona-bar .persona-chip { flex: none; }
+.level-chip b { font-weight: 600; }
+.level-chip .ico { color: var(--accent); }
+.qb-sep { flex: none; width: 1px; height: 18px; background: var(--line); }
+.quick-row {
+  display: flex; align-items: center; gap: 6px; overflow-x: auto; flex: 1; min-width: 0;
+  scrollbar-width: none; mask-image: linear-gradient(90deg, #000 88%, transparent); padding: 1px 18px 1px 0;
+}
+.quick-row::-webkit-scrollbar { display: none; }
+.qb-group { display: contents; }
+.qb {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12.5px; color: var(--ink);
+  background: var(--accent-soft); border: 1px solid transparent; border-radius: 999px; padding: 3px 11px; max-width: 160px;
+  overflow: hidden; text-overflow: ellipsis; transition: transform .12s, border-color .12s;
+}
+.qb .ico { width: 14px; height: 14px; color: var(--accent); }
+.qb:hover { border-color: var(--accent); }
+.qb:active { transform: scale(.94); }
+.qb-add { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
+.typing-note { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.game-loading { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 26px 0; color: var(--muted); }
+
+/* ประวัติเหรียญ */
+.coin-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.coin-sum > div { background: var(--field); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+.coin-sum small { display: block; color: var(--muted); font-size: 12px; }
+.coin-sum b { font-family: var(--f-mono); font-size: 20px; }
+.coin-sum .in b { color: #2fae74; }
+.coin-sum .out b { color: var(--accent); }
+.coin-tabs { margin: 0 0 10px; }
+.coin-log { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 2px; }
+.coin-log li { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--line); }
+.coin-log li::before { content: none !important; }
+.cl-ico { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.coin-log li.in .cl-ico { background: color-mix(in srgb, #2fae74 16%, transparent); color: #2fae74; }
+.cl-ico .ico { width: 16px; height: 16px; }
+.cl-txt { flex: 1; min-width: 0; }
+.cl-txt b { display: block; font-weight: 500; font-size: 14px; overflow-wrap: anywhere; }
+.cl-txt small { color: var(--muted); font-size: 12px; }
+.cl-amt { flex: none; font-weight: 600; }
+.coin-log li.in .cl-amt { color: #2fae74; }
+.coin-log li.out .cl-amt { color: var(--accent); }
+.persona-bar[hidden] { display: none; }
