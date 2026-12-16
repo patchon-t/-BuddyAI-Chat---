@@ -1,11 +1,25 @@
 // Buddy AI — หน้าเว็บ (เฟส 3: Buddy Lab ปั้นบัดดี้เอง)
 const LEVELS = {
-  1: { ico: '🍬', name: 'หวานละมุน', desc: 'อบอุ่น อ่อนโยน สบายใจ' },
-  2: { ico: '🔥', name: 'เผ็ดร้อน', desc: 'หยอก แซว หึง ดราม่า' },
-  3: { ico: '🌪️', name: 'พายุอารมณ์', desc: 'ความลับ หักมุม อารมณ์แรง' },
-  4: { ico: '☠️', name: 'โซนอันตราย', desc: 'ระทึกสุดขั้ว มืดหม่น ลุ้นตลอด' },
+  1: { ico: 'drop', name: 'หวานละมุน', desc: 'อบอุ่น อ่อนโยน สบายใจ' },
+  2: { ico: 'flame', name: 'เผ็ดร้อน', desc: 'หยอก แซว หึง ดราม่า' },
+  3: { ico: 'wind', name: 'พายุอารมณ์', desc: 'ความลับ หักมุม อารมณ์แรง' },
+  4: { ico: 'bolt', name: 'โซนอันตราย', desc: 'ระทึกสุดขั้ว มืดหม่น ลุ้นตลอด' },
 };
 const LOCAL_KEY = 'buddyai:v2';
+
+// ไอคอนเส้น (SVG sprite ใน index.html) ใช้แทนอีโมจิในส่วนติดต่อผู้ใช้
+const ic = (name, cls = '') => `<svg class="ico${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const GAME_ICON = { mind: 'heart', ab: 'split', mystery: 'search', adventure: 'compass', letter: 'mail', riddle: 'puzzle', twenty: 'question', story: 'book', rps: 'scissors', quiz: 'bulb' };
+const GIFT_ICON = { flower: 'flower', cake: 'cake', gift: 'gift' };
+const BADGE_ICON = { verified: 'seal', exclusive: 'crown' };
+const RPS_ICON = { rock: 'rock', paper: 'paper', scissors: 'scissors' };
+const coin = (n) => `<span class="coin">${ic('coin')}${typeof n === 'number' ? n.toLocaleString() : n}</span>`;
+// มาตรวัดความสนิท 5 ขีด แทนอีโมจิระดับความสัมพันธ์
+function bondMeter(bond) {
+  const p = bond?.points || 0;
+  const n = p >= 100 ? 5 : p >= 50 ? 4 : p >= 25 ? 3 : p > -25 ? 2 : p > -75 ? 1 : 0;
+  return `<span class="meter ${p < 0 ? 'neg' : ''}" aria-hidden="true">${[0, 1, 2, 3, 4].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
+}
 
 const $ = (sel) => document.querySelector(sel);
 const local = loadLocal();
@@ -96,7 +110,7 @@ function portrait(b, id = 'p') {
   const hair = b.gender === 'หญิง'
     ? `<path d="M58 98c0-30 18-50 42-50s42 20 42 50v62c-8 4-16 6-22 6V112H80v54c-6 0-14-2-22-6z" fill="#0d0a10" opacity=".85"/>`
     : `<path d="M64 92c0-24 16-40 36-40s36 16 36 40c-6-10-18-16-36-16s-30 6-36 16z" fill="#0d0a10" opacity=".85"/>`;
-  return `<svg viewBox="0 0 200 266" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(b.name)}">
+  return `<svg viewBox="0 0 200 266" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(b.name)}">
     <defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
     <rect width="200" height="266" fill="url(#${gid})"/>
@@ -140,7 +154,7 @@ function level() { return me?.level || 1; }
 function applyLevel() {
   const lv = LEVELS[level()];
   document.body.dataset.level = level();
-  document.querySelectorAll('[data-level-pill]').forEach((el) => (el.textContent = `${lv.ico} ${lv.name}`));
+  document.querySelectorAll('[data-level-pill]').forEach((el) => (el.innerHTML = `${ic(lv.ico)}${lv.name}`));
 }
 
 let promptPanelFor = undefined;
@@ -194,7 +208,7 @@ async function submitAuth(e) {
     f.reset();
     const next = afterLogin;
     closeAuth();
-    toast(authMode === 'register' ? `ยินดีต้อนรับ ${user.displayName} 🎉` : `ยินดีต้อนรับกลับ ${user.displayName}`);
+    toast(authMode === 'register' ? `ยินดีต้อนรับ ${user.displayName}` : `ยินดีต้อนรับกลับ ${user.displayName}`);
     await refreshChats();
     if (next) next();
   } catch (err) {
@@ -207,20 +221,20 @@ async function submitAuth(e) {
 
 /* ---------- ลานบัดดี้ ---------- */
 function cardBadge(b) {
-  if (b.status === 'hidden') return '<span class="badge">⛔ ถูกซ่อน</span>';
-  if (b.mine && b.visibility !== 'public') return '<span class="badge">🔒 ส่วนตัว</span>';
-  if (b.mine) return '<span class="badge">🧪 ของฉัน</span>';
+  if (b.status === 'hidden') return `<span class="badge">${ic('eye-off')}ถูกซ่อน</span>`;
+  if (b.mine && b.visibility !== 'public') return `<span class="badge">${ic('lock')}ส่วนตัว</span>`;
+  if (b.mine) return `<span class="badge">${ic('flask')}ของฉัน</span>`;
   return '';
 }
 
 function awardHtml(b) {
   if (!b.badge) return '';
-  return `<span class="award ${b.badge.id}">${b.badge.emoji} ${esc(b.badge.name)}</span>`;
+  return `<span class="award ${b.badge.id}">${ic(BADGE_ICON[b.badge.id] || 'star')}${esc(b.badge.name)}</span>`;
 }
 
 function bondChip(bond) {
   if (!bond || !bond.points) return '';
-  return `<span>${bond.emoji} ${esc(bond.name)}</span>`;
+  return `<span class="bondchip">${bondMeter(bond)}${esc(bond.name)}</span>`;
 }
 
 // เฟส 6: เรียงลานบัดดี้
@@ -239,7 +253,7 @@ function renderGrid() {
   const q = $('#search').value.trim().toLowerCase();
   let list = buddies.filter((b) => !q || [b.name, b.job, b.tagline, ...b.tags].join(' ').toLowerCase().includes(q));
   list = sortBuddies(list, sortMode);
-  const emptyMsg = { bond: 'ยังไม่สนิทกับบัดดี้ตัวไหน ลองทักไปคุยดูสิ', award: 'ยังไม่มีบัดดี้ที่ได้ 👑 หรือ ✅ มาช่วยกันคุยกันเถอะ', new: 'ยังไม่มีบัดดี้ที่ปั้นใหม่ ไปปั้นที่ 🧪 Buddy Lab ได้เลย', liked: 'ยังไม่มีใครกดถูกใจ กด ❤️ ในหน้าบัดดี้ที่ชอบได้เลย' }[sortMode];
+  const emptyMsg = { bond: 'ยังไม่สนิทกับบัดดี้ตัวไหน ลองทักไปคุยดูสิ', award: 'ยังไม่มีบัดดี้ที่ได้รางวัล มาช่วยกันคุยกันเถอะ', new: 'ยังไม่มีบัดดี้ที่ปั้นใหม่ ไปปั้นที่ Buddy Lab ได้เลย', liked: 'ยังไม่มีใครกดถูกใจ กดหัวใจในหน้าบัดดี้ที่ชอบได้เลย' }[sortMode];
   $('#buddy-grid').innerHTML = list.length
     ? list.map((b) => `
       <button class="card" data-buddy="${b.id}" type="button">
@@ -248,7 +262,7 @@ function renderGrid() {
           <div class="card-name">${esc(b.name)}</div>
           <div class="card-job">${esc(b.job)}</div>
           <div class="card-tagline">${esc(fillVars(b.tagline, b.name))}</div>
-          <div class="card-stats"><span>💬 ${(b.chats || 0).toLocaleString()}</span>${b.likes ? `<span>❤️ ${b.likes.toLocaleString()}</span>` : ''}${b.rating ? `<span>⭐ ${b.rating.avg}</span>` : ''}${bondChip(b.bond)}</div>
+          <div class="card-stats"><span>${ic('chat')}${(b.chats || 0).toLocaleString()}</span>${b.likes ? `<span>${ic('heart')}${b.likes.toLocaleString()}</span>` : ''}${b.rating ? `<span>${ic('star')}${b.rating.avg}</span>` : ''}${bondChip(b.bond)}</div>
         </div>
       </button>`).join('')
     : `<p class="empty">${q ? 'ไม่พบบัดดี้ที่ค้นหา' : emptyMsg || 'ยังไม่มีบัดดี้'}</p>`;
@@ -266,9 +280,9 @@ function openBuddy(id) {
   $('#bm-tagline').textContent = fillVars(b.tagline, b.name);
   $('#bm-tags').innerHTML = b.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('');
   $('#bm-stats').innerHTML =
-    `<span class="stat-chip">💬 ${(b.chats || 0).toLocaleString()} แชท</span>` +
-    (b.badge ? `<span class="stat-chip ${b.badge.id === 'verified' ? 'green' : 'gold'}">${b.badge.emoji} ${esc(b.badge.name)}</span>` : '') +
-    (b.bond ? `<span class="stat-chip">${b.bond.emoji} ${esc(b.bond.name)} · ${b.bond.points}</span>` : '');
+    `<span class="stat-chip">${ic('chat')}${(b.chats || 0).toLocaleString()} แชท</span>` +
+    (b.badge ? `<span class="stat-chip ${b.badge.id === 'verified' ? 'green' : 'gold'}">${ic(BADGE_ICON[b.badge.id] || 'star')}${esc(b.badge.name)}</span>` : '') +
+    (b.bond ? `<span class="stat-chip">${bondMeter(b.bond)}${esc(b.bond.name)} · ${b.bond.points}</span>` : '');
   $('#bm-gallery').innerHTML = b.gallery.map((c, i) => sceneArt(b, c, i)).join('');
   $('#bm-gallery').previousElementSibling.hidden = b.gallery.length === 0;
   $('#bm-info').textContent = fillVars(b.publicInfo, b.name);
@@ -290,7 +304,7 @@ function openBuddy(id) {
   $('#bm-continue').dataset.chat = prev ? prev.id : '';
   $('#bm-continue').className = `btn ${prev ? 'btn-primary' : 'btn-ghost'}`;
   $('#bm-start').className = `btn ${prev ? 'btn-ghost' : 'btn-primary'}`;
-  $('#bm-start').textContent = prev ? '＋ แชทใหม่' : 'ทักบัดดี้ (เริ่มแชท)';
+  $('#bm-start').textContent = prev ? 'เริ่มแชทใหม่' : 'ทักบัดดี้ (เริ่มแชท)';
   $('#bm-start').dataset.id = b.id;
   $('#bm-share').dataset.id = b.id;
   $('#bm-share').hidden = b.userMade && b.visibility !== 'public';
@@ -306,8 +320,8 @@ let reviewState = null;
 function renderSocial(b) {
   $('#bm-social').innerHTML =
     `<button class="btn btn-ghost like-btn ${b.liked ? 'on' : ''}" type="button" data-like="${b.id}" ${b.mine ? 'disabled' : ''}>
-       ${b.liked ? '❤️' : '🤍'} ถูกใจ ${(b.likes || 0).toLocaleString()}</button>` +
-    (b.rating ? `<span class="stat-chip">⭐ ${b.rating.avg} · ${b.rating.count} รีวิว</span>` : '');
+       ${ic('heart', b.liked ? 'fill' : '')}ถูกใจ ${(b.likes || 0).toLocaleString()}</button>` +
+    (b.rating ? `<span class="stat-chip">${ic('star', 'fill')}${b.rating.avg} · ${b.rating.count} รีวิว</span>` : '');
 }
 
 async function toggleLike(id) {
@@ -316,7 +330,7 @@ async function toggleLike(id) {
     const r = await api(`/api/buddies/${id}/like`, { method: 'POST', body: {} });
     const b = buddies.find((x) => x.id === id);
     if (b) { b.liked = r.liked; b.likes = r.likes; renderSocial(b); renderGrid(); }
-    if (r.liked) toast('ถูกใจแล้ว ❤️');
+    if (r.liked) toast('ถูกใจแล้ว');
   } catch (e) {
     toast(e.message);
   }
@@ -356,12 +370,12 @@ function renderReviews() {
       ${v.text ? `<div class="review-text">${esc(v.text)}</div>` : ''}
       ${v.hidden ? '<div class="muted small-note">ถูกซ่อนจากการรายงาน รอผู้พัฒนาตรวจ (เห็นเฉพาะคุณ)</div>' : ''}
       <div class="review-acts">
-        ${v.canDelete ? `<button class="link" type="button" data-review-del="${v.id}">🗑️ ลบ</button>` : ''}
-        ${me && !v.mine ? `<button class="link" type="button" data-review-report="${v.id}">🚩 รายงาน</button>` : ''}
+        ${v.canDelete ? `<button class="link" type="button" data-review-del="${v.id}">${ic('trash')}ลบ</button>` : ''}
+        ${me && !v.mine ? `<button class="link" type="button" data-review-report="${v.id}">${ic('flag')}รายงาน</button>` : ''}
       </div>
     </div>`).join('');
   $('#bm-reviews').innerHTML =
-    `<p class="muted small-note">${r.rating.count ? `เฉลี่ย ⭐ ${r.rating.avg} จาก ${r.rating.count} รีวิว` : 'ยังไม่มีรีวิว มาเป็นคนแรกกัน'}</p>${form}${list}`;
+    `<p class="muted small-note">${r.rating.count ? `เฉลี่ย <b class="num">${r.rating.avg}</b>/5 จาก ${r.rating.count} รีวิว` : 'ยังไม่มีรีวิว มาเป็นคนแรกกัน'}</p>${form}${list}`;
 }
 
 async function submitReview() {
@@ -373,7 +387,7 @@ async function submitReview() {
     renderReviews();
     const b = buddies.find((x) => x.id === r.buddyId);
     if (b) { b.rating = out.rating.count ? out.rating : null; renderSocial(b); renderGrid(); }
-    toast('ขอบคุณสำหรับรีวิว ⭐');
+    toast('ขอบคุณสำหรับรีวิว');
   } catch (e) {
     toast(e.message);
   }
@@ -396,7 +410,7 @@ async function reportReview(id) {
   if (reason === null) return;
   try {
     await api(`/api/reviews/${id}/report`, { method: 'POST', body: { reason } });
-    toast('ส่งรายงานแล้ว ขอบคุณที่ช่วยดูแลชุมชน 🙏');
+    toast('ส่งรายงานแล้ว ขอบคุณที่ช่วยดูแลชุมชน');
   } catch (e) {
     toast(e.message);
   }
@@ -417,19 +431,19 @@ async function openProfile(username) {
       `<p class="muted small-note">เข้าร่วมเมื่อ ${thaiDate(p.joinedAt)}</p>
        ${p.bio ? `<p class="prose">${esc(p.bio)}</p>` : ''}
        <div class="bm-stats">
-         <span class="stat-chip">🧪 ${s.buddies} บัดดี้</span><span class="stat-chip">💬 ${s.chats.toLocaleString()} แชท</span>
-         <span class="stat-chip">❤️ ${s.likes.toLocaleString()} ถูกใจ</span><span class="stat-chip">⭐ ${s.reviews} รีวิวที่เขียน</span>
-         ${s.awards ? `<span class="stat-chip gold">👑 ${s.awards} บัดดี้ได้รางวัล</span>` : ''}
+         <span class="stat-chip">${ic('flask')}${s.buddies} บัดดี้</span><span class="stat-chip">${ic('chat')}${s.chats.toLocaleString()} แชท</span>
+         <span class="stat-chip">${ic('heart')}${s.likes.toLocaleString()} ถูกใจ</span><span class="stat-chip">${ic('star')}${s.reviews} รีวิวที่เขียน</span>
+         ${s.awards ? `<span class="stat-chip gold">${ic('crown')}${s.awards} บัดดี้ได้รางวัล</span>` : ''}
        </div>
-       <div class="field-label" style="margin-top:14px">🧪 บัดดี้ที่ปั้น</div>
+       <div class="field-label" style="margin-top:14px">${ic('flask')}บัดดี้ที่ปั้น</div>
        <div class="mini-list">${p.buddies.length ? p.buddies.map((b) => miniBuddy(b,
-         `${b.visibility !== 'public' ? '🔒 ส่วนตัว · ' : ''}💬 ${b.chats} · ❤️ ${b.likes}${b.rating ? ` · ⭐ ${b.rating.avg}` : ''}${b.badge ? ` · ${b.badge.emoji}` : ''}`)).join('')
+         `${b.visibility !== 'public' ? 'ส่วนตัว · ' : ''}${b.chats} แชท · ${b.likes} ถูกใจ${b.rating ? ` · ${b.rating.avg} ดาว` : ''}${b.badge ? ` · ${esc(b.badge.name)}` : ''}`)).join('')
          : '<p class="muted small-note">ยังไม่มีบัดดี้สาธารณะ</p>'}</div>
-       ${p.bonds?.length ? `<div class="field-label" style="margin-top:14px">💞 บัดดี้ที่สนิทที่สุด${p.isMe && !p.showBonds ? ' <small>(เห็นเฉพาะคุณ)</small>' : ''}</div>
-         <div class="mini-list">${p.bonds.map((b) => miniBuddy(b, `${b.bond.emoji} ${esc(b.bond.name)} · ${b.bond.points}`)).join('')}</div>` : ''}
+       ${p.bonds?.length ? `<div class="field-label" style="margin-top:14px">${ic('heart')}บัดดี้ที่สนิทที่สุด${p.isMe && !p.showBonds ? ' <small>(เห็นเฉพาะคุณ)</small>' : ''}</div>
+         <div class="mini-list">${p.bonds.map((b) => miniBuddy(b, `${bondMeter(b.bond)}${esc(b.bond.name)} · ${b.bond.points}`)).join('')}</div>` : ''}
        <div class="row-btns" style="margin-top:14px">
-         <button class="btn btn-ghost" type="button" data-share-profile="${esc(p.username)}">🔗 แชร์โปรไฟล์</button>
-         ${p.isMe ? '<button class="btn btn-ghost" type="button" data-edit-profile>✏️ แก้โปรไฟล์</button>' : ''}
+         <button class="btn btn-ghost" type="button" data-share-profile="${esc(p.username)}">${ic('link')}แชร์โปรไฟล์</button>
+         ${p.isMe ? `<button class="btn btn-ghost" type="button" data-edit-profile>${ic('pen')}แก้โปรไฟล์</button>` : ''}
        </div>`,
     );
   } catch (e) {
@@ -440,25 +454,25 @@ async function openProfile(username) {
 async function openBoard() {
   try {
     const r = await api('/api/leaderboard');
-    const medal = (i) => ['🥇', '🥈', '🥉'][i] || `${i + 1}.`;
+    const medal = (i) => `<b class="rank-no ${i < 3 ? 'top' : ''}">${String(i + 1).padStart(2, '0')}</b>`;
     const empty = (t) => `<p class="muted small-note">${t}</p>`;
     openInfoSheet(
-      '🏆 อันดับประจำสัปดาห์',
+      'อันดับประจำสัปดาห์',
       `<p class="hint">นับจากแชทที่ได้คะแนนตั้งแต่วันจันทร์ที่ ${thaiDate(r.week + 'T00:00:00+07:00')} · รีเซ็ตทุกวันจันทร์</p>
-       <div class="field-label">🔥 บัดดี้มาแรง</div>
+       <div class="field-label">${ic('flame')}บัดดี้มาแรง</div>
        <div class="rank-list">${r.buddies.length ? r.buddies.map((b, i) => `
          <button class="rank" type="button" data-open-buddy="${b.id}"><span class="pos">${medal(i)}</span>
-           <span class="who">${esc(b.emoji)} ${esc(b.name)} <small>@${esc(b.creator)}</small></span><span class="val">💬 ${b.chats}</span></button>`).join('')
+           <span class="who">${esc(b.emoji)} ${esc(b.name)} <small>@${esc(b.creator)}</small></span><span class="val">${b.chats} แชท</span></button>`).join('')
          : empty('สัปดาห์นี้ยังไม่มีแชท ไปทักบัดดี้กันเลย')}</div>
-       <div class="field-label" style="margin-top:14px">🧪 นักปั้นยอดนิยม</div>
+       <div class="field-label" style="margin-top:14px">${ic('flask')}นักปั้นยอดนิยม</div>
        <div class="rank-list">${r.creators.length ? r.creators.map((c, i) => `
          <button class="rank" type="button" data-profile="${esc(c.username)}"><span class="pos">${medal(i)}</span>
-           <span class="who">${esc(c.emoji)} @${esc(c.username)} <small>${c.buddies} บัดดี้</small></span><span class="val">💬 ${c.chats}</span></button>`).join('')
-         : empty('ยังไม่มีนักปั้นติดอันดับ ปั้นบัดดี้แล้วเผยแพร่ที่ 🧪 Buddy Lab')}</div>
-       <div class="field-label" style="margin-top:14px">❤️ ถูกใจมากที่สุด (ตลอดกาล)</div>
+           <span class="who">${esc(c.emoji)} @${esc(c.username)} <small>${c.buddies} บัดดี้</small></span><span class="val">${c.chats} แชท</span></button>`).join('')
+         : empty('ยังไม่มีนักปั้นติดอันดับ ปั้นบัดดี้แล้วเผยแพร่ที่ Buddy Lab')}</div>
+       <div class="field-label" style="margin-top:14px">${ic('heart')}ถูกใจมากที่สุด (ตลอดกาล)</div>
        <div class="rank-list">${r.liked.length ? r.liked.map((b, i) => `
          <button class="rank" type="button" data-open-buddy="${b.id}"><span class="pos">${medal(i)}</span>
-           <span class="who">${esc(b.emoji)} ${esc(b.name)}</span><span class="val">❤️ ${b.likes}</span></button>`).join('')
+           <span class="who">${esc(b.emoji)} ${esc(b.name)}</span><span class="val">${b.likes} ถูกใจ</span></button>`).join('')
          : empty('ยังไม่มีใครกดถูกใจ')}</div>`,
     );
   } catch (e) {
@@ -470,7 +484,7 @@ async function shareLink(url, title) {
   try {
     if (navigator.share) return await navigator.share({ title, url });
     await navigator.clipboard.writeText(url);
-    toast('คัดลอกลิงก์แล้ว 🔗');
+    toast('คัดลอกลิงก์แล้ว');
   } catch (e) {
     if (e?.name !== 'AbortError') prompt('คัดลอกลิงก์นี้', url);
   }
@@ -557,7 +571,7 @@ function renderMessages(extraHtml = '') {
     if (m.role === 'assistant') {
       html += `<div class="msg bot">${av}<div class="bubble">${rich(fillVars(m.content, buddy.name))}</div></div>`;
       if (i === lastIdx && i > 0 && !sending) {
-        html += `<div class="msg-tools"><button type="button" data-act="regen">↻ ตอบใหม่</button></div>`;
+        html += `<div class="msg-tools"><button type="button" data-act="regen">${ic('refresh')}ตอบใหม่</button></div>`;
       }
     } else {
       html += `<div class="msg user"><div class="bubble">${rich(m.content)}</div></div>`;
@@ -612,11 +626,7 @@ function sendMessage(e) {
 function renderBond(bond, bump = false) {
   const el = $('#chat-bond');
   if (!bond) { el.hidden = true; return; }
-  const pct = Math.min(50, Math.abs(bond.points) / 2);
-  const bar = bond.points >= 0
-    ? `<i class="pos" style="left:50%;width:${pct}%"></i>`
-    : `<i class="neg" style="left:${50 - pct}%;width:${pct}%"></i>`;
-  el.innerHTML = `${bond.emoji} ${esc(bond.name)} <span class="bar">${bar}</span>`;
+  el.innerHTML = `${bondMeter(bond)}${esc(bond.name)}`;
   el.hidden = false;
   if (bump) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
 }
@@ -627,8 +637,8 @@ function onBond(bond) {
   current.buddy.bond = bond;
   renderBond(bond, !!bond.delta);
   renderGrid();
-  if (bond.changed === 'up') toast(`💞 ความสนิทเพิ่มขึ้น! ตอนนี้เป็น ${bond.emoji} ${bond.name}`);
-  if (bond.changed === 'down') toast(`💢 ความสัมพันธ์เปลี่ยนไป… ตอนนี้เป็น ${bond.emoji} ${bond.name}`);
+  if (bond.changed === 'up') toast(`ความสนิทเพิ่มขึ้น — ตอนนี้เป็น${bond.name}`);
+  if (bond.changed === 'down') toast(`ความสัมพันธ์เปลี่ยนไป — ตอนนี้เป็น${bond.name}`);
 }
 
 function onCount(count) {
@@ -636,7 +646,7 @@ function onCount(count) {
   const b = buddies.find((x) => x.id === current.buddy.id);
   if (b) { b.chats = count.chats; if (count.newBadge) b.badge = count.newBadge; }
   renderGrid();
-  if (count.newBadge) toast(`${count.newBadge.emoji} ${current.buddy.name} ได้รับ ${count.newBadge.name} แล้ว! ขอบคุณที่ช่วยกันคุยนะ`);
+  if (count.newBadge) toast(`${current.buddy.name} ได้รับ ${count.newBadge.name} แล้ว! ขอบคุณที่ช่วยกันคุยนะ`);
 }
 
 let bondInfo = null;
@@ -645,10 +655,10 @@ async function showBondInfo() {
   try { bondInfo = bondInfo || await api('/api/progress/info'); } catch (e) { return toast(e.message); }
   const now = current.buddy.bond || { id: 'known', points: 0 };
   openInfoSheet(
-    `💞 ความสนิทกับ ${esc(current.buddy.name)}: ${now.points} แต้ม`,
+    `ความสนิทกับ ${esc(current.buddy.name)} <span class="num">${now.points}</span>`,
     `<p class="hint">คุยอย่างใส่ใจ ความสนิทจะเพิ่มขึ้น ถ้ากวนหรือพูดแรง ความสัมพันธ์จะลดลง บัดดี้จะเปลี่ยนท่าทีตามระดับ</p>
      <table class="bond-table">${bondInfo.bondLevels.map((l) => `
-       <tr class="${l.id === now.id ? 'now' : ''}"><td>${l.emoji}</td><td>${esc(l.name)}</td><td>${l.at > 0 ? '+' + l.at : l.at}</td><td>${esc(l.desc)}</td></tr>`).join('')}
+       <tr class="${l.id === now.id ? 'now' : ''}"><td>${bondMeter({ points: l.at })}</td><td>${esc(l.name)}</td><td>${l.at > 0 ? '+' + l.at : l.at}</td><td>${esc(l.desc)}</td></tr>`).join('')}
      </table>`,
   );
 }
@@ -711,16 +721,16 @@ async function loadChatList() {
     : '<p class="empty">ยังไม่มีแชท ไปทักบัดดี้ที่ลานบัดดี้ได้เลย</p>';
 }
 
-// สลับแชทกับบัดดี้ตัวเดิม / เริ่มแชทใหม่ / ลบแชท (เปิดจากปุ่ม 🗂️ ในห้องแชท)
+// สลับแชทกับบัดดี้ตัวเดิม / เริ่มแชทใหม่ / ลบแชท (เปิดจากปุ่มสลับแชทในห้องแชท)
 async function openThreads() {
   if (!current) return;
   await refreshChats();
   const b = current.buddy;
   const list = chats.filter((c) => c.buddyId === b.id);
   openInfoSheet(
-    `🗂️ แชทกับ ${esc(b.name)}`,
+    `แชทกับ ${esc(b.name)}`,
     `<p class="hint">แชททุกเรื่องกับ ${esc(b.name)} อยู่ที่นี่ แต่ละแชทเป็นเรื่องแยกกัน ความสนิทใช้ร่วมกันทุกแชท</p>
-     <button class="btn btn-primary block" type="button" data-thread-new>＋ เริ่มแชทใหม่กับ ${esc(b.name)}</button>
+     <button class="btn btn-primary block" type="button" data-thread-new>${ic('plus')}เริ่มแชทใหม่กับ ${esc(b.name)}</button>
      <div class="thread-list">${list.map((c, i) => `
        <div class="thread ${c.id === current.chat.id ? 'now' : ''}">
          <button class="thread-main" type="button" data-thread-open="${c.id}">
@@ -728,7 +738,7 @@ async function openThreads() {
            <span class="last">${esc(fillVars(c.preview, b.name))}</span>
            <small>${timeAgo(c.updatedAt)}</small>
          </button>
-         <button class="icon-btn" type="button" data-thread-del="${c.id}" aria-label="ลบแชทนี้" title="ลบแชทนี้">🗑️</button>
+         <button class="icon-btn" type="button" data-thread-del="${c.id}" aria-label="ลบแชทนี้" title="ลบแชทนี้">${ic('trash')}</button>
        </div>`).join('')}</div>`,
   );
 }
@@ -770,16 +780,16 @@ function renderLab() {
     ? mine.map((b) => `
       <button class="card" data-edit="${b.id}" type="button">
         <div class="card-img">${portrait(b, 'lab')}<span class="age">${b.age} ปี</span>${cardBadge(b)}</div>
-        <div class="card-body"><div class="card-name">${esc(b.name)}</div><div class="card-job">✏️ แตะเพื่อแก้ไข</div>${labProgress(b)}</div>
+        <div class="card-body"><div class="card-name">${esc(b.name)}</div><div class="card-job">${ic('pen')}แตะเพื่อแก้ไข</div>${labProgress(b)}</div>
       </button>`).join('')
     : '<p class="empty">ยังไม่มีบัดดี้ที่คุณปั้น กด "ปั้นบัดดี้ใหม่" ได้เลย</p>';
 }
 
 function labProgress(b) {
   const chats = b.chats || 0;
-  if (!b.next) return `<div class="progress-line">💬 ${chats.toLocaleString()} แชท · ได้รางวัลครบแล้ว ✅</div>`;
+  if (!b.next) return `<div class="progress-line">${chats.toLocaleString()} แชท · ได้รางวัลครบแล้ว</div>`;
   const pct = Math.round((chats / b.next.min) * 100);
-  return `<div class="progress-line">💬 ${chats.toLocaleString()} / ${b.next.min} → ${b.next.emoji} ${esc(b.next.name)}
+  return `<div class="progress-line">${chats.toLocaleString()} / ${b.next.min} แชท → ${esc(b.next.name)}
     <div class="track"><i style="width:${pct}%"></i></div></div>`;
 }
 
@@ -826,8 +836,8 @@ function renderLabImages() {
     <div class="lab-shot ${g.image === labAvatar ? 'main' : ''}">
       <img src="${esc(g.url)}" alt="">
       <div class="tools">
-        <button type="button" data-star="${i}" title="ตั้งเป็นรูปหลัก">${g.image === labAvatar ? '⭐' : '☆'}</button>
-        <button type="button" data-remove="${i}" title="ลบรูป">✕</button>
+        <button type="button" data-star="${i}" title="ตั้งเป็นรูปหลัก" aria-label="ตั้งเป็นรูปหลัก">${ic('star', g.image === labAvatar ? 'fill' : '')}</button>
+        <button type="button" data-remove="${i}" title="ลบรูป" aria-label="ลบรูป">${ic('close')}</button>
       </div>
       <input data-caption="${i}" maxlength="60" placeholder="คำบรรยายรูป" value="${esc(g.caption)}">
     </div>`).join('');
@@ -906,14 +916,14 @@ async function saveBuddy(e) {
       ? await api(`/api/lab/buddies/${editing}`, { method: 'PUT', body })
       : await api('/api/lab/buddies', { method: 'POST', body });
     await refreshBuddies();
-    toast(body.visibility === 'public' ? `เผยแพร่ ${buddy.name} แล้ว 🎉` : `บันทึก ${buddy.name} แล้ว`);
+    toast(body.visibility === 'public' ? `เผยแพร่ ${buddy.name} แล้ว` : `บันทึก ${buddy.name} แล้ว`);
     show('lab');
     openBuddy(buddy.id);
   } catch (err) {
     showLabError(err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = '💾 บันทึกบัดดี้';
+    btn.textContent = 'บันทึกบัดดี้';
   }
 }
 
@@ -935,7 +945,7 @@ async function reportBuddy(id) {
   if (reason === null) return;
   try {
     await api(`/api/buddies/${id}/report`, { method: 'POST', body: { reason } });
-    toast('ส่งรายงานแล้ว ขอบคุณที่ช่วยดูแลชุมชน 🙏');
+    toast('ส่งรายงานแล้ว ขอบคุณที่ช่วยดูแลชุมชน');
   } catch (e) {
     toast(e.message);
   }
@@ -950,24 +960,24 @@ async function loadReports() {
     const { reports, reviews = [] } = await api('/api/admin/reports');
     $('#review-reports-list').innerHTML = reviews.length
       ? reviews.map((r) => `<div class="report-row">
-          @${esc(r.username)} ${stars(r.rating)} บน ${esc(r.buddyId)} · ${r.reportCount} รายงาน · ${r.status === 'hidden' ? '⛔ ซ่อนอยู่' : '✅ แสดงอยู่'}
+          @${esc(r.username)} ${stars(r.rating)} บน ${esc(r.buddyId)} · ${r.reportCount} รายงาน · ${r.status === 'hidden' ? 'ซ่อนอยู่' : 'แสดงอยู่'}
           <div>${esc(r.text) || '<i class="muted">(ไม่มีข้อความ)</i>'}</div>
           <div class="why">${esc(r.reasons)}</div>
           <div class="row-btns">
             <button class="btn btn-ghost" type="button" data-review-restore="${r.id}">คืนสถานะ (ล้างรายงาน)</button>
             <button class="btn btn-ghost danger-text" type="button" data-review-admin-del="${r.id}">ลบรีวิว</button>
           </div></div>`).join('')
-      : '<p class="muted" style="margin:0">ยังไม่มีรีวิวที่ถูกรายงาน 🎉</p>';
+      : '<p class="muted" style="margin:0">ยังไม่มีรีวิวที่ถูกรายงาน</p>';
     $('#reports-list').innerHTML = reports.length
       ? reports.map((r) => `<div class="report-row">
-          <b>${esc(r.name)}</b> โดย @${esc(r.creator || '?')} · ${r.reportCount} รายงาน · ${r.status === 'hidden' ? '⛔ ซ่อนอยู่' : '✅ แสดงอยู่'}
+          <b>${esc(r.name)}</b> โดย @${esc(r.creator || '?')} · ${r.reportCount} รายงาน · ${r.status === 'hidden' ? 'ซ่อนอยู่' : 'แสดงอยู่'}
           <div class="why">${esc(r.reasons)}</div>
           <div class="row-btns">
             ${r.status === 'hidden'
               ? `<button class="btn btn-ghost" type="button" data-set-status="active" data-id="${r.id}">คืนสถานะ (ล้างรายงาน)</button>`
               : `<button class="btn btn-ghost danger-text" type="button" data-set-status="hidden" data-id="${r.id}">ซ่อนบัดดี้</button>`}
           </div></div>`).join('')
-      : '<p class="muted" style="margin:0">ยังไม่มีรายงาน 🎉</p>';
+      : '<p class="muted" style="margin:0">ยังไม่มีรายงาน</p>';
   } catch (e) {
     $('#reports-list').textContent = e.message;
   }
@@ -990,7 +1000,7 @@ function renderWallet() {
   const el = $('#coin-chip');
   if (!me?.wallet) { el.hidden = true; return; }
   el.hidden = false;
-  el.textContent = `🪙 ${me.wallet.coins.toLocaleString()}`;
+  el.innerHTML = `${ic('coin')}${me.wallet.coins.toLocaleString()}`;
   el.classList.toggle('ready', !me.wallet.checkedIn);
 }
 
@@ -1004,16 +1014,16 @@ async function openCheckin() {
   const todayIdx = w.checkedIn ? doneInCycle - 1 : doneInCycle % 7;
   const days = s.checkinRewards.map((r, i) => {
     const done = w.checkedIn ? i < doneInCycle : i < doneInCycle && doneInCycle < 7;
-    return `<div class="${done ? 'done' : ''} ${i === todayIdx ? 'today' : ''}">วัน ${i + 1}<b>${i === 6 ? '🎁' : '🪙'} ${r}</b></div>`;
+    return `<div class="${done ? 'done' : ''} ${i === todayIdx ? 'today' : ''}">วัน ${i + 1}<b>${ic(i === 6 ? 'gift' : 'coin')}${r}</b></div>`;
   }).join('');
   openInfoSheet(
-    `🪙 เหรียญบัดดี้: ${w.coins.toLocaleString()}`,
+    `เหรียญบัดดี้ <span class="num">${w.coins.toLocaleString()}</span>`,
     `<p class="hint">เช็กอินทุกวันรับเหรียญ ยิ่งต่อเนื่องยิ่งได้เยอะ (วันที่ 7 ได้โบนัส) ขาดวันเดียวสตรีคเริ่มใหม่
-     · ใช้เหรียญซื้อของขวัญให้บัดดี้ (🎁 ในห้องแชท) · ได้เหรียญเพิ่มจาก 🎮 Arcade</p>
+     · ใช้เหรียญซื้อของขวัญให้บัดดี้ (ปุ่มของขวัญในห้องแชท) · ได้เหรียญเพิ่มจากลานเกม</p>
      <div class="streak">${days}</div>
-     <p class="muted" style="text-align:center;margin:0 0 10px">สตรีคตอนนี้ ${w.streak} วัน 🔥</p>
+     <p class="muted" style="text-align:center;margin:0 0 10px">สตรีคตอนนี้ <b class="num">${w.streak}</b> วัน</p>
      <button class="btn btn-primary block" id="do-checkin" type="button" ${w.checkedIn ? 'disabled' : ''}>
-       ${w.checkedIn ? 'วันนี้เช็กอินแล้ว ✓ พรุ่งนี้มาใหม่นะ' : 'เช็กอินวันนี้'}</button>`,
+       ${w.checkedIn ? 'วันนี้เช็กอินแล้ว พรุ่งนี้มาใหม่นะ' : 'เช็กอินวันนี้'}</button>`,
   );
 }
 
@@ -1021,7 +1031,7 @@ async function doCheckin() {
   try {
     const out = await api('/api/checkin', { method: 'POST' });
     setWallet(out.wallet);
-    toast(`เช็กอินสำเร็จ! +${out.reward} 🪙 (สตรีค ${out.streak} วัน)`);
+    toast(`เช็กอินสำเร็จ +${out.reward} เหรียญ · สตรีค ${out.streak} วัน`);
     openCheckin();
   } catch (e) {
     toast(e.message);
@@ -1033,11 +1043,11 @@ async function openGifts() {
   let s;
   try { s = await getShop(); } catch (e) { return toast(e.message); }
   openInfoSheet(
-    `🎁 ให้ของขวัญ ${esc(current.buddy.name)}`,
-    `<p class="hint">มีอยู่ 🪙 ${me.wallet.coins.toLocaleString()} · ของขวัญเพิ่มความสนิท และ ${esc(current.buddy.name)} จะตอบรับในเรื่อง (วันละ ${s.giftsPerDay} ครั้งต่อบัดดี้)</p>
+    `ให้ของขวัญ ${esc(current.buddy.name)}`,
+    `<p class="hint">มีอยู่ ${coin(me.wallet.coins)} · ของขวัญเพิ่มความสนิท และ ${esc(current.buddy.name)} จะตอบรับในเรื่อง (วันละ ${s.giftsPerDay} ครั้งต่อบัดดี้)</p>
      <div class="pick-grid">${s.gifts.map((g) => `
        <button class="pick" type="button" data-gift="${g.id}" ${me.wallet.coins < g.price ? 'disabled style="opacity:.45"' : ''}>
-         <span class="big">${g.emoji}</span>${esc(g.name)}<small>🪙 ${g.price} · 💞 +${g.bond}</small></button>`).join('')}
+         <span class="big">${ic(GIFT_ICON[g.id] || 'gift')}</span>${esc(g.name)}<small>${coin(g.price)} · ความสนิท +${g.bond}</small></button>`).join('')}
      </div>`,
   );
 }
@@ -1074,29 +1084,29 @@ async function openArcade() {
   const { total, byGame } = hist.stats;
   const playing = hist.sessions.filter((x) => x.status === 'playing');
   const ended = hist.sessions.filter((x) => x.status !== 'playing');
-  const resultIcon = { won: '🏆', lost: '💔', playing: '⏳' };
+  const resultIcon = { won: ic('trophy'), lost: ic('x-circle'), playing: ic('clock') };
   const row = (x) => `<button class="hist-row" type="button" data-resume="${x.id}">
-      <span>${x.emoji} ${esc(x.name)}</span><small>${resultIcon[x.status] || ''} ${timeAgo(x.updatedAt)}</small></button>`;
+      <span>${ic(GAME_ICON[x.game] || 'dice')}${esc(x.name)}</span><small>${resultIcon[x.status] || ''}${timeAgo(x.updatedAt)}</small></button>`;
   openInfoSheet(
-    `🎮 ลานเกมบัดดี้ กับ ${esc(current.buddy.name)}`,
-    `<p class="hint">มีอยู่ 🪙 ${coins.toLocaleString()} · ${esc(current.buddy.name)} คุมเกมตามบุคลิกของตัวเอง เล่นจบหรือชนะได้ความสนิทเพิ่ม
+    `ลานเกมกับ ${esc(current.buddy.name)}`,
+    `<p class="hint">มีอยู่ ${coin(coins)} · ${esc(current.buddy.name)} คุมเกมตามบุคลิกของตัวเอง เล่นจบหรือชนะได้ความสนิทเพิ่ม
        ${total.played ? `<br>เล่นด้วยกันแล้ว ${total.played} เกม · ชนะ ${total.won} เกม` : ''}</p>
-     ${playing.length ? `<div class="field-label">⏳ เกมที่ยังเล่นค้างไว้</div><div class="hist-list">${playing.map(row).join('')}</div>` : ''}
-     <div class="field-label">🎟️ เกมหลัก (ใช้เหรียญ)</div>
+     ${playing.length ? `<div class="field-label">${ic('clock')}เกมที่ยังเล่นค้างไว้</div><div class="hist-list">${playing.map(row).join('')}</div>` : ''}
+     <div class="field-label">${ic('ticket')}เกมหลัก (ใช้เหรียญ)</div>
      <div class="pick-grid two">${arcadeGames.map((g) => {
        const st = byGame[g.id];
        return `
        <button class="pick" type="button" data-start="${g.id}" ${coins < g.price ? 'disabled style="opacity:.45"' : ''}>
-         <span class="big">${g.emoji}</span>${esc(g.name)}<small>${esc(g.desc)}</small><small>🪙 ${g.price} · 💞 +${g.bond}</small>
+         <span class="big">${ic(GAME_ICON[g.id] || 'dice')}</span>${esc(g.name)}<small>${esc(g.desc)}</small><small>${coin(g.price)} · ความสนิท +${g.bond}</small>
          ${st ? `<small class="pick-stat">เล่น ${st.played} · ชนะ ${st.won}</small>` : ''}</button>`;
      }).join('')}
      </div>
-     <div class="field-label">🆓 เกมหาเหรียญ (ฟรี ได้เหรียญสูงสุดวันละ 20 ครั้ง)</div>
+     <div class="field-label">${ic('coin')}เกมหาเหรียญ (ฟรี ได้เหรียญสูงสุดวันละ 20 ครั้ง)</div>
      <div class="pick-grid two">
-       <button class="pick" type="button" data-game="rps"><span class="big">✊✋✌️</span>เป่ายิ้งฉุบ<small>ชนะ +3 🪙 · 💞 +1</small></button>
-       <button class="pick" type="button" data-game="quiz"><span class="big">🧠</span>รู้จักบัดดี้แค่ไหน<small>ถูก +5 🪙 · 💞 +2</small></button>
+       <button class="pick" type="button" data-game="rps"><span class="big">${ic('scissors')}</span>เป่ายิ้งฉุบ<small>ชนะ +3 เหรียญ · ความสนิท +1</small></button>
+       <button class="pick" type="button" data-game="quiz"><span class="big">${ic('bulb')}</span>รู้จักบัดดี้แค่ไหน<small>ถูก +5 เหรียญ · ความสนิท +2</small></button>
      </div>
-     ${ended.length ? `<details class="hist"><summary>📜 ประวัติเกมกับ ${esc(current.buddy.name)} (${ended.length})</summary>
+     ${ended.length ? `<details class="hist"><summary>${ic('history')}ประวัติเกมกับ ${esc(current.buddy.name)} (${ended.length})</summary>
        <div class="hist-list">${ended.map(row).join('')}</div></details>` : ''}
      <div id="game-area"></div>`,
   );
@@ -1124,10 +1134,10 @@ const thinking = () => `<div class="game-result"><span class="typing"><i></i><i>
 function startPaidGame(id) {
   const g = arcadeGames.find((x) => x.id === id);
   if (id === 'letter') {
-    return gameArea(`<div class="game-box"><div class="game-title">${g.emoji} ${esc(g.name)} <small>🪙 ${g.price}</small></div>
+    return gameArea(`<div class="game-box"><div class="game-title">${ic(GAME_ICON[g.id] || 'dice')}${esc(g.name)} <small>${coin(g.price)}</small></div>
       <p class="hint">เขียนอะไรก็ได้ถึง ${esc(current.buddy.name)} แล้วรอจดหมายตอบกลับ</p>
       <textarea id="letter-text" class="input" rows="5" maxlength="1000" placeholder="ถึง ${esc(current.buddy.name)}…"></textarea>
-      <button class="btn btn-primary block" type="button" data-send-letter style="margin-top:8px">💌 ส่งจดหมาย (🪙 ${g.price})</button></div>`);
+      <button class="btn btn-primary block" type="button" data-send-letter style="margin-top:8px">${ic('mail')}ส่งจดหมาย · ${g.price} เหรียญ</button></div>`);
   }
   runGame(() => api('/api/arcade/start', { method: 'POST', body: { buddyId: current.buddy.id, game: id } }));
 }
@@ -1160,7 +1170,7 @@ const bubble = (text) => `<div class="game-line"><b>${esc(current.buddy.name)}:<
 
 function renderSession(s, locked = false) {
   const dis = locked || s.done ? 'disabled' : '';
-  const title = `<div class="game-title">${s.emoji} ${esc(s.name)}</div>`;
+  const title = `<div class="game-title">${ic(GAME_ICON[s.game] || 'dice')}${esc(s.name)}</div>`;
   const endBox = (msg) => `<div class="game-result"><b>${msg}</b></div>
     <button class="btn btn-ghost block" type="button" data-start="${s.game}">เล่นอีกรอบ</button>`;
   let html = '';
@@ -1169,7 +1179,7 @@ function renderSession(s, locked = false) {
       const cls = s.done ? (i === s.answer ? 'right' : i === s.pick ? 'wrong' : '') : '';
       return `<button class="pick ${cls}" type="button" data-gplay='{"choice":${i}}' ${dis}>${esc(c)}</button>`;
     }).join('')}</div>`;
-    if (s.done) html += bubble(s.line) + endBox(s.status === 'won' ? 'ทายถูก! รู้ใจกันจริงๆ 💞' : 'ยังไม่ใช่ ลองใหม่นะ');
+    if (s.done) html += bubble(s.line) + endBox(s.status === 'won' ? 'ทายถูก! รู้ใจกันจริงๆ' : 'ยังไม่ใช่ ลองใหม่นะ');
   } else if (s.game === 'ab') {
     html = s.history.map((h, i) => `<div class="game-note">รอบ ${i + 1}: ${esc(h.question)} → <b>${esc(h.pick)}</b></div>${bubble(h.line)}`).join('');
     if (s.current) {
@@ -1178,22 +1188,22 @@ function renderSession(s, locked = false) {
           <button class="pick" type="button" data-gplay='{"pick":"a"}' ${dis}><span class="big">A</span>${esc(s.current.a)}</button>
           <button class="pick" type="button" data-gplay='{"pick":"b"}' ${dis}><span class="big">B</span>${esc(s.current.b)}</button></div>`;
     }
-    if (s.done) html += endBox('เล่นครบ 3 รอบแล้ว 🎲');
+    if (s.done) html += endBox('เล่นครบ 3 รอบแล้ว');
   } else if (s.game === 'mystery') {
-    html = `<div class="game-note"><b>📁 ${esc(s.title)}</b></div>${bubble(s.story)}
+    html = `<div class="game-note case">${ic('folder')}<b>${esc(s.title)}</b></div>${bubble(s.story)}
       <div class="suspects">${s.suspects.map((x, i) => {
         const cls = s.done ? (i === s.culprit ? 'right' : i === s.accused ? 'wrong' : '') : '';
         return `<div class="suspect ${cls}"><b>${i + 1}. ${esc(x.name)}</b><small>${esc(x.desc)}</small>
-          ${s.done ? '' : `<button class="btn btn-ghost" type="button" data-gplay='{"accuse":${i}}' ${dis}>👉 ชี้ตัวคนนี้</button>`}</div>`;
+          ${s.done ? '' : `<button class="btn btn-ghost" type="button" data-gplay='{"accuse":${i}}' ${dis}>${ic('target')}ชี้ตัวคนนี้</button>`}</div>`;
       }).join('')}</div>
-      ${s.qa.map((x) => `<div class="game-note">❓ ${esc(x.q)}</div>${bubble(x.a)}`).join('')}`;
+      ${s.qa.map((x) => `<div class="game-note">${ic('question')}${esc(x.q)}</div>${bubble(x.a)}`).join('')}`;
     if (!s.done && s.questionsLeft > 0) {
       html += `<div class="ask-row"><input id="mystery-q" class="input" maxlength="300" placeholder="ถามเบาะแส (เหลือ ${s.questionsLeft} คำถาม)" ${dis}>
         <button class="btn btn-primary" type="button" data-ask ${dis}>ถาม</button></div>`;
     } else if (!s.done) {
       html += '<p class="hint">ใช้คำถามครบแล้ว ชี้ตัวคนร้ายได้เลย</p>';
     }
-    if (s.done) html += bubble(`เฉลย: ${s.truth}`) + endBox(s.status === 'won' ? 'ไขคดีสำเร็จ! 🕵️' : 'จับผิดคนซะแล้ว คนร้ายลอยนวล…');
+    if (s.done) html += bubble(`เฉลย: ${s.truth}`) + endBox(s.status === 'won' ? 'ไขคดีสำเร็จ!' : 'จับผิดคนซะแล้ว คนร้ายลอยนวล…');
   } else if (s.game === 'adventure') {
     html = `<div class="game-note">ภารกิจ: ${esc(s.theme)}</div>` +
       s.history.map((h, i) => `<div class="game-note">ฉาก ${i + 1}</div>${bubble(h.scene)}<div class="game-note">→ เลือก: <b>${esc(h.pick)}</b></div>`).join('');
@@ -1201,22 +1211,22 @@ function renderSession(s, locked = false) {
       html += `<div class="game-note">ฉาก ${s.step}/${s.total}</div>${bubble(s.current.scene)}
         <div class="pick-grid one">${s.current.choices.map((c, i) => `<button class="pick" type="button" data-gplay='{"choice":${i}}' ${dis}>${esc(c)}</button>`).join('')}</div>`;
     }
-    if (s.done) html += `<div class="game-note">🏁 ตอนจบ</div>${bubble(s.ending)}` + endBox('จบการผจญภัย 🗡️');
+    if (s.done) html += `<div class="game-note">${ic('flag')}ตอนจบ</div>${bubble(s.ending)}` + endBox('จบการผจญภัย');
   } else if (s.game === 'riddle') {
     html = bubble(s.riddle) +
-      s.hints.map((h, i) => `<div class="game-note">💡 คำใบ้ ${i + 1}: ${esc(h)}</div>`).join('') +
-      s.guesses.map((g) => `<div class="game-note">${g.ok ? '✅' : '❌'} ทายว่า <b>${esc(g.text)}</b></div>`).join('');
+      s.hints.map((h, i) => `<div class="game-note">${ic('bulb')}คำใบ้ ${i + 1}: ${esc(h)}</div>`).join('') +
+      s.guesses.map((g) => `<div class="game-note">${ic(g.ok ? 'check' : 'close', g.ok ? 'ok' : 'bad')}ทายว่า <b>${esc(g.text)}</b></div>`).join('');
     if (!s.done) html += inputRow('riddle-guess', 'guess', `พิมพ์คำตอบ (ทายได้อีก ${s.guessesLeft} ครั้ง)`, 'ทาย', 100, dis);
-    else html += bubble(s.line) + `<div class="game-note">เฉลย: <b>${esc(s.answer)}</b></div>` + endBox(s.status === 'won' ? 'ไขปริศนาได้! 🧩' : 'ยอมแพ้ปริศนานี้ไปก่อน');
+    else html += bubble(s.line) + `<div class="game-note">เฉลย: <b>${esc(s.answer)}</b></div>` + endBox(s.status === 'won' ? 'ไขปริศนาได้!' : 'ยอมแพ้ปริศนานี้ไปก่อน');
   } else if (s.game === 'twenty') {
     html = `<div class="game-note">หมวด: <b>${esc(s.category)}</b></div>${bubble(s.intro)}` +
-      s.qa.map((x, i) => `<div class="game-note">❓ ${i + 1}. ${esc(x.q)}</div>${bubble(`${x.a}${x.line ? ' · ' + x.line : ''}`)}`).join('') +
-      s.guesses.map((g) => `<div class="game-note">${g.ok ? '✅' : '❌'} ทายว่า <b>${esc(g.text)}</b></div>`).join('');
+      s.qa.map((x, i) => `<div class="game-note">${ic('question')}${i + 1}. ${esc(x.q)}</div>${bubble(`${x.a}${x.line ? ' · ' + x.line : ''}`)}`).join('') +
+      s.guesses.map((g) => `<div class="game-note">${ic(g.ok ? 'check' : 'close', g.ok ? 'ok' : 'bad')}ทายว่า <b>${esc(g.text)}</b></div>`).join('');
     if (!s.done) {
       if (s.questionsLeft > 0) html += inputRow('twenty-q', 'ask', `ถามใช่/ไม่ใช่ (เหลือ ${s.questionsLeft} ข้อ)`, 'ถาม', 200, dis);
       html += inputRow('twenty-guess', 'guess', `ทายคำตอบ (เหลือ ${s.guessesLeft} ครั้ง)`, 'ทาย', 100, dis);
     } else {
-      html += bubble(s.line) + `<div class="game-note">คำตอบ: <b>${esc(s.answer)}</b></div>` + endBox(s.status === 'won' ? 'ทายถูก! 🎭' : 'ครั้งหน้าเอาใหม่นะ');
+      html += bubble(s.line) + `<div class="game-note">คำตอบ: <b>${esc(s.answer)}</b></div>` + endBox(s.status === 'won' ? 'ทายถูก!' : 'ครั้งหน้าเอาใหม่นะ');
     }
   } else if (s.game === 'story') {
     html = `<div class="game-note">ธีม: ${esc(s.theme)}</div>${bubble(s.opening)}` +
@@ -1224,13 +1234,13 @@ function renderSession(s, locked = false) {
     if (!s.done) {
       html += `<div class="game-note">ถึงตาคุณแต่งต่อ (ท่อนที่ ${s.turn}/${s.total}${s.turn === s.total ? ' · ท่อนสุดท้าย บัดดี้จะปิดเรื่องให้' : ''})</div>
         <textarea id="story-line" class="input" rows="2" maxlength="${s.lineMax}" placeholder="แต่งต่ออีก 1–2 ประโยค" ${dis}></textarea>
-        <button class="btn btn-primary block" type="button" data-gsend="line" data-from="story-line" style="margin-top:8px" ${dis}>✍️ ส่งท่อนนี้</button>`;
+        <button class="btn btn-primary block" type="button" data-gsend="line" data-from="story-line" style="margin-top:8px" ${dis}>${ic('pen')}ส่งท่อนนี้</button>`;
     } else {
-      html += `<div class="game-note">🏁 ตอนจบ</div>${bubble(s.ending)}` + endBox('นิทานเรื่องนี้จบแล้ว 📖');
+      html += `<div class="game-note">${ic('flag')}ตอนจบ</div>${bubble(s.ending)}` + endBox('นิทานเรื่องนี้จบแล้ว');
     }
   } else if (s.game === 'letter') {
     html = `<div class="letter mine"><div class="game-note">จดหมายของคุณ</div>${esc(s.letter)}</div>
-      <div class="letter"><div class="game-note">💌 จดหมายตอบจาก ${esc(current.buddy.name)}</div>${esc(s.reply)}</div>` + endBox('ได้รับจดหมายแล้ว 💌');
+      <div class="letter"><div class="game-note">${ic('mail')}จดหมายตอบจาก ${esc(current.buddy.name)}</div>${esc(s.reply)}</div>` + endBox('ได้รับจดหมายแล้ว');
   }
   return `<div class="game-box">${title}${html}</div>`;
 }
@@ -1238,9 +1248,9 @@ function renderSession(s, locked = false) {
 function showRps() {
   $('#game-area').innerHTML = `<p class="field-label" style="text-align:center">เลือกเลย! ${esc(current.buddy.name)} พร้อมแล้ว</p>
     <div class="pick-grid">
-      <button class="pick" type="button" data-rps="rock"><span class="big">✊</span>ค้อน</button>
-      <button class="pick" type="button" data-rps="paper"><span class="big">✋</span>กระดาษ</button>
-      <button class="pick" type="button" data-rps="scissors"><span class="big">✌️</span>กรรไกร</button>
+      <button class="pick" type="button" data-rps="rock"><span class="big">${ic('rock')}</span>ค้อน</button>
+      <button class="pick" type="button" data-rps="paper"><span class="big">${ic('paper')}</span>กระดาษ</button>
+      <button class="pick" type="button" data-rps="scissors"><span class="big">${ic('scissors')}</span>กรรไกร</button>
     </div><div id="rps-result"></div>`;
 }
 
@@ -1248,8 +1258,8 @@ async function playRps(pick) {
   try {
     const r = await api('/api/arcade/rps', { method: 'POST', body: { buddyId: current.buddy.id, pick } });
     afterGame(r);
-    const msg = { win: `ชนะ! 🎉 ${r.reward.coins ? `+${r.reward.coins} 🪙` : '(วันนี้รับเหรียญครบแล้ว)'}`, lose: `${esc(current.buddy.name)} ชนะ 😝 ลองอีกที`, draw: 'เสมอ! อีกตา' }[r.result];
-    $('#rps-result').innerHTML = `<div class="game-result"><div class="vs">${r.emoji} : ${r.buddyEmoji}</div><b>${msg}</b></div>`;
+    const msg = { win: `ชนะ! ${r.reward.coins ? `+${r.reward.coins} เหรียญ` : '(วันนี้รับเหรียญครบแล้ว)'}`, lose: `${esc(current.buddy.name)} ชนะ ลองอีกที`, draw: 'เสมอ! อีกตา' }[r.result];
+    $('#rps-result').innerHTML = `<div class="game-result"><div class="vs"><span>${ic(RPS_ICON[r.pick])}<small>คุณ</small></span><em>vs</em><span>${ic(RPS_ICON[r.buddyPick])}<small>${esc(current.buddy.name)}</small></span></div><b>${msg}</b></div>`;
   } catch (e) {
     toast(e.message);
   }
@@ -1258,7 +1268,7 @@ async function playRps(pick) {
 async function showQuiz() {
   try {
     const q = await api(`/api/arcade/quiz?buddyId=${encodeURIComponent(current.buddy.id)}`);
-    $('#game-area').innerHTML = `<p class="field-label" style="text-align:center">💭 ${esc(q.question)}</p>
+    $('#game-area').innerHTML = `<p class="field-label" style="text-align:center">${esc(q.question)}</p>
       <div class="pick-grid two">${q.choices.map((c) => `<button class="pick" type="button" data-quiz="${esc(c)}" data-field="${q.field}">${esc(c)}</button>`).join('')}</div>
       <div id="quiz-result"></div>`;
   } catch (e) {
@@ -1276,7 +1286,7 @@ async function answerQuiz(btn) {
       else if (b === btn) b.classList.add('wrong');
     });
     $('#quiz-result').innerHTML = `<div class="game-result"><b>${r.correct
-      ? `ถูกต้อง! รู้ใจกันจริงๆ 💞 ${r.reward.coins ? `+${r.reward.coins} 🪙` : ''}`
+      ? `ถูกต้อง! รู้ใจกันจริงๆ ${r.reward.coins ? `+${r.reward.coins} เหรียญ` : ''}`
       : `ยังไม่ใช่ คำตอบคือ "${esc(r.answer)}"`}</b></div>
       <button class="btn btn-ghost block" type="button" data-game="quiz">ข้อต่อไป ›</button>`;
   } catch (e) {
@@ -1304,10 +1314,10 @@ async function loadAdminStats() {
         <div><b>${s.buddies}</b>บัดดี้ที่ปั้น</div>
         <div><b>${s.publicBuddies}</b>สาธารณะ</div>
       </div>
-      <div class="field-label">🏆 บัดดี้ยอดแชทสูงสุด</div>
-      <ol class="admin-list">${s.top.map((b) => `<li>${esc(b.emoji)} ${esc(b.name)} · 💬 ${b.chats} ${b.badge ? b.badge.emoji : ''}</li>`).join('') || '<li class="muted">ยังไม่มี</li>'}</ol>
+      <div class="field-label">${ic('trophy')}บัดดี้ยอดแชทสูงสุด</div>
+      <ol class="admin-list">${s.top.map((b) => `<li>${esc(b.emoji)} ${esc(b.name)} · ${b.chats} แชท ${b.badge ? '· ' + esc(b.badge.name) : ''}</li>`).join('') || '<li class="muted">ยังไม่มี</li>'}</ol>
       <div class="field-label">🆕 สมาชิกล่าสุด</div>
-      <ol class="admin-list">${s.recentUsers.map((u) => `<li>@${esc(u.username)} (${esc(u.displayName)}) · ${timeAgo(u.createdAt)} · 🪙 ${u.coins}</li>`).join('')}</ol>`;
+      <ol class="admin-list">${s.recentUsers.map((u) => `<li>@${esc(u.username)} (${esc(u.displayName)}) · ${timeAgo(u.createdAt)} · ${u.coins} เหรียญ</li>`).join('')}</ol>`;
   } catch (e) {
     $('#admin-stats').textContent = e.message;
   }
@@ -1328,7 +1338,7 @@ function renderSettings() {
   $('#user-name').value = me.displayName;
   $('#level-options').innerHTML = Object.entries(LEVELS).map(([id, lv]) => `
     <button class="level-opt" role="radio" aria-checked="${Number(id) === level()}" data-level="${id}" type="button">
-      <span class="ico">${lv.ico}</span>
+      <span class="ico">${ic(lv.ico)}</span>
       <span><b>ระดับ ${id === '4' ? 'สูงสุด' : id} · ${lv.name}</b><span class="d">${lv.desc}</span></span>
     </button>`).join('');
 }
@@ -1401,9 +1411,9 @@ function bindEvents() {
   $('#prompt-global').addEventListener('input', updateCounters);
   $('#prompt-buddy').addEventListener('input', updateCounters);
   $('#save-global').addEventListener('click', () =>
-    savePromptText({ scope: 'global', text: $('#prompt-global').value }, 'บันทึก Prompt หลักแล้ว ✅'));
+    savePromptText({ scope: 'global', text: $('#prompt-global').value }, 'บันทึก Prompt หลักแล้ว'));
   $('#save-buddy-prompt').addEventListener('click', () =>
-    savePromptText({ scope: 'buddy', buddyId: $('#prompt-buddy-select').value, text: $('#prompt-buddy').value }, 'บันทึก Prompt ของบัดดี้แล้ว ✅'));
+    savePromptText({ scope: 'buddy', buddyId: $('#prompt-buddy-select').value, text: $('#prompt-buddy').value }, 'บันทึก Prompt ของบัดดี้แล้ว'));
   $('.prompt-preview').addEventListener('toggle', async (e) => {
     if (!e.target.open) return;
     const pre = $('#prompt-preview-text');
@@ -1594,7 +1604,7 @@ function bindEvents() {
     const o = e.target.closest('[data-level]');
     if (!o) return;
     const lv = Number(o.dataset.level);
-    updateMe({ level: lv }, `เปลี่ยนเป็น ${LEVELS[lv].ico} ${LEVELS[lv].name}`);
+    updateMe({ level: lv }, `เปลี่ยนเป็นระดับ ${LEVELS[lv].name}`);
   });
   $('#pw-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1666,7 +1676,7 @@ async function shareBuddy(id) {
   try {
     if (navigator.share) return await navigator.share({ title: b.name, text, url: link });
     await navigator.clipboard.writeText(link);
-    toast('คัดลอกลิงก์แล้ว ส่งให้เพื่อนได้เลย 🔗');
+    toast('คัดลอกลิงก์แล้ว ส่งให้เพื่อนได้เลย');
   } catch (e) {
     if (e?.name !== 'AbortError') prompt('คัดลอกลิงก์นี้', link);
   }
@@ -1696,7 +1706,7 @@ function handleBuddyLink() {
 // กลับมาจากหน้า Google: แสดงผลแล้วลบพารามิเตอร์ออกจากลิงก์
 function handleGoogleReturn() {
   const q = new URLSearchParams(location.search);
-  if (q.has('login') && me) toast(`ยินดีต้อนรับ ${me.displayName} 🎉`);
+  if (q.has('login') && me) toast(`ยินดีต้อนรับ ${me.displayName}`);
   if (q.has('login_error')) openAuthWithError(q.get('login_error'));
   if (q.has('login') || q.has('login_error')) history.replaceState(null, '', location.pathname);
 }

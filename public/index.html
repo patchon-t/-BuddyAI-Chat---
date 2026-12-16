@@ -4,26 +4,95 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Buddy AI — เพื่อนคู่หูคู่ใจทุกเวลา</title>
-  <meta name="theme-color" content="#141019">
+  <meta name="theme-color" content="#f5f6fb">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="icon" href="favicon.png" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Buddy AI">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&family=Mitr:wght@500;600&display=swap">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&family=Anuphan:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-level="1">
+  <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+    <defs>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11.5h13V9"/><path d="M10 20.5v-6h4v6"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5h16v10.5H9.5L4 20z"/><path d="M8 9.5h8M8 12.5h5"/></symbol>
+      <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3.5h6"/><path d="M10 3.5v6L4.6 18.8a1.5 1.5 0 0 0 1.3 2.2h12.2a1.5 1.5 0 0 0 1.3-2.2L14 9.5v-6"/><path d="M7.2 15h9.6"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1"/><circle cx="15" cy="6.5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17.5" r="2"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.4-4.4"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.01"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/><path d="m3.5 16.5 8.5 4 8.5-4"/></symbol>
+      <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="4.5"/><path d="M5 12.5v8h14v-8M12 8v12.5"/><path d="M12 8c-1.6-3.6-5.5-4-5.5-1.7C6.5 8 9.6 8 12 8zm0 0c1.6-3.6 5.5-4 5.5-1.7C17.5 8 14.4 8 12 8z"/></symbol>
+      <symbol id="i-pad" viewBox="0 0 24 24"><path d="M7.5 7.5h9a4.5 4.5 0 0 1 4.5 4.5v1.8a2.9 2.9 0 0 1-5.2 1.7l-1-1.5h-5.6l-1 1.5A2.9 2.9 0 0 1 3 13.8V12a4.5 4.5 0 0 1 4.5-4.5z"/><path d="M7.5 10v3.4M5.8 11.7h3.4"/><path d="M15.5 11h.01M17.5 12.6h.01"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M4.5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
+      <symbol id="i-asterisk" viewBox="0 0 24 24"><path d="M12 4.5v15M5.5 8.2l13 7.6M18.5 8.2l-13 7.6"/></symbol>
+      <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.8-4.6-7.8-10.3A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.8 2.5C19.8 15.4 12 20 12 20z"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.8 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.6-5 2.6.9-5.6-4-4 5.6-.8z"/></symbol>
+      <symbol id="i-crown" viewBox="0 0 24 24"><path d="M4 18.5h16"/><path d="M4.5 16 3.5 7.5l4.7 3.6L12 5l3.8 6.1 4.7-3.6-1 8.5z"/></symbol>
+      <symbol id="i-seal" viewBox="0 0 24 24"><path d="m12 3 2.2 1.6 2.7-.1.9 2.6 2.2 1.6-.8 2.6.8 2.6-2.2 1.6-.9 2.6-2.7-.1L12 21l-2.2-1.6-2.7.1-.9-2.6L4 15.3l.8-2.6L4 10.1l2.2-1.6.9-2.6 2.7.1z"/><path d="m8.8 12.2 2.2 2.2 4.3-4.4"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6.3 6 12 6s9.2 6 9.2 6-3.5 6-9.2 6-9.2-6-9.2-6z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3.5 3.5l17 17"/><path d="M10.3 6.2A9 9 0 0 1 12 6c5.7 0 9.2 6 9.2 6a15 15 0 0 1-2.7 3.3M6.6 7.7C4.2 9.3 2.8 12 2.8 12s3.5 6 9.2 6a8.7 8.7 0 0 0 4-1"/></symbol>
+      <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4.2M16 6h3a3 3 0 0 1-3 4.2"/><path d="M12 13v4M8.5 20.5h7M10 17h4v3.5h-4z"/></symbol>
+      <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 21c-3.8 0-6.5-2.6-6.5-6.1 0-3.7 3-5.7 3.4-9.4 2.3 1.4 3.6 3.4 3.7 5.4 1-.9 1.8-2.3 1.9-3.9 2.4 1.9 4 4.5 4 7.9 0 3.5-2.7 6.1-6.5 6.1z"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5c.6 4.7 2.3 6.4 7 7-4.7.6-6.4 2.3-7 7-.6-4.7-2.3-6.4-7-7 4.7-.6 6.4-2.3 7-7z"/><path d="M19 17.5v3M17.5 19h3"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4.5 19.5h4L19 9a2.1 2.1 0 0 0-3-3L5.5 16.5z"/><path d="m14.5 7.5 2.9 2.9"/></symbol>
+      <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 21V4"/><path d="M5.5 4.5h11.5l-2.2 4 2.2 4H5.5"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 11v6M14 11v6"/><path d="m6.5 7 .8 13.5h9.4L17.5 7M9.5 7V4h5v3"/></symbol>
+      <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><path d="M12 9.5v5"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></symbol>
+      <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M3.5 6.5h17v3.7a1.8 1.8 0 0 0 0 3.6v3.7h-17v-3.7a1.8 1.8 0 0 0 0-3.6z"/><path d="M14.5 6.5v11" stroke-dasharray="1.6 2"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.8 12a8.2 8.2 0 1 0 2.6-6L3.8 8.5"/><path d="M3.8 3.8v4.7h4.7"/><path d="M12 8v4.2l2.8 1.8"/></symbol>
+      <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M4.5 8.5h3.6a2 2 0 1 1 3.8 0h3.6v3.6a2 2 0 1 1 0 3.8v3.6h-11v-3.6a2 2 0 1 0 0-3.8z"/></symbol>
+      <symbol id="i-question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.6v.5M12 16.8v.01"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 5v13.5c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z"/><path d="M12 6.5V20"/></symbol>
+      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9.5 18h5M10.3 21h3.4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="1"/><path d="m3.8 6.5 8.2 6.2 8.2-6.2"/></symbol>
+      <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
+      <symbol id="i-split" viewBox="0 0 24 24"><path d="M12 21v-6.5L6 8.5M12 14.5l6-6"/><path d="M5 12V7.5h4.5M19 12V7.5h-4.5"/></symbol>
+      <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".6"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.5a1 1 0 0 1 1-1h4.8l2 2h8.2a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 11.5a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.5H15"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1"/><circle cx="9" cy="10" r="1.8"/><path d="m20.5 15.5-4.8-4.8-9.2 8.8"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5z"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5.5l-3 13"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="M8.5 16v-4M12.5 16V8M16.5 16v-6"/></symbol>
+      <symbol id="i-quote" viewBox="0 0 24 24"><path d="M6 7.5h4.5V12c0 3-1.5 4.7-4 5.5M13.5 7.5H18V12c0 3-1.5 4.7-4 5.5"/></symbol>
+      <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.5h8.5l4 4v13H6z"/><path d="M14 3.5V8h4.5M9 12.5h6.5M9 16h4.5"/></symbol>
+      <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3.5s6 6.4 6 10.8a6 6 0 0 1-12 0c0-4.4 6-10.8 6-10.8z"/><path d="M9.3 14.5a2.8 2.8 0 0 0 2.4 2.8"/></symbol>
+      <symbol id="i-wind" viewBox="0 0 24 24"><path d="M3.5 8.5h10.3a2.8 2.8 0 1 0-2.6-3.8"/><path d="M3.5 12h14.8a2.8 2.8 0 1 1-2.6 3.8"/><path d="M3.5 15.5h7"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 3 5.5 13.5h5.8L10.5 21l8-10.5h-5.8z"/></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="15" rx="1"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+      <symbol id="i-flower" viewBox="0 0 24 24"><circle cx="12" cy="8" r="2"/><path d="M12 6c0-2.5 3-2.5 3 0 2.5 0 2.5 4 0 4 0 2.5-3 2.5-3 0 0 2.5-3 2.5-3 0-2.5 0-2.5-4 0-4 0-2.5 3-2.5 3 0z"/><path d="M12 12v8.5M12 17c-1.5 0-3.4-.8-4.4-2.6M12 15.5c1.5 0 3.4-.8 4.4-2.6"/></symbol>
+      <symbol id="i-cake" viewBox="0 0 24 24"><path d="M3.5 20.5h17M5.5 20.5v-7.5h13v7.5"/><path d="M5.5 16.2c2.2 1.3 4.3 1.3 6.5 0s4.3-1.3 6.5 0"/><path d="M12 13V9.5M12 6.5c.9-.8.9-1.8 0-3-.9 1.2-.9 2.2 0 3z"/></symbol>
+      <symbol id="i-rock" viewBox="0 0 24 24"><path d="M4 15.5 6.8 8.5l5-3.2 5.6 1.6 2.6 6-2.8 5.8H8.4z"/><path d="m9.5 10 2.5 2M14 9.5l-1 3"/></symbol>
+      <symbol id="i-paper" viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/><path d="M9 8h6M9 11.5h6M9 15h4"/></symbol>
+      <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6.5" cy="7" r="2.6"/><circle cx="6.5" cy="17" r="2.6"/><path d="M8.6 8.6 20 18.5M8.6 15.4 20 5.5"/></symbol>
+      <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M8.5 8.5h.01M15.5 15.5h.01M15.5 8.5h.01M8.5 15.5h.01M12 12h.01" stroke-width="2.6"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4.5H5v15h9"/><path d="M10.5 12h10M17 8.5l3.5 3.5-3.5 3.5"/></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4.5h11.5l2.5 2.5v12.5H5z"/><path d="M8 4.5v4.5h7V4.5M8 19.5v-5.5h8v5.5"/></symbol>
+      <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19.5v-15M6.5 10 12 4.5l5.5 5.5"/></symbol>
+    </defs>
+  </svg>
   <div class="app">
 
     <!-- ลานบัดดี้ -->
     <section id="view-home" class="view active">
       <header class="topbar">
         <div class="brand">
-          <span class="brand-mark">B</span>
+          <img class="brand-mark" src="logo-128.webp" alt="" width="44" height="44">
           <div>
-            <h1>Buddy AI</h1>
+            <h1>Buddy <em>AI</em></h1>
             <p>เพื่อนคู่หูคู่ใจทุกเวลา</p>
           </div>
         </div>
@@ -37,17 +106,18 @@
         โหมดเดโม: แอดมินยังไม่ได้ตั้ง API key บัดดี้จะตอบได้แค่ข้อความตัวอย่าง
       </div>
       <div class="search">
+        <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
         <input id="search" type="search" placeholder="ค้นหาบัดดี้ ชื่อ แท็ก หรืออาชีพ…" autocomplete="off">
       </div>
-      <h2 class="section-title">ลานบัดดี้</h2>
+      <h2 class="section-title">ลานบัดดี้<span class="sub">เลือกคนที่อยากคุยด้วยวันนี้</span></h2>
       <div class="sort-tabs" id="sort-tabs" role="tablist">
-        <button type="button" class="active" data-sort="all">✨ ทั้งหมด</button>
-        <button type="button" data-sort="hot">🔥 ยอดนิยม</button>
-        <button type="button" data-sort="new">🆕 มาใหม่</button>
-        <button type="button" data-sort="bond">💞 สนิทที่สุด</button>
-        <button type="button" data-sort="award">👑 ได้รางวัล</button>
-        <button type="button" data-sort="liked">❤️ ถูกใจ</button>
-        <button type="button" data-board>🏆 อันดับประจำสัปดาห์</button>
+        <button type="button" class="active" data-sort="all">ทั้งหมด</button>
+        <button type="button" data-sort="hot">ยอดนิยม</button>
+        <button type="button" data-sort="new">มาใหม่</button>
+        <button type="button" data-sort="bond">สนิทที่สุด</button>
+        <button type="button" data-sort="award">ได้รางวัล</button>
+        <button type="button" data-sort="liked">ถูกใจ</button>
+        <button type="button" data-board class="board-tab"><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg>อันดับประจำสัปดาห์</button>
       </div>
       <div id="buddy-grid" class="grid"></div>
     </section>
@@ -61,10 +131,10 @@
 
     <!-- Buddy Lab -->
     <section id="view-lab" class="view">
-      <header class="topbar"><h1 class="page-title">🧪 Buddy Lab</h1></header>
+      <header class="topbar"><h1 class="page-title">Buddy Lab</h1></header>
       <div class="panel lab-intro">
         <p style="margin:0 0 12px">ปั้นบัดดี้ของคุณเอง ใส่รูป นิสัย เรื่องราว แล้วเผยแพร่ให้ทุกคนมาคุยด้วย</p>
-        <button class="btn btn-primary block" id="lab-new" type="button">➕ ปั้นบัดดี้ใหม่</button>
+        <button class="btn btn-primary block" id="lab-new" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>ปั้นบัดดี้ใหม่</button>
       </div>
       <h2 class="section-title">บัดดี้ของฉัน</h2>
       <div id="lab-list" class="grid"></div>
@@ -73,18 +143,18 @@
     <!-- ฟอร์มปั้นบัดดี้ -->
     <section id="view-editor" class="view">
       <header class="topbar">
-        <button class="icon-btn" id="editor-back" type="button" aria-label="กลับ">‹</button>
+        <button class="icon-btn" id="editor-back" type="button" aria-label="กลับ"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg></button>
         <h1 class="page-title" id="editor-title">ปั้นบัดดี้ใหม่</h1>
         <span></span>
       </header>
       <form id="lab-form" class="lab-form" novalidate>
         <div class="panel">
-          <div class="field-label">🖼️ รูปบัดดี้ <small>(สูงสุด 6 รูป · กด ⭐ เพื่อเลือกรูปหลัก)</small></div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>รูปบัดดี้ <small>(สูงสุด 6 รูป · กดดาวเพื่อเลือกรูปหลัก)</small></div>
           <div class="lab-gallery" id="lab-gallery"></div>
-          <label class="btn btn-ghost block upload-btn">➕ เพิ่มรูป<input type="file" id="add-image" accept="image/*" multiple hidden></label>
+          <label class="btn btn-ghost block upload-btn"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>เพิ่มรูป<input type="file" id="add-image" accept="image/*" multiple hidden></label>
         </div>
         <div class="panel">
-          <div class="field-label">🌆 พื้นหลังห้องแชท <small>(ไม่ใส่ก็ได้)</small></div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>พื้นหลังห้องแชท <small>(ไม่ใส่ก็ได้)</small></div>
           <div class="lab-bg" id="lab-bg"></div>
           <div class="row-btns">
             <label class="btn btn-ghost upload-btn">เลือกรูปพื้นหลัง<input type="file" id="add-bg" accept="image/*" hidden></label>
@@ -92,7 +162,7 @@
           </div>
         </div>
         <div class="panel">
-          <div class="field-label">📋 ข้อมูลพื้นฐาน</div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-doc"/></svg>ข้อมูลพื้นฐาน</div>
           <div class="two">
             <div><label class="field-label" for="f-name">ชื่อบัดดี้ *</label><input class="input" id="f-name" name="name" maxlength="40" required></div>
             <div><label class="field-label" for="f-emoji">อีโมจิ</label><input class="input" id="f-emoji" name="emoji" maxlength="4" placeholder="✨"></div>
@@ -107,7 +177,7 @@
           <label class="field-label" for="f-tagline">คำโปรย</label><input class="input" id="f-tagline" name="tagline" maxlength="150" placeholder='"มาวาดรูปด้วยกันไหม"'>
         </div>
         <div class="panel">
-          <div class="field-label">🗣️ วิธีพูด</div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-quote"/></svg>วิธีพูด</div>
           <div class="two">
             <div><label class="field-label" for="f-speechSelf">แทนตัวเองว่า</label><input class="input" id="f-speechSelf" name="speechSelf" maxlength="12" placeholder="ผม / ฉัน / เรา"></div>
             <div><label class="field-label" for="f-speechYou">เรียกผู้เล่นว่า</label><input class="input" id="f-speechYou" name="speechYou" maxlength="12" placeholder="คุณ / นาย / เธอ"></div>
@@ -115,7 +185,7 @@
           <label class="field-label" for="f-speechStyle">สไตล์การพูด</label><input class="input" id="f-speechStyle" name="speechStyle" maxlength="200" placeholder="เช่น พูดเร็ว ร่าเริง ชอบลงท้ายด้วย นะ">
         </div>
         <div class="panel">
-          <div class="field-label">📖 เรื่องราว <small>ใช้ {{user}} แทนผู้เล่น และ {{char}} แทนบัดดี้ได้</small></div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>เรื่องราว <small>ใช้ {{user}} แทนผู้เล่น และ {{char}} แทนบัดดี้ได้</small></div>
           <label class="field-label" for="f-publicInfo">ข้อมูลสาธารณะ * <small>(ทุกคนเห็น)</small></label>
           <textarea class="input lab-area" id="f-publicInfo" name="publicInfo" rows="4" maxlength="3000" required></textarea>
           <div class="counter" data-count="publicInfo"></div>
@@ -133,20 +203,20 @@
           <div class="counter" data-count="creatorNote"></div>
         </div>
         <details class="panel">
-          <summary class="field-label">🛠️ System Prompt <small>(ไม่ใส่ก็ได้ · คำสั่งเพิ่มให้ AI)</small></summary>
+          <summary class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg>System Prompt <small>(ไม่ใส่ก็ได้ · คำสั่งเพิ่มให้ AI)</small></summary>
           <label class="field-label" for="f-systemPrompt">คำสั่งเพิ่มเติม <small>(กฎความปลอดภัยของ Buddy AI ใช้เสมอ)</small></label>
           <textarea class="input lab-area" id="f-systemPrompt" name="systemPrompt" rows="5" maxlength="8000"></textarea>
           <div class="counter" data-count="systemPrompt"></div>
         </details>
         <div class="panel">
-          <div class="field-label">🌍 การเผยแพร่</div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-globe"/></svg>การเผยแพร่</div>
           <div class="level-options">
-            <label class="level-opt"><input type="radio" name="visibility" value="private" checked><span><b>🔒 ส่วนตัว</b><span class="d">เห็นและคุยได้เฉพาะคุณ</span></span></label>
-            <label class="level-opt"><input type="radio" name="visibility" value="public"><span><b>🌍 สาธารณะ</b><span class="d">ขึ้นลานบัดดี้ให้ทุกคนคุยได้ (AI จะตรวจเนื้อหาก่อน)</span></span></label>
+            <label class="level-opt"><input type="radio" name="visibility" value="private" checked><span><b><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>ส่วนตัว</b><span class="d">เห็นและคุยได้เฉพาะคุณ</span></span></label>
+            <label class="level-opt"><input type="radio" name="visibility" value="public"><span><b><svg class="ico" aria-hidden="true"><use href="#i-globe"/></svg>สาธารณะ</b><span class="d">ขึ้นลานบัดดี้ให้ทุกคนคุยได้ (AI จะตรวจเนื้อหาก่อน)</span></span></label>
           </div>
         </div>
         <p class="form-error" id="lab-error" hidden></p>
-        <button class="btn btn-primary block" id="lab-save" type="submit">💾 บันทึกบัดดี้</button>
+        <button class="btn btn-primary block" id="lab-save" type="submit">บันทึกบัดดี้</button>
         <button class="btn btn-ghost block danger-text" id="lab-delete" type="button" hidden style="margin-top:10px">ลบบัดดี้ตัวนี้</button>
       </form>
     </section>
@@ -164,17 +234,17 @@
           <p class="muted" style="margin:0">@<span id="acc-username"></span> <span id="acc-google" hidden>· เชื่อมกับ Google</span></p>
         </div>
         <div class="panel" id="profile-panel">
-          <div class="field-label">👤 โปรไฟล์สาธารณะ <small>(คนอื่นเห็นแค่ @ชื่อผู้ใช้ ไอคอน และคำแนะนำตัว ไม่เห็นชื่อในเรื่อง)</small></div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>โปรไฟล์สาธารณะ <small>(คนอื่นเห็นแค่ @ชื่อผู้ใช้ ไอคอน และคำแนะนำตัว ไม่เห็นชื่อในเรื่อง)</small></div>
           <div class="profile-edit">
             <input id="pf-emoji" class="input emoji-input" maxlength="4" aria-label="ไอคอนโปรไฟล์ (อีโมจิ)">
             <input id="pf-username" class="input" maxlength="20" aria-label="ชื่อผู้ใช้" placeholder="ชื่อผู้ใช้ (อังกฤษ/ตัวเลข/_)">
           </div>
-          <textarea id="pf-bio" class="input" rows="3" maxlength="160" placeholder="แนะนำตัวสั้นๆ เช่น ชอบบัดดี้สายลึกลับ 🌙 (ห้ามใส่เบอร์โทร ลิงก์ หรือไอดีโซเชียล)"></textarea>
+          <textarea id="pf-bio" class="input" rows="3" maxlength="160" placeholder="แนะนำตัวสั้นๆ เช่น ชอบบัดดี้สายลึกลับ (ห้ามใส่เบอร์โทร ลิงก์ หรือไอดีโซเชียล)"></textarea>
           <label class="check"><input type="checkbox" id="pf-bonds"> โชว์บัดดี้ที่สนิทที่สุด 3 ตัวในโปรไฟล์</label>
           <p class="muted small-note">ชื่อผู้ใช้ของบัญชี Google สร้างจากชื่อจริง เปลี่ยนเป็นชื่ออื่นได้ที่นี่</p>
           <div class="row-btns">
             <button class="btn btn-primary" id="pf-save" type="button">บันทึกโปรไฟล์</button>
-            <button class="btn btn-ghost" id="pf-view" type="button">👀 ดูโปรไฟล์ของฉัน</button>
+            <button class="btn btn-ghost" id="pf-view" type="button"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>ดูโปรไฟล์ของฉัน</button>
           </div>
         </div>
         <div class="panel">
@@ -182,7 +252,7 @@
           <input id="user-name" class="input" maxlength="40" placeholder="เช่น มิว">
         </div>
         <div class="panel">
-          <div class="field-label">🎚️ ระดับการคุย <small>(ใช้กับบัดดี้ทุกตัว)</small></div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>ระดับการคุย <small>(ใช้กับบัดดี้ทุกตัว)</small></div>
           <div id="level-options" class="level-options"></div>
         </div>
         <details class="panel">
@@ -194,7 +264,7 @@
           </form>
         </details>
         <div class="panel" id="prompt-panel" hidden>
-          <div class="field-label">🛠️ System Prompt <small>(เห็นเฉพาะผู้พัฒนาและผู้สร้างบัดดี้)</small></div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg>System Prompt <small>(เห็นเฉพาะผู้พัฒนาและผู้สร้างบัดดี้)</small></div>
           <p class="muted small-note">เขียนคำสั่งเพิ่มให้ AI เช่น สไตล์การเล่า เรื่องที่อยากให้เน้น · กฎความปลอดภัยของ Buddy AI จะต่อท้ายเสมอและสำคัญกว่าเสมอ · ใช้ {{user}} และ {{char}} ได้</p>
           <div id="prompt-global-box" hidden>
             <label class="field-label" for="prompt-global">Prompt หลัก <small>(ใช้กับบัดดี้ทุกตัว · เฉพาะผู้พัฒนา)</small></label>
@@ -206,55 +276,55 @@
           <textarea id="prompt-buddy" class="input prompt-area" rows="6" placeholder="เช่น {{char}} ชอบเล่าเรื่องสมัยเรียน และมักจะชวน {{user}} ไปกินของอร่อย"></textarea>
           <div class="prompt-actions"><span class="muted counter" data-count-for="prompt-buddy"></span><button class="btn btn-primary" id="save-buddy-prompt" type="button">บันทึก Prompt ของบัดดี้</button></div>
           <details class="prompt-preview">
-            <summary>👀 ดู System Prompt ฉบับเต็มที่ส่งให้ AI</summary>
+            <summary><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>ดู System Prompt ฉบับเต็มที่ส่งให้ AI</summary>
             <pre id="prompt-preview-text">กดเปิดเพื่อโหลด...</pre>
           </details>
         </div>
         <div class="panel" id="admin-panel" hidden>
-          <div class="field-label">📊 แผงแอดมิน <small>(เฉพาะผู้พัฒนา)</small></div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg>แผงแอดมิน <small>(เฉพาะผู้พัฒนา)</small></div>
           <div id="admin-stats"></div>
         </div>
         <div class="panel" id="reports-panel" hidden>
-          <div class="field-label">🚩 บัดดี้ที่ถูกรายงาน <small>(เฉพาะผู้พัฒนา · ครบ 5 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg>บัดดี้ที่ถูกรายงาน <small>(เฉพาะผู้พัฒนา · ครบ 5 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
           <div id="reports-list"></div>
-          <div class="field-label" style="margin-top:14px">💬 รีวิวที่ถูกรายงาน <small>(ครบ 3 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
+          <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>รีวิวที่ถูกรายงาน <small>(ครบ 3 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
           <div id="review-reports-list"></div>
         </div>
-        <button id="logout" class="btn btn-ghost block danger-text" type="button">ออกจากระบบ</button>
+        <button id="logout" class="btn btn-ghost block danger-text" type="button"><svg class="ico" aria-hidden="true"><use href="#i-logout"/></svg>ออกจากระบบ</button>
       </div>
-      <p class="fine">Buddy AI เฟส 8 · โปรไฟล์ · รีวิว · อันดับ</p>
+      <p class="fine">Buddy AI · ตัวละครทุกตัวเป็น AI และเรื่องสมมติ</p>
     </section>
 
     <!-- ห้องแชท -->
     <section id="view-chat" class="view view-chat">
       <header class="chat-head">
-        <button class="icon-btn" id="chat-back" type="button" aria-label="กลับ">‹</button>
+        <button class="icon-btn" id="chat-back" type="button" aria-label="กลับ"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg></button>
         <div class="chat-head-avatar" id="chat-avatar"></div>
         <div class="chat-head-info">
           <div class="chat-head-name" id="chat-name"></div>
           <span class="level-pill small" data-level-pill></span>
           <button class="bond-pill" id="chat-bond" type="button" title="ความสนิท (Buddy Bond)" hidden></button>
         </div>
-        <button class="icon-btn" id="chat-threads" type="button" aria-label="แชททั้งหมดกับบัดดี้ตัวนี้" title="สลับแชท / เริ่มแชทใหม่">🗂️</button>
-        <button class="icon-btn" id="chat-gift" type="button" aria-label="ให้ของขวัญ" title="ให้ของขวัญ">🎁</button>
-        <button class="icon-btn" id="chat-arcade" type="button" aria-label="Buddy Arcade" title="เล่นเกมกับบัดดี้">🎮</button>
-        <button class="icon-btn" id="chat-info" type="button" aria-label="ข้อมูลบัดดี้">ⓘ</button>
+        <button class="icon-btn" id="chat-threads" type="button" aria-label="แชททั้งหมดกับบัดดี้ตัวนี้" title="สลับแชท / เริ่มแชทใหม่"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg></button>
+        <button class="icon-btn" id="chat-gift" type="button" aria-label="ให้ของขวัญ" title="ให้ของขวัญ"><svg class="ico" aria-hidden="true"><use href="#i-gift"/></svg></button>
+        <button class="icon-btn" id="chat-arcade" type="button" aria-label="Buddy Arcade" title="เล่นเกมกับบัดดี้"><svg class="ico" aria-hidden="true"><use href="#i-pad"/></svg></button>
+        <button class="icon-btn" id="chat-info" type="button" aria-label="ข้อมูลบัดดี้"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg></button>
       </header>
       <div class="chat-scroll" id="chat-scroll">
         <div id="chat-messages" class="messages"></div>
       </div>
       <form class="composer" id="composer">
-        <button class="icon-btn star-btn" id="insert-action" type="button" title="แทรก *การกระทำ*">✱</button>
+        <button class="icon-btn star-btn" id="insert-action" type="button" title="แทรก *การกระทำ*" aria-label="แทรกการกระทำ"><svg class="ico" aria-hidden="true"><use href="#i-asterisk"/></svg></button>
         <textarea id="input" rows="1" placeholder="พิมพ์คำพูด หรือ *การกระทำ*" maxlength="2000"></textarea>
-        <button class="send-btn" id="send" type="submit" aria-label="ส่ง">➤</button>
+        <button class="send-btn" id="send" type="submit" aria-label="ส่ง"><svg class="ico" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
       </form>
     </section>
 
     <nav class="bottom-nav" id="bottom-nav">
-      <button data-nav="home" class="active" type="button"><span>🏠</span>ลานบัดดี้</button>
-      <button data-nav="chats" type="button"><span>💬</span>แชทของฉัน</button>
-      <button data-nav="lab" type="button"><span>🧪</span>Buddy Lab</button>
-      <button data-nav="settings" type="button"><span>⚙️</span>ตั้งค่า</button>
+      <button data-nav="home" class="active" type="button"><span><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg></span>ลานบัดดี้</button>
+      <button data-nav="chats" type="button"><span><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg></span>แชทของฉัน</button>
+      <button data-nav="lab" type="button"><span><svg class="ico" aria-hidden="true"><use href="#i-flask"/></svg></span>Buddy Lab</button>
+      <button data-nav="settings" type="button"><span><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg></span>ตั้งค่า</button>
     </nav>
   </div>
 
@@ -262,7 +332,7 @@
   <div class="modal" id="buddy-modal" hidden>
     <div class="modal-backdrop" data-close></div>
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="bm-name">
-      <button class="icon-btn sheet-close" data-close type="button" aria-label="ปิด">✕</button>
+      <button class="icon-btn sheet-close" data-close type="button" aria-label="ปิด"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
       <div class="sheet-hero" id="bm-hero"></div>
       <div class="sheet-body">
         <h2><span id="bm-name"></span> <span class="badge" id="bm-badge" hidden></span></h2>
@@ -277,13 +347,13 @@
         <p class="prose" id="bm-info"></p>
         <h3>โน้ตจากผู้ปั้น</h3>
         <p class="prose muted" id="bm-note"></p>
-        <h3>⭐ รีวิวจากผู้เล่น</h3>
+        <h3>รีวิวจากผู้เล่น</h3>
         <div id="bm-reviews"></div>
         <p class="creator" id="bm-creator"></p>
         <div class="row-btns">
-          <button class="btn btn-ghost" id="bm-edit" type="button" hidden>✏️ แก้ไขบัดดี้</button>
-          <button class="btn btn-ghost" id="bm-report" type="button" hidden>🚩 รายงานบัดดี้</button>
-          <button class="btn btn-ghost" id="bm-share" type="button">🔗 แชร์บัดดี้</button>
+          <button class="btn btn-ghost" id="bm-edit" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-pen"/></svg>แก้ไขบัดดี้</button>
+          <button class="btn btn-ghost" id="bm-report" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg>รายงานบัดดี้</button>
+          <button class="btn btn-ghost" id="bm-share" type="button"><svg class="ico" aria-hidden="true"><use href="#i-link"/></svg>แชร์บัดดี้</button>
         </div>
       </div>
       <div class="sheet-actions">
@@ -298,7 +368,7 @@
   <div class="modal" id="info-modal" hidden>
     <div class="modal-backdrop" data-close-info></div>
     <div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="info-title">
-      <button class="icon-btn sheet-close" data-close-info type="button" aria-label="ปิด">✕</button>
+      <button class="icon-btn sheet-close" data-close-info type="button" aria-label="ปิด"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
       <h2 id="info-title"></h2>
       <div id="info-body"></div>
     </div>
@@ -307,7 +377,7 @@
   <div class="modal" id="auth" hidden>
     <div class="modal-backdrop" data-close-auth></div>
     <div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
-      <button class="icon-btn sheet-close" data-close-auth type="button" aria-label="ปิด">✕</button>
+      <button class="icon-btn sheet-close" data-close-auth type="button" aria-label="ปิด"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
       <h2 id="auth-title">เข้าสู่ Buddy AI</h2>
       <div class="tabs" role="tablist">
         <button type="button" role="tab" data-tab="login" aria-selected="true">เข้าสู่ระบบ</button>
