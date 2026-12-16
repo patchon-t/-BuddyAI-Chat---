@@ -1286,3 +1286,15 @@ body[data-theme="ocean"] {
 #perk-admin-form { grid-template-columns: 1fr; }
 #perk-admin-form select { padding: 12px 14px; border-radius: 16px; background: var(--field); border: 1px solid var(--line); color: var(--ink); }
 .pack-perk.model { color: #9fd3ff; }
+
+/* แชท: กรอบกำลังโหลด + วงหมุนโหลดข้อความเก่า */
+.msg-skel { display: grid; gap: 14px; padding-top: 8px; }
+.skel-bubble { height: 64px; width: min(72%, 320px); border-radius: 18px; background: linear-gradient(90deg, var(--field), var(--line), var(--field)); background-size: 200% 100%; animation: skel 1.1s linear infinite; }
+.skel-bubble.short { height: 40px; width: min(48%, 200px); margin-left: auto; }
+.older-loader { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 4px auto 14px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font-size: 12.5px; }
+.older-loader .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); display: none; animation: boot-spin .8s linear infinite; }
+.older-loader.on .spin { display: inline-block; }
+.older-loader.on .lbl::after { content: 'กำลังโหลด…'; }
+.older-loader.on .lbl { font-size: 0; }
+.older-loader.on .lbl::after { font-size: 12.5px; }
+@media (prefers-reduced-motion: reduce) { .skel-bubble, .older-loader .spin { animation: none; } }

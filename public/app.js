@@ -356,6 +356,7 @@ async function removeSavedAccount(username) {
 async function doLogout(all = false) {
   if (all && !confirm('ออกจากระบบทุกบัญชีในเครื่องนี้?')) return;
   let r = {};
+  clearChatCaches(all);
   try { r = await api('/api/auth/logout', { method: 'POST', body: { all } }); } catch {}
   if (r.user) {
     // ยังมีบัญชีอื่นในเครื่อง: สลับไปใช้บัญชีถัดไปเลย
@@ -915,21 +916,125 @@ async function startNewChat(buddyId) {
   }
 }
 
+/* ---------- แคชแชทในเครื่อง: เปิดแชทเดิมได้ทันที แล้วค่อยเช็กข้อความใหม่จากเซิร์ฟเวอร์ ---------- */
+const CHAT_CACHE_MAX = 12;   // จำไว้กี่แชทล่าสุด
+const CACHE_MSGS = 40;       // ต่อแชทเก็บข้อความล่าสุดเท่านี้
+const chatCacheKey = () => (me ? `buddyai:cc:${me.id}` : '');
+function readChatCaches() {
+  try { return JSON.parse(localStorage.getItem(chatCacheKey()) || '{}') || {}; } catch { return {}; }
+}
+function readChatCache(chatId) {
+  return chatCacheKey() ? readChatCaches()[chatId] || null : null;
+}
+let cacheTimer = 0;
+function cacheCurrentChat() {
+  clearTimeout(cacheTimer);
+  cacheTimer = setTimeout(() => {
+    const key = chatCacheKey();
+    if (!key || !current || current.chat.loading) return;
+    const { chat, buddy } = current;
+    const msgs = chat.messages.filter((m) => m.id != null);
+    if (!msgs.length) return;
+    const all = readChatCaches();
+    all[chat.id] = {
+      t: Date.now(),
+      bond: current.bond || null,
+      buddy: buddies.some((b) => b.id === buddy.id) ? null : buddy,
+      chat: { ...chat, messages: msgs.slice(-CACHE_MSGS), hasMore: chat.hasMore || msgs.length > CACHE_MSGS },
+    };
+    const keep = Object.entries(all).sort((a, b) => b[1].t - a[1].t).slice(0, CHAT_CACHE_MAX);
+    try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(keep))); } catch { /* เครื่องเต็ม: ไม่เป็นไร */ }
+  }, 400);
+}
+function dropChatCache(chatId) {
+  const key = chatCacheKey();
+  if (!key) return;
+  const all = readChatCaches();
+  delete all[chatId];
+  try { localStorage.setItem(key, JSON.stringify(all)); } catch {}
+}
+function clearChatCaches(allUsers = false) {
+  try {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('buddyai:cc:') && (allUsers || k === chatCacheKey())) localStorage.removeItem(k);
+    }
+  } catch {}
+}
+
+// เอาข้อความหน้าล่าสุดจากเซิร์ฟเวอร์มาต่อกับข้อความเก่าที่โหลดไว้แล้ว (เลื่อนขึ้นไปดูแล้วไม่หาย)
+function mergeChat(prev, fresh) {
+  if (!prev || prev.id !== fresh.id || !fresh.hasMore) return fresh;
+  const first = fresh.messages.find((m) => m.id != null)?.id;
+  if (first == null) return fresh;
+  const older = prev.messages.filter((m) => m.id != null && m.id < first);
+  if (!older.length) return fresh;
+  return { ...fresh, messages: [...older, ...fresh.messages], hasMore: prev.hasMore };
+}
+
+let openSeq = 0;
 async function openChat(chatId, { quiet = false } = {}) {
   if (!me) return openAuth('login', () => openChat(chatId));
+  const seq = ++openSeq;
+  const cached = readChatCache(chatId);
+  const row = chats.find((c) => c.id === chatId);
+  const buddyId = cached?.chat.buddyId || row?.buddyId;
+  const known = buddies.find((x) => x.id === buddyId) || cached?.buddy || null;
+  // เปิดห้องแชททันที: มีแคชก็โชว์ข้อความเดิมเลย ไม่มีก็โชว์กรอบกำลังโหลด
+  let entered = false;
+  if (known && cached) { enterChat(cached.chat, known, cached.bond); entered = true; }
+  else if (known && row) { enterChat({ ...row, messages: [], hasMore: false, loading: true }, known); entered = true; }
   try {
     const { chat, buddy, bond } = await api(`/api/chats/${chatId}`);
-    enterChat(chat, buddy, bond);
+    if (seq !== openSeq) return; // ระหว่างรอ ผู้ใช้เปิดแชทอื่นไปแล้ว
+    if (!entered) return enterChat(chat, buddy, bond);
+    if (!current || current.chat.id !== chatId || sending) return;
+    const before = lastServerId(current.chat.messages);
+    const wasLoading = current.chat.loading;
+    current.chat = mergeChat(current.chat, chat);
+    if (bond) { current.bond = bond; renderBond(bond); }
+    if (wasLoading || lastServerId(chat.messages) !== before) renderMessages();
+    else cacheCurrentChat();
   } catch (e) {
+    if (seq !== openSeq) return;
+    if (entered && cached) return; // ออฟไลน์/เซิร์ฟเวอร์ช้า: ใช้ข้อความในเครื่องไปก่อน
+    if (e.status === 404) dropChatCache(chatId);
+    if (entered && current?.chat.id === chatId) { current = null; show('chats'); }
     if (quiet) saveNav({ view: 'home', chatId: null });
     else toast(e.message);
+  }
+}
+
+// เลื่อนขึ้นไปบนสุด: โหลดข้อความเก่าเพิ่มทีละหน้า
+let loadingOlder = false;
+async function loadOlder() {
+  const chat = current?.chat;
+  if (!chat || !chat.hasMore || chat.loading || loadingOlder || editingMsg >= 0) return;
+  const first = chat.messages.find((m) => m.id != null);
+  if (!first) return;
+  loadingOlder = true;
+  $('#older-loader')?.classList.add('on');
+  try {
+    const r = await api(`/api/chats/${chat.id}/messages?before=${first.id}&limit=40`);
+    if (current?.chat.id !== chat.id) return;
+    const sc = $('#chat-scroll');
+    const fromBottom = sc.scrollHeight - sc.scrollTop;
+    current.chat.messages = [...r.messages, ...current.chat.messages];
+    current.chat.hasMore = r.hasMore;
+    if (selectedMsg >= 0) selectedMsg += r.messages.length;
+    renderMessages('', { keepScroll: true });
+    sc.scrollTop = sc.scrollHeight - fromBottom;
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    loadingOlder = false;
+    $('#older-loader')?.classList.remove('on');
   }
 }
 
 function enterChat(chat, fallback = null, bond = null) {
   const buddy = buddies.find((x) => x.id === chat.buddyId) || fallback;
   if (!buddy) return toast('ไม่พบบัดดี้ตัวนี้');
-  current = { buddy, chat };
+  current = { buddy, chat, bond: bond || null };
   hideReplyOpts();
   renderBond(bond || buddy.bond || { points: 0, emoji: '👋', name: 'คนรู้จัก' });
   closeModal();
@@ -969,12 +1074,22 @@ function editorHtml(m) {
   </form>`;
 }
 
-function renderMessages(extraHtml = '') {
+function renderMessages(extraHtml = '', { keepScroll = false } = {}) {
   const { buddy, chat } = current;
   const av = `<div class="av">${portrait(buddy, 'av')}</div>`;
+  if (chat.loading) {
+    $('#chat-messages').innerHTML = `<div class="msg-skel" aria-label="กำลังโหลดข้อความ">
+      <div class="msg bot">${av}<div class="skel-bubble"></div></div>
+      <div class="msg user"><div class="skel-bubble short"></div></div>
+      <div class="msg bot">${av}<div class="skel-bubble"></div></div></div>`;
+    return;
+  }
   const msgs = chat.messages;
   const lastIdx = msgs.length - 1;
-  let html = buddy.scene ? `<div class="scene"><span class="scene-label">ฉากเปิด</span>${esc(fillVars(buddy.scene, buddy.name))}</div>` : '';
+  // ยังมีข้อความเก่ากว่านี้: วงหมุนด้านบน (เลื่อนขึ้นไปจะโหลดเพิ่มเอง) ไม่มีแล้วค่อยโชว์ฉากเปิด
+  let html = chat.hasMore
+    ? `<button type="button" class="older-loader${loadingOlder ? ' on' : ''}" id="older-loader" data-load-older><span class="spin"></span><span class="lbl">ดูข้อความก่อนหน้า</span></button>`
+    : buddy.scene ? `<div class="scene"><span class="scene-label">ฉากเปิด</span>${esc(fillVars(buddy.scene, buddy.name))}</div>` : '';
   msgs.forEach((m, i) => {
     const canEdit = !sending && m.id != null;
     const editing = canEdit && i === editingMsg;
@@ -999,9 +1114,10 @@ function renderMessages(extraHtml = '') {
     }
   });
   $('#chat-messages').innerHTML = html + extraHtml;
+  if (!sending) cacheCurrentChat();
   const ta = $('#chat-messages [data-edit-form] textarea');
   if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); return; }
-  if (selectedMsg >= 0) return; // แตะเลือกข้อความ: ไม่เลื่อนจอ
+  if (selectedMsg >= 0 || keepScroll) return; // แตะเลือกข้อความ / โหลดของเก่า: ไม่เลื่อนจอ
   const sc = $('#chat-scroll');
   sc.scrollTop = sc.scrollHeight;
 }
@@ -1130,7 +1246,8 @@ async function deleteMessage(m) {
   if (!confirm('ลบข้อความนี้ไหม? ลบแล้วกู้คืนไม่ได้')) return;
   try {
     const data = await api(`/api/chats/${current.chat.id}/messages/${m.id}`, { method: 'DELETE' });
-    current.chat = data.chat;
+    current.chat.messages = current.chat.messages.filter((x) => x !== m);
+    current.chat = mergeChat(current.chat, data.chat);
     const row = chats.find((c) => c.id === data.chat.id);
     if (row) row.preview = data.chat.preview;
     editingMsg = -1;
@@ -1161,7 +1278,8 @@ async function saveEdit(resend) {
   }
   try {
     const data = await api(url, { method: 'PUT', body: { text } });
-    current.chat = data.chat;
+    m.content = text;
+    current.chat = mergeChat(current.chat, data.chat);
     const row = chats.find((c) => c.id === data.chat.id);
     if (row) row.preview = data.chat.preview;
     renderMessages();
@@ -1197,7 +1315,7 @@ async function resyncChat(chatId, sinceId, maxMs = 45000) {
 }
 
 function applyReply(data) {
-  current.chat = data.chat;
+  current.chat = mergeChat(current.chat, data.chat);
   if (data.bond) onBond(data.bond);
   if (data.count) onCount(data.count);
   const row = chats.find((c) => c.id === data.chat.id);
@@ -1229,7 +1347,7 @@ async function runReply(request, { text = null, autoRegen = true } = {}) {
       }
       const msgs = r.data?.chat.messages || [];
       const newest = msgs[msgs.length - 1];
-      if (r.data) current.chat = r.data.chat;
+      if (r.data) current.chat = mergeChat(current.chat, r.data.chat);
       sending = false;
       $('#send').disabled = false;
       // ข้อความของเราถึงเซิร์ฟเวอร์แล้วแต่บัดดี้ยังไม่ตอบ: ให้ตอบใหม่เองหนึ่งครั้ง
@@ -1257,6 +1375,7 @@ async function runReply(request, { text = null, autoRegen = true } = {}) {
 function sendMessage(e) {
   e.preventDefault();
   if (sending || !current) return;
+  if (current.chat.loading) return toast('กำลังโหลดแชท รอสักครู่นะ');
   const input = $('#input');
   const text = input.value.trim();
   if (!text) return;
@@ -1303,6 +1422,7 @@ function onBond(bond) {
   const b = buddies.find((x) => x.id === current.buddy.id);
   if (b) b.bond = bond;
   current.buddy.bond = bond;
+  current.bond = bond;
   renderBond(bond, !!bond.delta);
   renderGrid();
   if (bond.changed === 'up') toast(`ความสนิทเพิ่มขึ้น — ตอนนี้เป็น${bond.name}`);
@@ -1427,6 +1547,7 @@ async function deleteThread(id) {
   if (!confirm('ลบแชทนี้ถาวร? ข้อความในแชทนี้จะหายทั้งหมด (ความสนิทไม่หาย)')) return;
   try {
     await api(`/api/chats/${id}`, { method: 'DELETE' });
+    dropChatCache(id);
     chats = chats.filter((c) => c.id !== id);
     if (current && current.chat.id === id) {
       const next = chats.find((c) => c.buddyId === current.buddy.id);
@@ -3633,6 +3754,9 @@ function bindUiPack() {
   $('#qb-manage').addEventListener('click', () => { if (!me) return openAuth('login'); manageShortcuts(); });
   $('#chat-level').addEventListener('click', () => openLevelPicker());
   $('#chat-scroll').addEventListener('scroll', saveScrollSoon, { passive: true });
+  // เลื่อนขึ้นใกล้บนสุด: โหลดข้อความเก่าต่อเอง (หรือแตะปุ่มด้านบนก็ได้)
+  $('#chat-scroll').addEventListener('scroll', (e) => { if (e.currentTarget.scrollTop < 160) loadOlder(); }, { passive: true });
+  $('#chat-messages').addEventListener('click', (e) => { if (e.target.closest('[data-load-older]')) loadOlder(); });
   window.addEventListener('scroll', saveScrollSoon, { passive: true });
   // กลับมาที่แท็บหลังจากหายไปนาน: ดึงแชทล่าสุดให้เอง ไม่ต้องรีเฟรช
   let hiddenAt = 0;
@@ -3769,8 +3893,8 @@ async function refreshCurrentChat() {
     const { chat, bond } = await api(`/api/chats/${current.chat.id}`, { retries: 1 });
     if (!current || current.chat.id !== chat.id || sending) return;
     const before = lastServerId(current.chat.messages);
-    current.chat = chat;
-    if (bond) renderBond(bond);
+    current.chat = mergeChat(current.chat, chat);
+    if (bond) { current.bond = bond; renderBond(bond); }
     if (lastServerId(chat.messages) !== before) renderMessages();
   } catch { /* เงียบไว้ */ }
 }
