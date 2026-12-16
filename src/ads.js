@@ -20,10 +20,11 @@ export function adsConfig(env) {
 }
 
 // ไฟล์ ads.txt ที่ Google ใช้ยืนยันว่าเว็บนี้เป็นของเจ้าของบัญชีโฆษณา
+// ใช้แค่ ADS_PUBLISHER_ID ก็พอ (ต้องมีตั้งแต่ตอนสมัคร AdSense ก่อนจะได้ ad unit)
 export function adsTxt(env) {
-  const cfg = adsConfig(env);
-  if (!cfg) return null;
-  return `google.com, ${cfg.publisher}, DIRECT, f08c47fec0942fa0\n`;
+  const publisher = String(env.ADS_PUBLISHER_ID || '').trim();
+  if (!/^pub-\d{6,20}$/.test(publisher)) return null;
+  return `google.com, ${publisher}, DIRECT, f08c47fec0942fa0\n`;
 }
 
 async function claimedToday(db, userId, day) {
