@@ -632,12 +632,22 @@ async function handleApi(request, env, url) {
     if (!buddy && method !== 'DELETE') throw httpError(404, 'บัดดี้ตัวนี้ถูกลบหรือถูกซ่อนไปแล้ว');
 
     if (!action && method === 'GET') {
-      const chats = (await getChatCounts(db, [buddy.id]))[buddy.id] || 0;
+      const [counts, full, bondRow] = await Promise.all([
+        getChatCounts(db, [buddy.id]), chatWithMessages(db, chatId), getBond(db, user.id, buddy.id),
+      ]);
+      const chats = counts[buddy.id] || 0;
       return json({
-        chat: await chatWithMessages(db, chatId),
+        chat: full,
         buddy: { ...publicBuddy(buddy, user), chats, badge: badgeFor(chats) },
-        bond: bondView(await getBond(db, user.id, buddy.id)),
+        bond: bondView(bondRow),
       });
+    }
+
+    // ข้อความเก่ากว่า ?before=<id> (เลื่อนขึ้นไปดูประวัติ)
+    if (action === '/messages' && method === 'GET') {
+      const before = Number(url.searchParams.get('before')) || 0;
+      if (!before) throw httpError(400, 'ต้องระบุ before');
+      return json(await messagePage(db, chatId, before, url.searchParams.get('limit')));
     }
 
     if (!action && method === 'DELETE') {
@@ -911,13 +921,26 @@ function chatView(c) {
   return { id: c.id, buddyId: c.buddy_id, preview: c.preview, createdAt: c.created_at, updatedAt: c.updated_at };
 }
 
-async function chatWithMessages(db, chatId) {
-  const chat = await db.prepare('SELECT id, buddy_id, preview, created_at, updated_at FROM chats WHERE id = ?').bind(chatId).first();
+// ส่งเฉพาะข้อความล่าสุดทีละหน้า แชทยาวๆ จะได้เปิดเร็ว ข้อความเก่ากว่านั้นหน้าเว็บค่อยขอเพิ่มตอนเลื่อนขึ้น
+const PAGE_MESSAGES = 40;
+const messageView = (m) => ({ id: m.id, role: m.role, content: m.content, createdAt: m.created_at });
+
+async function messagePage(db, chatId, before = 0, limit = PAGE_MESSAGES) {
+  const n = Math.min(Math.max(Number(limit) || PAGE_MESSAGES, 1), 100);
   const { results } = await db
-    .prepare('SELECT id, role, content, created_at FROM messages WHERE chat_id = ? ORDER BY id')
-    .bind(chatId)
+    .prepare(`SELECT id, role, content, created_at FROM messages WHERE chat_id = ?${before ? ' AND id < ?' : ''} ORDER BY id DESC LIMIT ?`)
+    .bind(...(before ? [chatId, before, n + 1] : [chatId, n + 1]))
     .all();
-  return { ...chatView(chat), messages: results.map((m) => ({ id: m.id, role: m.role, content: m.content, createdAt: m.created_at })) };
+  const hasMore = results.length > n;
+  return { messages: results.slice(0, n).reverse().map(messageView), hasMore };
+}
+
+async function chatWithMessages(db, chatId) {
+  const [chat, page] = await Promise.all([
+    db.prepare('SELECT id, buddy_id, preview, created_at, updated_at FROM chats WHERE id = ?').bind(chatId).first(),
+    messagePage(db, chatId),
+  ]);
+  return { ...chatView(chat), ...page };
 }
 
 function preview(text) {
