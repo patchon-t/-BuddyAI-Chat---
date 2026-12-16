@@ -744,3 +744,25 @@ select.input option { background: var(--card); color: var(--ink); }
 .user-result b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-result small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-result > span:last-child { min-width: 0; }
+
+/* €ข้อความเน้น€ */
+mark.emph {
+  background: color-mix(in srgb, #f5c451 26%, transparent); box-shadow: inset 0 -2px 0 #f5c451;
+  color: inherit; font-weight: 700; padding: 0 3px; border-radius: 4px;
+}
+.msg.user mark.emph { background: color-mix(in srgb, var(--on-accent) 22%, transparent); }
+.emph-btn { font-weight: 800; font-size: 17px; color: var(--accent); }
+
+/* แตะข้อความ → แก้ไข */
+.bubble[data-msg] { cursor: pointer; }
+.msg-tools { flex-wrap: wrap; }
+.msg-tools button .ico { width: 14px; height: 14px; margin-right: 4px; }
+.msg-tools.mine { justify-content: flex-end; margin: -8px 0 0; }
+.msg.editing { max-width: 100%; width: 100%; }
+.msg.editing .msg-col { flex: 1; }
+.msg-edit { flex: 1; display: grid; gap: 8px; }
+.msg-edit textarea { width: 100%; min-height: 110px; resize: vertical; font: inherit; line-height: 1.6; }
+.msg-edit-row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.msg-edit-row .btn { padding: 8px 14px; font-size: 13.5px; }
+.msg-edit-row .btn .ico { width: 15px; height: 15px; margin-right: 4px; }
+.msg-edit .hint { margin: 0; font-size: 12px; text-align: right; }
