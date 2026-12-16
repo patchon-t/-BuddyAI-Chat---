@@ -24,6 +24,8 @@ function bondMeter(bond) {
 const $ = (sel) => document.querySelector(sel);
 const local = loadLocal();
 let me = null;          // ผู้ใช้ที่ล็อกอินอยู่
+let personas = [];      // ตัวตนของผู้เล่น (สูงสุด 3)
+const PERSONA_MAX = 3;
 let buddies = [];
 let chats = [];         // รายการแชทของฉัน (ไม่มีข้อความ)
 let current = null;     // { buddy, chat }
@@ -65,7 +67,7 @@ async function api(path, { method = 'GET', body } = {}) {
 
 /* ---------- ตัวช่วย ---------- */
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const userName = () => me?.displayName || 'คุณ';
+const userName = () => personas.find((p) => p.active)?.name || me?.displayName || 'คุณ';
 function fillVars(text, charName) {
   return String(text || '').replace(/\{\{\s*(user|char|buddy)\s*\}\}/gi, (_, v) =>
     v.toLowerCase() === 'user' ? userName() : charName,
@@ -186,6 +188,7 @@ function setMe(user) {
     loadReports();
     loadAdminStats();
     loadAnnAdmin();
+    loadPersonas();
     if (buddiesLoaded) refreshBuddies();
   }
 }
@@ -1331,6 +1334,109 @@ function afterGame(r) {
   if (r.bond) onBond(r.bond);
 }
 
+/* ---------- ตัวตนของผู้เล่น ---------- */
+async function loadPersonas() {
+  personas = [];
+  if (me) {
+    try { personas = (await api('/api/personas')).personas; } catch { /* ใช้ชื่อบัญชีไปก่อน */ }
+  }
+  renderPersonas();
+}
+
+function setPersonas(list) {
+  personas = list;
+  renderPersonas();
+  if (current) renderMessages();
+}
+
+function personaMeta(p) {
+  return [p.gender, p.age ? `${p.age} ปี` : ''].filter(Boolean).join(' · ');
+}
+
+function personaListHtml() {
+  const active = personas.find((p) => p.active);
+  const rows = personas.map((p) => `<div class="persona-row ${p.active ? 'on' : ''}">
+      <button class="persona-pick" type="button" data-persona-use="${p.id}" aria-pressed="${p.active}">
+        <span class="persona-dot"></span>
+        <span><b>${esc(p.name)}</b><small>${esc(personaMeta(p) || 'ยังไม่ได้ใส่เพศ/อายุ')}</small>
+          ${p.appearance || p.personality ? `<small class="persona-desc">${esc([p.appearance, p.personality].filter(Boolean).join(' · '))}</small>` : ''}</span>
+      </button>
+      <div class="persona-tools">
+        <button class="icon-btn" type="button" data-persona-edit="${p.id}" aria-label="แก้ไข ${esc(p.name)}">${ic('pen')}</button>
+        <button class="icon-btn" type="button" data-persona-del="${p.id}" aria-label="ลบ ${esc(p.name)}">${ic('trash')}</button>
+      </div></div>`).join('');
+  return `<div class="persona-list">
+    <div class="persona-row ${active ? '' : 'on'}">
+      <button class="persona-pick" type="button" data-persona-use="" aria-pressed="${!active}">
+        <span class="persona-dot"></span>
+        <span><b>ไม่ใช้ตัวตน</b><small>บัดดี้เรียกคุณว่า "${esc(me?.displayName || 'คุณ')}"</small></span>
+      </button></div>
+    ${rows}
+    ${personas.length < PERSONA_MAX ? `<button class="btn btn-ghost block" type="button" data-persona-new>${ic('plus')}สร้างตัวตนใหม่ (${personas.length}/${PERSONA_MAX})</button>` : `<p class="hint">ครบ ${PERSONA_MAX} ตัวแล้ว ลบตัวเก่าก่อนถึงจะสร้างใหม่ได้</p>`}
+  </div>`;
+}
+
+function renderPersonas() {
+  $('#persona-panel').hidden = !me;
+  if (me) $('#persona-list').innerHTML = personaListHtml();
+  const chip = $('#persona-chip');
+  const active = personas.find((p) => p.active);
+  chip.innerHTML = `${ic('user')}เล่นเป็น <b>${esc(active?.name || me?.displayName || 'คุณ')}</b>`;
+  chip.parentElement.hidden = !me;
+  if (!$('#info-modal').hidden && $('#info-body .persona-list')) $('#info-body').innerHTML = personaListHtml();
+}
+
+function openPersonaSwitcher() {
+  openInfoSheet('สลับตัวตน', personaListHtml());
+}
+
+function openPersonaEditor(id = null) {
+  const p = personas.find((x) => x.id === id) || { name: '', gender: '', age: '', appearance: '', personality: '', about: '' };
+  openInfoSheet(id ? 'แก้ไขตัวตน' : 'สร้างตัวตนใหม่', `<form id="persona-form" data-id="${id || ''}" autocomplete="off">
+    <p class="hint">บอกบัดดี้ว่าคุณเป็นใคร บัดดี้จะทักทายและคุยให้เข้ากับตัวตนนี้</p>
+    <label class="field-label" for="ps-name">ชื่อ *</label>
+    <input class="input" id="ps-name" name="name" maxlength="30" required value="${esc(p.name)}" placeholder="เช่น มิว">
+    <div class="two">
+      <div><label class="field-label" for="ps-gender">เพศ</label><input class="input" id="ps-gender" name="gender" maxlength="20" value="${esc(p.gender)}" placeholder="เช่น หญิง / ชาย / ไม่ระบุ"></div>
+      <div><label class="field-label" for="ps-age">อายุ</label><input class="input" id="ps-age" name="age" type="number" min="10" max="99" value="${esc(p.age ?? '')}" placeholder="ไม่บังคับ"></div>
+    </div>
+    <label class="field-label" for="ps-appearance">รูปลักษณ์</label>
+    <textarea class="input" id="ps-appearance" name="appearance" rows="2" maxlength="500" placeholder="เช่น ผมสั้นสีน้ำตาล ใส่แว่น ชอบใส่ฮู้ดตัวใหญ่">${esc(p.appearance)}</textarea>
+    <label class="field-label" for="ps-personality">นิสัย</label>
+    <textarea class="input" id="ps-personality" name="personality" rows="2" maxlength="500" placeholder="เช่น ขี้อาย แต่ถ้าสนิทแล้วจะพูดเยอะ ชอบแมว">${esc(p.personality)}</textarea>
+    <label class="field-label" for="ps-about">เรื่องราว / อื่นๆ</label>
+    <textarea class="input" id="ps-about" name="about" rows="3" maxlength="1000" placeholder="เช่น เป็นนักศึกษาปี 2 เพิ่งย้ายมาอยู่คอนโดใกล้ร้านกาแฟ">${esc(p.about)}</textarea>
+    <button class="btn btn-primary block" type="submit" style="margin-top:12px">${ic('check')}บันทึกตัวตน</button>
+  </form>`);
+}
+
+async function savePersona(form) {
+  const body = Object.fromEntries(['name', 'gender', 'age', 'appearance', 'personality', 'about'].map((k) => [k, form.elements[k].value.trim()]));
+  const id = form.dataset.id;
+  try {
+    const r = await api(id ? `/api/personas/${id}` : '/api/personas', { method: id ? 'PUT' : 'POST', body });
+    setPersonas(r.personas);
+    toast(id ? 'บันทึกตัวตนแล้ว' : `สร้างตัวตน ${body.name} แล้ว`);
+    openInfoSheet('ตัวตนของฉัน', personaListHtml());
+  } catch (e) { toast(e.message); }
+}
+
+async function personaAction(t) {
+  try {
+    if (t.dataset.personaUse !== undefined) {
+      const r = await api('/api/personas/active', { method: 'POST', body: { id: t.dataset.personaUse || null } });
+      setPersonas(r.personas);
+      toast(`ตอนนี้เล่นเป็น ${userName()}`);
+    } else if (t.dataset.personaEdit) openPersonaEditor(t.dataset.personaEdit);
+    else if (t.dataset.personaNew !== undefined) openPersonaEditor();
+    else if (t.dataset.personaDel) {
+      const p = personas.find((x) => x.id === t.dataset.personaDel);
+      if (!confirm(`ลบตัวตน "${p?.name}" ถาวร?`)) return;
+      setPersonas((await api(`/api/personas/${t.dataset.personaDel}`, { method: 'DELETE' })).personas);
+    }
+  } catch (e) { toast(e.message); }
+}
+
 /* ---------- ประกาศจากผู้พัฒนา ---------- */
 let announcements = [];
 const ANN_STYLE = {
@@ -1750,6 +1856,16 @@ function bindEvents() {
     toast('ออกจากระบบแล้ว');
   });
 
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-persona-use],[data-persona-edit],[data-persona-new],[data-persona-del]');
+    if (t) personaAction(t);
+  });
+  document.addEventListener('submit', (e) => {
+    if (e.target.id !== 'persona-form') return;
+    e.preventDefault();
+    savePersona(e.target);
+  });
+  $('#persona-chip').addEventListener('click', openPersonaSwitcher);
   $('#ann-banners').addEventListener('click', (e) => {
     const b = e.target.closest('[data-ann-hide]');
     if (!b) return;

@@ -262,8 +262,12 @@
           </div>
         </div>
         <div class="panel">
-          <label class="field-label" for="user-name">ชื่อของคุณในเรื่อง <small>(ใช้แทน {{user}})</small></label>
+          <label class="field-label" for="user-name">ชื่อของคุณในเรื่อง <small>(ใช้แทน {{user}} เมื่อไม่ได้เลือกตัวตน)</small></label>
           <input id="user-name" class="input" maxlength="40" placeholder="เช่น มิว">
+        </div>
+        <div class="panel" id="persona-panel">
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>ตัวตนของฉัน <small>(สร้างได้ 3 ตัว เลือกใช้ทีละตัว บัดดี้จะรู้จักคุณตามตัวตนที่เลือก)</small></div>
+          <div id="persona-list"></div>
         </div>
         <div class="panel">
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>ระดับการคุย <small>(ใช้กับบัดดี้ทุกตัว)</small></div>
@@ -361,6 +365,7 @@
       <div class="chat-scroll" id="chat-scroll">
         <div id="chat-messages" class="messages"></div>
       </div>
+      <div class="persona-bar"><button type="button" class="persona-chip" id="persona-chip"></button></div>
       <form class="composer" id="composer">
         <button class="icon-btn star-btn" id="insert-action" type="button" title="แทรก *การกระทำ*" aria-label="แทรกการกระทำ"><svg class="ico" aria-hidden="true"><use href="#i-asterisk"/></svg></button>
         <textarea id="input" rows="1" placeholder="พิมพ์คำพูด หรือ *การกระทำ*" maxlength="2000"></textarea>
@@ -381,8 +386,8 @@
     <div class="modal-backdrop" data-close></div>
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="bm-name">
       <button class="icon-btn sheet-close" data-close type="button" aria-label="ปิด"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
-      <div class="sheet-hero" id="bm-hero"></div>
       <div class="sheet-body">
+        <div class="sheet-hero" id="bm-hero"></div>
         <h2><span id="bm-name"></span> <span class="badge" id="bm-badge" hidden></span></h2>
         <p class="meta" id="bm-meta"></p>
         <p class="tagline" id="bm-tagline"></p>

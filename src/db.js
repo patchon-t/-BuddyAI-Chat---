@@ -167,6 +167,20 @@ const SCHEMA = [
     PRIMARY KEY (week, buddy_id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_weekly_week ON buddy_weekly(week, chats DESC)`,
+  `CREATE TABLE IF NOT EXISTS personas (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    gender TEXT NOT NULL DEFAULT '',
+    age INTEGER,
+    appearance TEXT NOT NULL DEFAULT '',
+    personality TEXT NOT NULL DEFAULT '',
+    about TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_personas_user ON personas(user_id)`,
   `CREATE TABLE IF NOT EXISTS announcements (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
