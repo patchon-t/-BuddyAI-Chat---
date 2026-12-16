@@ -4,6 +4,7 @@ import { chatWithFallback, configuredProviders } from './providers.js';
 import { badgeFor, bondView, getChatCounts } from './progress.js';
 
 export const BIO_MAX = 160;
+export const NAME_MAX = 30;
 export const REVIEW_MAX = 300;
 export const HIDE_REVIEW_AFTER = 3;
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
@@ -104,7 +105,7 @@ function reviewView(r, viewer, canModerate) {
   const mine = !!viewer && r.user_id === viewer.id;
   return {
     id: r.id,
-    user: { username: r.username, emoji: r.emoji || '🙂' },
+    user: { username: r.username, name: r.public_name || '', emoji: r.emoji || '🙂' },
     rating: r.rating,
     text: r.text,
     createdAt: r.created_at,
@@ -116,7 +117,7 @@ function reviewView(r, viewer, canModerate) {
 
 export async function listReviews(db, viewer, buddy, canModerate) {
   const { results } = await db
-    .prepare(`SELECT r.*, u.username, p.emoji FROM buddy_reviews r
+    .prepare(`SELECT r.*, u.username, p.emoji, p.public_name FROM buddy_reviews r
               JOIN users u ON u.id = r.user_id LEFT JOIN profiles p ON p.user_id = r.user_id
               WHERE r.buddy_id = ? AND (r.status = 'active' OR r.user_id = ?)
               ORDER BY r.updated_at DESC LIMIT 50`)
@@ -220,8 +221,8 @@ export async function restoreReview(db, id) {
 
 /* ---------- โปรไฟล์ ---------- */
 export async function getProfileRow(db, userId) {
-  const p = await db.prepare('SELECT bio, emoji, show_bonds FROM profiles WHERE user_id = ?').bind(userId).first();
-  return { bio: p?.bio || '', emoji: p?.emoji || '🙂', showBonds: !!p?.show_bonds };
+  const p = await db.prepare('SELECT bio, emoji, show_bonds, public_name FROM profiles WHERE user_id = ?').bind(userId).first();
+  return { bio: p?.bio || '', emoji: p?.emoji || '🙂', showBonds: !!p?.show_bonds, name: p?.public_name || '' };
 }
 
 export async function updateProfile(db, env, user, body) {
@@ -232,13 +233,17 @@ export async function updateProfile(db, env, user, body) {
   const emoji = body.emoji !== undefined ? [...clean(body.emoji)].slice(0, 2).join('') || '🙂' : cur.emoji;
   if (/[a-z0-9]/i.test(emoji)) throw httpError(400, 'ไอคอนโปรไฟล์ต้องเป็นอีโมจิ');
   const showBonds = body.showBonds !== undefined ? !!body.showBonds : cur.showBonds;
+  // ชื่อที่แสดง: ภาษาไหนก็ได้ เว้นว่างได้ (จะแสดง @username แทน) คนอื่นค้นหาจากชื่อนี้ได้
+  const name = body.name !== undefined ? clean(body.name).replace(/\s+/g, ' ') : cur.name;
+  if (name.length > NAME_MAX) throw httpError(400, `ชื่อที่แสดงยาวได้ไม่เกิน ${NAME_MAX} ตัวอักษร`);
+  if (body.name !== undefined && name !== cur.name) await checkPublicText(env, name, 'ชื่อที่แสดง');
   await db
-    .prepare(`INSERT INTO profiles (user_id, bio, emoji, show_bonds, updated_at) VALUES (?, ?, ?, ?, ?)
+    .prepare(`INSERT INTO profiles (user_id, bio, emoji, show_bonds, public_name, updated_at) VALUES (?, ?, ?, ?, ?, ?)
               ON CONFLICT(user_id) DO UPDATE SET bio = excluded.bio, emoji = excluded.emoji,
-                show_bonds = excluded.show_bonds, updated_at = excluded.updated_at`)
-    .bind(user.id, bio, emoji, showBonds ? 1 : 0, now())
+                show_bonds = excluded.show_bonds, public_name = excluded.public_name, updated_at = excluded.updated_at`)
+    .bind(user.id, bio, emoji, showBonds ? 1 : 0, name, now())
     .run();
-  return { bio, emoji, showBonds };
+  return { bio, emoji, showBonds, name };
 }
 
 // โปรไฟล์สาธารณะ: แสดงเฉพาะชื่อผู้ใช้ (@username) ไม่แสดงชื่อในเรื่องซึ่งอาจเป็นชื่อจริง
@@ -280,6 +285,7 @@ export async function getProfile(db, viewer, username, loadBuddy) {
   const publicOnes = buddies.filter((b) => b.visibility === 'public');
   return {
     username: u.username,
+    name: prof.name,
     emoji: prof.emoji,
     bio: prof.bio,
     joinedAt: u.created_at,
@@ -297,12 +303,25 @@ export async function getProfile(db, viewer, username, loadBuddy) {
   };
 }
 
+/* ---------- ค้นหาผู้ใช้ (จากชื่อที่แสดง หรือ @username) ---------- */
+export async function searchUsers(db, q) {
+  const s = String(q || '').replace(/^@/, '').trim().toLowerCase().slice(0, NAME_MAX);
+  if (!s) return [];
+  const like = `%${s.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+  const { results } = await db.prepare(
+    `SELECT u.username, p.public_name, p.emoji FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+     WHERE LOWER(COALESCE(p.public_name, '')) LIKE ? ESCAPE '\\' OR LOWER(u.username) LIKE ? ESCAPE '\\'
+     ORDER BY (LOWER(COALESCE(p.public_name, '')) = ? OR LOWER(u.username) = ?) DESC, u.created_at DESC LIMIT 20`,
+  ).bind(like, like, s, s).all();
+  return results.map((r) => ({ username: r.username, name: r.public_name || '', emoji: r.emoji || '🙂' }));
+}
+
 /* ---------- อันดับ ---------- */
 export async function leaderboard(db, loadBuddy) {
   const week = thaiWeek();
   const [weekly, creators, liked] = await Promise.all([
     db.prepare('SELECT buddy_id, chats FROM buddy_weekly WHERE week = ? ORDER BY chats DESC LIMIT 20').bind(week).all(),
-    db.prepare(`SELECT u.username, p.emoji, SUM(w.chats) AS chats, COUNT(*) AS buddies
+    db.prepare(`SELECT u.username, p.emoji, p.public_name, SUM(w.chats) AS chats, COUNT(*) AS buddies
                 FROM buddy_weekly w JOIN buddies b ON b.id = w.buddy_id JOIN users u ON u.id = b.creator_id
                 LEFT JOIN profiles p ON p.user_id = u.id
                 WHERE w.week = ? AND b.visibility = 'public' AND b.status = 'active'
@@ -314,7 +333,7 @@ export async function leaderboard(db, loadBuddy) {
     for (const r of rows) {
       const b = await loadBuddy(r.buddy_id);
       if (!b) continue;
-      out.push({ id: b.id, name: b.name, emoji: b.emoji, creator: b.creator, userMade: !!b.userMade, [key]: r[key === 'likes' ? 'n' : key] });
+      out.push({ id: b.id, name: b.name, emoji: b.emoji, creator: b.creator, creatorName: b.creatorName || '', userMade: !!b.userMade, [key]: r[key === 'likes' ? 'n' : key] });
       if (out.length >= 10) break;
     }
     return out;
@@ -322,7 +341,7 @@ export async function leaderboard(db, loadBuddy) {
   return {
     week,
     buddies: await pick(weekly.results, 'chats'),
-    creators: creators.results.map((r) => ({ username: r.username, emoji: r.emoji || '🙂', chats: r.chats, buddies: r.buddies })),
+    creators: creators.results.map((r) => ({ username: r.username, name: r.public_name || '', emoji: r.emoji || '🙂', chats: r.chats, buddies: r.buddies })),
     liked: await pick(liked.results, 'likes'),
   };
 }

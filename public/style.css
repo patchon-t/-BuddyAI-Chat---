@@ -729,3 +729,18 @@ select.input option { background: var(--card); color: var(--ink); }
 .persona-chip .ico { width: 14px; height: 14px; margin: 0 2px 0 0; color: var(--accent); }
 .persona-chip b { color: var(--ink); }
 .persona-chip:hover { border-color: var(--accent); }
+
+/* ชื่อที่แสดง + ค้นหาผู้ใช้ */
+.handle { color: var(--muted); font-size: .82em; font-weight: 400; }
+#user-results { margin: 12px 0 4px; }
+.user-chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.user-chips::-webkit-scrollbar { display: none; }
+.user-result {
+  display: flex; align-items: center; gap: 8px; flex: none; max-width: 220px; text-align: left;
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 7px 14px 7px 8px;
+}
+.user-result:hover { border-color: var(--accent); }
+.user-result .ue { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--field); font-size: 17px; flex: none; }
+.user-result b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-result small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-result > span:last-child { min-width: 0; }

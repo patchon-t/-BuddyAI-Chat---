@@ -17,10 +17,7 @@ import {
 } from './economy.js';
 import { loadMemory, memorySection, updateMemory } from './memory.js';
 import { ACTIVITIES, GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, listSessions, loadSession, playGame, sessionView, startGame } from './arcade.js';
-import {
-  BIO_MAX, REVIEW_MAX, deleteReview, getLikeCounts, getMyLikes, getProfile, getProfileRow, getRatings, leaderboard,
-  listReportedReviews, listReviews, loadReview, reportReview, restoreReview, saveReview, toggleLike, updateProfile,
-} from './community.js';
+import { BIO_MAX, REVIEW_MAX, deleteReview, getLikeCounts, getMyLikes, getProfile, getProfileRow, getRatings, leaderboard, listReportedReviews, listReviews, loadReview, reportReview, restoreReview, saveReview, searchUsers, toggleLike, updateProfile } from './community.js';
 import { PERSONA_LIMITS, PERSONA_MAX, activatePersona, createPersona, deletePersona, getActivePersona, listPersonas, personaSection, playerName, updatePersona } from './personas.js';
 import { ANN_LIMITS, createAnnouncement, deleteAnnouncement, listActive, listAll, setAnnouncementActive } from './announce.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
@@ -123,6 +120,7 @@ async function handleApi(request, env, url) {
 
   // ---------- เฟส 8: ชุมชน (ดูได้โดยไม่ต้องล็อกอิน) ----------
   const loader = (id) => getBuddy(db, env, user, id);
+  if (path === '/api/users/search' && method === 'GET') return json({ users: await searchUsers(db, url.searchParams.get('q')) });
   const profileMatch = path.match(/^\/api\/users\/([a-zA-Z0-9_]{3,20})$/);
   if (profileMatch && method === 'GET') {
     const profile = await getProfile(db, user, profileMatch[1], loader);

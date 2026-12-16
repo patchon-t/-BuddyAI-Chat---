@@ -306,7 +306,7 @@ function openBuddy(id) {
   $('#bm-info').textContent = fillVars(b.publicInfo, b.name);
   $('#bm-note').textContent = fillVars(b.creatorNote, b.name);
   $('#bm-creator').innerHTML = b.userMade
-    ? `ปั้นโดย <button class="link" type="button" data-profile="${esc(b.creator)}">@${esc(b.creator)}</button>`
+    ? `ปั้นโดย <button class="link" type="button" data-profile="${esc(b.creator)}">${whoName({ username: b.creator, name: b.creatorName })}</button>`
     : `ปั้นโดย @${esc(b.creator)}`;
   renderSocial(b);
   loadReviews(b.id);
@@ -381,7 +381,7 @@ function renderReviews() {
   const list = r.reviews.map((v) => `
     <div class="review ${v.hidden ? 'is-hidden' : ''}">
       <div class="review-top">
-        <button class="link" type="button" data-profile="${esc(v.user.username)}">${esc(v.user.emoji)} @${esc(v.user.username)}</button>
+        <button class="link" type="button" data-profile="${esc(v.user.username)}">${esc(v.user.emoji)} ${whoName(v.user)}</button>
         <span class="review-stars">${stars(v.rating)}</span>
         <span class="muted">${thaiDate(v.updatedAt)}</span>
       </div>
@@ -440,13 +440,39 @@ function miniBuddy(b, extra = '') {
     <span class="mini-main"><b>${esc(b.name)}</b><small>${extra}</small></span></button>`;
 }
 
+// ชื่อที่แสดง (ถ้ามี) ตามด้วย @username ตัวเล็ก
+function whoName(u) {
+  return u.name ? `${esc(u.name)} <small class="handle">@${esc(u.username)}</small>` : `@${esc(u.username)}`;
+}
+
+// ค้นหาผู้ใช้จากชื่อที่แสดง หรือ @username (ไปพร้อมกับค้นหาบัดดี้ในหน้าแรก)
+let userSearchTimer;
+let userSearchSeq = 0;
+function searchUsersSoon() {
+  clearTimeout(userSearchTimer);
+  const q = $('#search').value.trim();
+  const box = $('#user-results');
+  if (!q) { box.hidden = true; box.innerHTML = ''; return; }
+  userSearchTimer = setTimeout(async () => {
+    const seq = ++userSearchSeq;
+    try {
+      const { users } = await api(`/api/users/search?q=${encodeURIComponent(q)}`);
+      if (seq !== userSearchSeq || $('#search').value.trim() !== q) return;
+      box.hidden = !users.length;
+      box.innerHTML = users.length ? `<div class="field-label">${ic('user')}ผู้ใช้</div>
+        <div class="user-chips">${users.map((u) => `<button class="user-result" type="button" data-profile="${esc(u.username)}">
+          <span class="ue">${esc(u.emoji)}</span><span><b>${esc(u.name || '@' + u.username)}</b>${u.name ? `<small>@${esc(u.username)}</small>` : ''}</span></button>`).join('')}</div>` : '';
+    } catch { box.hidden = true; }
+  }, 300);
+}
+
 async function openProfile(username) {
   try {
     const { profile: p } = await api(`/api/users/${encodeURIComponent(username)}`);
     const s = p.stats;
     openInfoSheet(
-      `<span class="profile-emoji">${esc(p.emoji)}</span> @${esc(p.username)}`,
-      `<p class="muted small-note">เข้าร่วมเมื่อ ${thaiDate(p.joinedAt)}</p>
+      `<span class="profile-emoji">${esc(p.emoji)}</span> ${esc(p.name || '@' + p.username)}`,
+      `<p class="muted small-note">${p.name ? `@${esc(p.username)} · ` : ''}เข้าร่วมเมื่อ ${thaiDate(p.joinedAt)}</p>
        ${p.bio ? `<p class="prose">${esc(p.bio)}</p>` : ''}
        <div class="bm-stats">
          <span class="stat-chip">${ic('flask')}${s.buddies} บัดดี้</span><span class="stat-chip">${ic('chat')}${s.chats.toLocaleString()} แชท</span>
@@ -480,12 +506,12 @@ async function openBoard() {
        <div class="field-label">${ic('flame')}บัดดี้มาแรง</div>
        <div class="rank-list">${r.buddies.length ? r.buddies.map((b, i) => `
          <button class="rank" type="button" data-open-buddy="${b.id}"><span class="pos">${medal(i)}</span>
-           <span class="who">${esc(b.emoji)} ${esc(b.name)} <small>@${esc(b.creator)}</small></span><span class="val">${b.chats} แชท</span></button>`).join('')
+           <span class="who">${esc(b.emoji)} ${esc(b.name)} <small>${esc(b.creatorName || '@' + b.creator)}</small></span><span class="val">${b.chats} แชท</span></button>`).join('')
          : empty('สัปดาห์นี้ยังไม่มีแชท ไปทักบัดดี้กันเลย')}</div>
        <div class="field-label" style="margin-top:14px">${ic('flask')}นักปั้นยอดนิยม</div>
        <div class="rank-list">${r.creators.length ? r.creators.map((c, i) => `
          <button class="rank" type="button" data-profile="${esc(c.username)}"><span class="pos">${medal(i)}</span>
-           <span class="who">${esc(c.emoji)} @${esc(c.username)} <small>${c.buddies} บัดดี้</small></span><span class="val">${c.chats} แชท</span></button>`).join('')
+           <span class="who">${esc(c.emoji)} ${whoName(c)} <small>${c.buddies} บัดดี้</small></span><span class="val">${c.chats} แชท</span></button>`).join('')
          : empty('ยังไม่มีนักปั้นติดอันดับ ปั้นบัดดี้แล้วเผยแพร่ที่ Buddy Lab')}</div>
        <div class="field-label" style="margin-top:14px">${ic('heart')}ถูกใจมากที่สุด (ตลอดกาล)</div>
        <div class="rank-list">${r.liked.length ? r.liked.map((b, i) => `
@@ -514,6 +540,7 @@ async function loadMyProfile() {
   try {
     const { profile } = await api('/api/me/profile');
     $('#pf-emoji').value = profile.emoji;
+    $('#pf-name').value = profile.name || '';
     $('#pf-bio').value = profile.bio;
     $('#pf-bonds').checked = profile.showBonds;
   } catch {}
@@ -528,7 +555,7 @@ async function saveMyProfile() {
       const { user } = await api('/api/me', { method: 'PATCH', body: { username } });
       setMe({ ...me, ...user });
     }
-    await api('/api/me/profile', { method: 'PATCH', body: { emoji: $('#pf-emoji').value, bio: $('#pf-bio').value, showBonds: $('#pf-bonds').checked } });
+    await api('/api/me/profile', { method: 'PATCH', body: { name: $('#pf-name').value, emoji: $('#pf-emoji').value, bio: $('#pf-bio').value, showBonds: $('#pf-bonds').checked } });
     toast('บันทึกโปรไฟล์แล้ว');
     loadMyProfile();
     refreshBuddies();
@@ -1713,7 +1740,11 @@ function bindEvents() {
   document.querySelectorAll('[data-tab]').forEach((t) => t.addEventListener('click', () => setAuthMode(t.dataset.tab)));
   $('#auth-form').addEventListener('submit', submitAuth);
 
-  $('#search').addEventListener('input', renderGrid);
+  $('#search').addEventListener('input', () => { renderGrid(); searchUsersSoon(); });
+  $('#user-results').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-profile]');
+    if (b) openProfile(b.dataset.profile);
+  });
   $('#sort-tabs').addEventListener('click', (e) => {
     if (e.target.closest('[data-board]')) return openBoard();
     const t = e.target.closest('[data-sort]');
