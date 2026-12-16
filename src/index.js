@@ -2,6 +2,7 @@ import { BUDDIES, findBuddy } from './buddies.js';
 import {
   createBuddy, deleteBuddy, getBuddy, getEditable, listBuddies, listReports, publicBuddy, reportBuddy,
   saveImage, serveImage, setBuddyStatus, updateBuddy,
+  listPendingBuddies,
 } from './lab.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, REGEN_STYLES } from './prompt.js';
 import { activeModel, chatWithFallback, configuredProviders } from './providers.js';
@@ -42,7 +43,7 @@ export default {
         return await handleApi(request, env, url);
       } catch (e) {
         if (!e.status) console.error(e);
-        return json({ error: e.status ? e.message : 'เซิร์ฟเวอร์ผิดพลาด ลองใหม่อีกครั้ง' }, e.status || 500);
+        return json({ error: e.status ? e.message : 'เซิร์ฟเวอร์ผิดพลาด ลองใหม่อีกครั้ง', ...(e.status && e.code ? { code: e.code } : {}) }, e.status || 500);
       }
     }
     if (url.pathname === '/ads.txt') {
@@ -234,16 +235,16 @@ async function handleApi(request, env, url) {
     return json(await saveImage(db, user, body.dataUrl), 201);
   }
   if (path === '/api/lab/buddies' && method === 'POST') {
-    const id = await createBuddy(db, env, user, await readJson(request));
-    return json({ buddy: publicBuddy(await getBuddy(db, env, user, id), user) }, 201);
+    const { id, status } = await createBuddy(db, env, user, await readJson(request));
+    return json({ buddy: publicBuddy(await getBuddy(db, env, user, id), user), status }, 201);
   }
   const labMatch = path.match(/^\/api\/lab\/buddies\/(b_[a-f0-9]{24})$/);
   if (labMatch) {
     const id = labMatch[1];
     if (method === 'GET') return json({ buddy: await getEditable(db, env, user, id) });
     if (method === 'PUT') {
-      await updateBuddy(db, env, user, id, await readJson(request));
-      return json({ buddy: publicBuddy(await getBuddy(db, env, user, id), user) });
+      const { status } = await updateBuddy(db, env, user, id, await readJson(request));
+      return json({ buddy: publicBuddy(await getBuddy(db, env, user, id), user), status });
     }
     if (method === 'DELETE') {
       await deleteBuddy(db, env, user, id);
@@ -404,13 +405,13 @@ async function handleApi(request, env, url) {
 
   if (path === '/api/admin/reports' && method === 'GET') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
-    return json({ reports: await listReports(db), reviews: await listReportedReviews(db) });
+    return json({ reports: await listReports(db), reviews: await listReportedReviews(db), pending: await listPendingBuddies(db) });
   }
   const statusMatch = path.match(/^\/api\/admin\/buddies\/(b_[a-f0-9]{24})\/status$/);
   if (statusMatch && method === 'POST') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
     const body = await readJson(request);
-    await setBuddyStatus(db, statusMatch[1], body.status);
+    await setBuddyStatus(db, statusMatch[1], body.status, body.note);
     return json({ ok: true });
   }
 

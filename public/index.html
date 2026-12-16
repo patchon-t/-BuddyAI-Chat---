@@ -239,6 +239,15 @@
           </div>
         </div>
         <p class="form-error" id="lab-error" hidden></p>
+        <div class="review-choice" id="lab-review" hidden>
+          <b><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg>ยังไม่ได้เผยแพร่</b>
+          <p id="lab-review-msg"></p>
+          <p class="muted">AI อาจตรวจผิดได้ ถ้าคิดว่าบัดดี้ไม่ผิดกฎ ส่งให้แอดมินตรวจได้ ระหว่างรอ บัดดี้จะเห็นแค่คุณ</p>
+          <div class="row-btns">
+            <button class="btn btn-primary" id="lab-review-send" type="button">ตรวจสอบโดยคน</button>
+            <button class="btn btn-ghost" id="lab-review-edit" type="button">แก้ไขข้อมูล</button>
+          </div>
+        </div>
         <button class="btn btn-primary block" id="lab-save" type="submit">บันทึกบัดดี้</button>
         <button class="btn btn-ghost block danger-text" id="lab-delete" type="button" hidden style="margin-top:10px">ลบบัดดี้ตัวนี้</button>
       </form>
@@ -367,7 +376,9 @@
           <div id="coin-admin-log" class="coin-admin-log"></div>
         </div>
         <div class="panel" id="reports-panel" hidden>
-          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg>บัดดี้ที่ถูกรายงาน <small>(เฉพาะผู้พัฒนา · ครบ 5 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-flask"/></svg>บัดดี้รอตรวจ <span id="pending-count"></span> <small>(AI ไม่ให้ผ่าน ผู้ปั้นขอให้คนตรวจ)</small></div>
+          <div id="pending-list"></div>
+          <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg>บัดดี้ที่ถูกรายงาน <small>(เฉพาะผู้พัฒนา · ครบ 5 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
           <div id="reports-list"></div>
           <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>รีวิวที่ถูกรายงาน <small>(ครบ 3 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
           <div id="review-reports-list"></div>

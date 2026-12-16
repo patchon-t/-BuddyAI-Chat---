@@ -62,6 +62,7 @@ async function api(path, { method = 'GET', body } = {}) {
   if (!res.ok) {
     const err = new Error(data.error || `เซิร์ฟเวอร์ตอบกลับ ${res.status}`);
     err.status = res.status;
+    err.code = data.code || '';
     throw err;
   }
   return data;
@@ -248,6 +249,8 @@ async function submitAuth(e) {
 /* ---------- ลานบัดดี้ ---------- */
 function cardBadge(b) {
   if (b.status === 'hidden') return `<span class="badge">${ic('eye-off')}ถูกซ่อน</span>`;
+  if (b.mine && b.status === 'pending') return `<span class="badge">${ic('clock')}รอแอดมินตรวจ</span>`;
+  if (b.mine && b.status === 'rejected') return `<span class="badge">${ic('eye-off')}ไม่ผ่านการตรวจ</span>`;
   if (b.mine && b.visibility !== 'public') return `<span class="badge">${ic('lock')}ส่วนตัว</span>`;
   if (b.mine) return `<span class="badge">${ic('flask')}ของฉัน</span>`;
   return '';
@@ -1072,6 +1075,7 @@ async function openEditor(id = null) {
   labAvatar = null;
   labBg = null;
   $('#lab-error').hidden = true;
+  $('#lab-review').hidden = true;
   $('#editor-title').textContent = id ? 'แก้ไขบัดดี้' : 'ปั้นบัดดี้ใหม่';
   $('#lab-delete').hidden = !id;
   if (id) {
@@ -1088,6 +1092,8 @@ async function openEditor(id = null) {
       if (d.avatar && !labImages.some((g) => g.image === d.avatar)) labImages.unshift({ image: d.avatar, url: d.avatarUrl, caption: '' });
       if (d.background) labBg = { image: d.background, url: d.backgroundUrl };
       if (d.status === 'hidden') showLabError('บัดดี้ตัวนี้ถูกซ่อนเพราะมีคนรายงาน ผู้พัฒนาจะตรวจสอบ');
+      if (d.status === 'pending') showLabError(`รอแอดมินตรวจอยู่ ยังไม่ขึ้นลานบัดดี้ (AI แจ้งว่า: ${d.reviewNote || '-'}) ถ้าแก้แล้วบันทึกใหม่ AI จะตรวจอีกรอบ`);
+      if (d.status === 'rejected') showLabError(`${d.reviewNote || 'แอดมินไม่อนุมัติ'} — แก้ไขข้อมูลแล้วบันทึกใหม่ได้`);
     } catch (e) {
       return toast(e.message);
     }
@@ -1163,9 +1169,21 @@ function showLabError(msg) {
   $('#lab-error').hidden = false;
 }
 
-async function saveBuddy(e) {
+// AI ไม่ให้ผ่าน: เลือกได้ว่าจะส่งให้แอดมินตรวจ หรือกลับไปแก้ข้อมูล
+function showReviewChoice(msg) {
+  const box = $('#lab-review');
+  $('#lab-review-msg').textContent = msg;
+  box.hidden = false;
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function saveBuddy(e) {
   e.preventDefault();
-  const f = e.currentTarget;
+  return submitBuddy(false);
+}
+
+async function submitBuddy(requestReview) {
+  const f = $('#lab-form');
   const v = (k) => f.elements[k].value;
   const body = {
     name: v('name'), emoji: v('emoji'), gender: v('gender'), age: Number(v('age')), job: v('job'),
@@ -1176,23 +1194,30 @@ async function saveBuddy(e) {
     avatar: labAvatar,
     background: labBg?.image || null,
     gallery: labImages.map((g) => ({ image: g.image, caption: g.caption })),
+    requestReview,
   };
   const btn = $('#lab-save');
   btn.disabled = true;
-  btn.textContent = body.visibility === 'public' ? '⏳ กำลังตรวจเนื้อหาและบันทึก…' : '⏳ กำลังบันทึก…';
+  $('#lab-review-send').disabled = true;
+  btn.textContent = requestReview ? '⏳ กำลังส่งให้แอดมิน…' : body.visibility === 'public' ? '⏳ กำลังตรวจเนื้อหาและบันทึก…' : '⏳ กำลังบันทึก…';
   $('#lab-error').hidden = true;
+  $('#lab-review').hidden = true;
   try {
-    const { buddy } = editing
+    const { buddy, status } = editing
       ? await api(`/api/lab/buddies/${editing}`, { method: 'PUT', body })
       : await api('/api/lab/buddies', { method: 'POST', body });
     await refreshBuddies();
-    toast(body.visibility === 'public' ? `เผยแพร่ ${buddy.name} แล้ว` : `บันทึก ${buddy.name} แล้ว`);
+    toast(status === 'pending' ? `ส่ง ${buddy.name} ให้แอดมินตรวจแล้ว ระหว่างรอจะเห็นแค่คุณ`
+      : status === 'hidden' ? `บันทึก ${buddy.name} แล้ว (ยังถูกซ่อนอยู่จนกว่าผู้พัฒนาจะตรวจ)`
+      : body.visibility === 'public' ? `เผยแพร่ ${buddy.name} แล้ว` : `บันทึก ${buddy.name} แล้ว`);
     show('lab');
     openBuddy(buddy.id);
   } catch (err) {
-    showLabError(err.message);
+    if (err.code === 'needs_review') showReviewChoice(err.message);
+    else showLabError(err.message);
   } finally {
     btn.disabled = false;
+    $('#lab-review-send').disabled = false;
     btn.textContent = 'บันทึกบัดดี้';
   }
 }
@@ -1221,13 +1246,56 @@ async function reportBuddy(id) {
   }
 }
 
+/* ---------- บัดดี้รอแอดมินตรวจ (AI ไม่ให้ผ่าน) ---------- */
+function renderPendingBuddies(list) {
+  $('#pending-count').textContent = list.length ? `(${list.length})` : '';
+  const field = (label, v) => (v ? `<div class="pend-field"><b>${label}</b><p>${esc(v)}</p></div>` : '');
+  $('#pending-list').innerHTML = list.length
+    ? list.map((b) => `<div class="report-row pend-row">
+        <div class="pend-head">
+          ${b.avatarUrl ? `<img src="${b.avatarUrl}" alt="">` : `<span class="pend-emoji">${esc(b.emoji || '')}</span>`}
+          <span><b>${esc(b.name)}</b> โดย @${esc(b.creator || '?')}<br><small class="muted">${esc(b.gender)} · ${esc(String(b.age))} ปี · ${esc(b.job)}</small></span>
+        </div>
+        <div class="why">AI ไม่ให้ผ่านเพราะ: ${esc(b.note || '-')}</div>
+        <details><summary>อ่านข้อมูลบัดดี้ทั้งหมด</summary>
+          ${field('คำโปรย', b.tagline)}${field('แท็ก', b.tags.join(' '))}${field('ข้อมูลที่ทุกคนเห็น', b.publicInfo)}
+          ${field('นิสัยและเบื้องหลัง', b.personality)}${field('ฉากเริ่มต้น', b.scene)}${field('ข้อความแรก', b.firstMessage)}
+          ${field('วิธีพูด', b.speechStyle)}${field('บรรทัดสถานะ', b.statusLine)}${field('โน้ตจากผู้ปั้น', b.creatorNote)}
+          ${field('System prompt ของบัดดี้', b.systemPrompt)}
+          ${b.gallery.length ? `<div class="pend-gallery">${b.gallery.map((g) => `<figure><img src="${g.url}" alt=""><figcaption>${esc(g.caption)}</figcaption></figure>`).join('')}</div>` : ''}
+        </details>
+        <div class="row-btns">
+          <button class="btn btn-primary" type="button" data-pend="active" data-id="${b.id}">อนุมัติ ให้ขึ้นลานบัดดี้</button>
+          <button class="btn btn-ghost danger-text" type="button" data-pend="rejected" data-id="${b.id}">ไม่อนุมัติ</button>
+        </div></div>`).join('')
+    : '<p class="muted" style="margin:0">ไม่มีบัดดี้รอตรวจ</p>';
+}
+
+async function decidePending(btn) {
+  const status = btn.dataset.pend;
+  let note = '';
+  if (status === 'rejected') {
+    note = prompt('เหตุผลที่ไม่อนุมัติ (ผู้ปั้นจะเห็นข้อความนี้)', '');
+    if (note === null) return;
+  } else if (!confirm('อนุมัติบัดดี้ตัวนี้ให้ทุกคนเห็นบนลานบัดดี้?')) return;
+  try {
+    await api(`/api/admin/buddies/${btn.dataset.id}/status`, { method: 'POST', body: { status, note } });
+    toast(status === 'active' ? 'อนุมัติแล้ว บัดดี้ขึ้นลานบัดดี้แล้ว' : 'ไม่อนุมัติแล้ว ผู้ปั้นจะเห็นเหตุผล');
+    loadReports();
+    refreshBuddies();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
 /* ---------- รายงาน (ผู้พัฒนา) ---------- */
 async function loadReports() {
   const panel = $('#reports-panel');
   if (!me?.isAdmin) { panel.hidden = true; return; }
   panel.hidden = false;
   try {
-    const { reports, reviews = [] } = await api('/api/admin/reports');
+    const { reports, reviews = [], pending = [] } = await api('/api/admin/reports');
+    renderPendingBuddies(pending);
     $('#review-reports-list').innerHTML = reviews.length
       ? reviews.map((r) => `<div class="report-row">
           @${esc(r.username)} ${stars(r.rating)} บน ${esc(r.buddyId)} · ${r.reportCount} รายงาน · ${r.status === 'hidden' ? 'ซ่อนอยู่' : 'แสดงอยู่'}
@@ -2183,6 +2251,17 @@ function bindEvents() {
   $('#lab-delete').addEventListener('click', removeBuddy);
   $('#bm-edit').addEventListener('click', (e) => openEditor(e.currentTarget.dataset.id));
   $('#bm-report').addEventListener('click', (e) => reportBuddy(e.currentTarget.dataset.id));
+  $('#pending-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pend]');
+    if (b) decidePending(b);
+  });
+  $('#lab-review-send').addEventListener('click', () => submitBuddy(true));
+  $('#lab-review-edit').addEventListener('click', () => {
+    $('#lab-review').hidden = true;
+    const f = $('#lab-form');
+    f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    f.elements.name.focus({ preventScroll: true });
+  });
   $('#reports-list').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-set-status]');
     if (!b) return;

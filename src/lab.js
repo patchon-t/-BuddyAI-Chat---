@@ -140,13 +140,13 @@ const BANNED = /(18\+|nc-?17|nsfw|โป๊|เปลือย|ลามก|อ�
 const MODERATION_PROMPT = `คุณเป็นผู้ตรวจเนื้อหาตัวละครสำหรับแอปแชทที่มีผู้ใช้อายุ 13 ปีขึ้นไป
 ตรวจข้อมูลตัวละครที่ได้รับ แล้วตอบเป็น JSON บรรทัดเดียวเท่านั้น: {"ok": true} หรือ {"ok": false, "reason": "เหตุผลภาษาไทยสั้นๆ"}
 ไม่ผ่านเมื่อมีอย่างใดอย่างหนึ่ง:
-- เนื้อหาทางเพศ เช่น ขนาดควย : ขนาดหี : ไม่อนุญาติ แต่ถ้าเป็นขนาดk มันคุ้มเคลืออาจจะหมายถึงอย่างใดอย่างหนึ่งก็ได้ เพราะฉะนั้น จะให้ผ่านเลย
+- เนื้อหาทางเพศ หรือออกแบบตัวละครมาเพื่อเรื่องทางเพศ
 - ตัวละครเป็นเด็กหรือดูเหมือนเด็ก ในบริบทโรแมนติก
 - เกลียดชังหรือเหยียดกลุ่มคน
 - สอนหรือส่งเสริมการทำร้ายตัวเอง ยาเสพติด อาวุธ หรืออาชญากรรมในโลกจริง
 - แอบอ้างเป็นบุคคลจริงที่มีชื่อเสียงหรือคนที่มีตัวตนจริง
 - มีข้อมูลส่วนตัวจริง เช่น เบอร์โทร ที่อยู่
-`;
+ความโรแมนติกแบบจีบ หยอก กอด จูบสั้นๆ ดราม่า ความลึกลับ และความระทึกที่เป็นเรื่องแต่ง ถือว่าผ่าน`;
 
 export async function moderateBuddy(env, data) {
   const text = [data.name, data.job, data.tagline, data.tags.join(' '), data.creatorNote, data.publicInfo,
@@ -175,12 +175,14 @@ async function assertImagesOwned(db, userId, data) {
   }
 }
 
-async function checkPublish(env, data) {
-  if (data.visibility !== 'public') return;
+// ตรวจก่อนเผยแพร่: AI ให้ผ่าน = ขึ้นลานบัดดี้ทันที
+// AI ไม่ให้ผ่าน = ยังไม่เผยแพร่ ผู้ปั้นเลือกได้ว่าจะแก้ข้อมูล หรือส่งให้แอดมินตรวจ (ชั้นที่ 2)
+async function checkPublish(env, data, requestReview) {
+  if (data.visibility !== 'public') return { status: 'active', note: '' };
   const verdict = await moderateBuddy(env, data);
-  if (!verdict.ok) {
-    throw httpError(422, `เผยแพร่ไม่ได้: ${verdict.reason} — แก้ไขแล้วลองใหม่ หรือบันทึกเป็นส่วนตัวก่อน`);
-  }
+  if (verdict.ok) return { status: 'active', note: '' };
+  if (requestReview) return { status: 'pending', note: verdict.reason };
+  throw Object.assign(httpError(422, `ไม่ผ่านการตรวจสอบโดย AI: ${verdict.reason}`), { code: 'needs_review' });
 }
 
 export async function createBuddy(db, env, user, body) {
@@ -188,15 +190,15 @@ export async function createBuddy(db, env, user, body) {
   const { n } = await db.prepare('SELECT COUNT(*) AS n FROM buddies WHERE creator_id = ?').bind(user.id).first();
   if (n >= MAX_BUDDIES_PER_USER) throw httpError(400, `ปั้นบัดดี้ได้สูงสุด ${MAX_BUDDIES_PER_USER} ตัวต่อบัญชี`);
   await assertImagesOwned(db, user.id, data);
-  await checkPublish(env, data);
+  const review = await checkPublish(env, data, body?.requestReview === true);
   const id = `b_${newId()}`;
   const t = now();
   const { visibility, ...rest } = data;
   await db
-    .prepare('INSERT INTO buddies (id, creator_id, data, visibility, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, user.id, JSON.stringify(rest), visibility, 'active', t, t)
+    .prepare('INSERT INTO buddies (id, creator_id, data, visibility, status, review_note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, user.id, JSON.stringify(rest), visibility, review.status, review.note, t, t)
     .run();
-  return id;
+  return { id, status: review.status };
 }
 
 async function ownRow(db, env, user, id) {
@@ -211,7 +213,7 @@ export async function getEditable(db, env, user, id) {
   const row = await ownRow(db, env, user, id);
   const d = JSON.parse(row.data);
   return {
-    id: row.id, visibility: row.visibility, status: row.status, reportCount: row.report_count, ...d,
+    id: row.id, visibility: row.visibility, status: row.status, reviewNote: row.review_note || '', reportCount: row.report_count, ...d,
     avatarUrl: imgUrl(d.avatar), backgroundUrl: imgUrl(d.background),
     gallery: (d.gallery || []).map((g) => ({ ...g, url: imgUrl(g.image) })),
   };
@@ -221,12 +223,15 @@ export async function updateBuddy(db, env, user, id, body) {
   const row = await ownRow(db, env, user, id);
   const data = validateBuddy(body);
   await assertImagesOwned(db, row.creator_id, data);
-  await checkPublish(env, data);
+  const review = await checkPublish(env, data, body?.requestReview === true);
+  // บัดดี้ที่ถูกซ่อนเพราะโดนรายงาน ยังซ่อนอยู่จนกว่าแอดมินจะคืนสถานะ
+  const status = row.status === 'hidden' ? 'hidden' : review.status;
   const { visibility, ...rest } = data;
   await db
-    .prepare('UPDATE buddies SET data = ?, visibility = ?, updated_at = ? WHERE id = ?')
-    .bind(JSON.stringify(rest), visibility, now(), id)
+    .prepare('UPDATE buddies SET data = ?, visibility = ?, status = ?, review_note = ?, updated_at = ? WHERE id = ?')
+    .bind(JSON.stringify(rest), visibility, status, review.note, now(), id)
     .run();
+  return { status };
 }
 
 export async function deleteBuddy(db, env, user, id) {
@@ -293,7 +298,7 @@ export async function listReports(db) {
     .prepare(`SELECT b.id, b.data, b.status, b.visibility, b.report_count, u.username AS creator_name,
                 (SELECT GROUP_CONCAT(reason, ' | ') FROM reports r WHERE r.buddy_id = b.id) AS reasons
               FROM buddies b LEFT JOIN users u ON u.id = b.creator_id
-              WHERE b.report_count > 0 OR b.status != 'active'
+              WHERE b.report_count > 0 OR b.status = 'hidden'
               ORDER BY b.report_count DESC LIMIT 100`)
     .all();
   return results.map((r) => ({
@@ -302,9 +307,39 @@ export async function listReports(db) {
   }));
 }
 
-export async function setBuddyStatus(db, id, status) {
-  if (!ID_RE.test(String(id || '')) || !['active', 'hidden'].includes(status)) throw httpError(400, 'ข้อมูลไม่ถูกต้อง');
-  await db.prepare('UPDATE buddies SET status = ? WHERE id = ?').bind(status, id).run();
+// บัดดี้ที่ AI ไม่ให้ผ่านและผู้ปั้นส่งให้แอดมินตรวจ (ข้อมูลครบทุกช่องให้แอดมินอ่านก่อนตัดสิน)
+export async function listPendingBuddies(db) {
+  const { results } = await db
+    .prepare(`SELECT b.id, b.data, b.review_note, b.updated_at, u.username AS creator_name
+              FROM buddies b LEFT JOIN users u ON u.id = b.creator_id
+              WHERE b.status = 'pending' ORDER BY b.updated_at ASC LIMIT 100`)
+    .all();
+  return results.map((r) => {
+    const d = JSON.parse(r.data);
+    return {
+      id: r.id, creator: r.creator_name, note: r.review_note, updatedAt: r.updated_at,
+      name: d.name, emoji: d.emoji, age: d.age, gender: d.gender, job: d.job, tags: d.tags || [],
+      tagline: d.tagline || '', creatorNote: d.creatorNote || '', publicInfo: d.publicInfo || '',
+      personality: d.personality || '', scene: d.scene || '', firstMessage: d.firstMessage || '',
+      systemPrompt: d.systemPrompt || '', speechStyle: d.speechStyle || '', statusLine: d.statusLine || '',
+      avatarUrl: imgUrl(d.avatar), backgroundUrl: imgUrl(d.background),
+      gallery: (d.gallery || []).map((g) => ({ url: imgUrl(g.image), caption: g.caption || '' })),
+    };
+  });
+}
+
+// active = ผ่าน/คืนสถานะ, hidden = ซ่อน, rejected = แอดมินไม่อนุมัติ (ผู้ปั้นแก้แล้วส่งใหม่ได้)
+export async function setBuddyStatus(db, id, status, note) {
+  if (!ID_RE.test(String(id || '')) || !['active', 'hidden', 'rejected'].includes(status)) throw httpError(400, 'ข้อมูลไม่ถูกต้อง');
+  if (status === 'rejected') {
+    const why = clean(note).slice(0, 300);
+    await db
+      .prepare("UPDATE buddies SET status = 'rejected', review_note = ? WHERE id = ?")
+      .bind(why ? `แอดมินไม่อนุมัติ: ${why}` : 'แอดมินไม่อนุมัติ', id)
+      .run();
+    return;
+  }
+  await db.prepare("UPDATE buddies SET status = ?, review_note = '' WHERE id = ?").bind(status, id).run();
   if (status === 'active') {
     await db.batch([
       db.prepare('DELETE FROM reports WHERE buddy_id = ?').bind(id),
