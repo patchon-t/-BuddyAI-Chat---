@@ -84,12 +84,14 @@ function rich(text) {
     head = `<span class="status-line">${parts.map((x) => `<span>${esc(x)}</span>`).join('')}</span>`;
     t = t.slice(m[0].length);
   }
+  // €ข้อความ€ = ส่วนที่เน้นเป็นพิเศษ
+  const emph = (h) => h.replace(/€([^€\n]+)€/g, '<mark class="emph">$1</mark>');
   return head + t
     .split(/(\*[^*]+\*)/g)
     .filter((p) => p !== '')
     .map((p) => (/^\*[^*]+\*$/.test(p)
-      ? `<span class="act">${esc(p.slice(1, -1).trim())}</span>`
-      : `<span class="say">${esc(p)}</span>`))
+      ? `<span class="act">${emph(esc(p.slice(1, -1).trim()))}</span>`
+      : `<span class="say">${emph(esc(p))}</span>`))
     .join('')
     .replace(/\n/g, '<br>');
 }
@@ -606,6 +608,23 @@ function enterChat(chat, fallback = null, bond = null) {
   $('#input').focus();
 }
 
+let selectedMsg = -1;   // ข้อความที่เปิดเมนูกดค้างไว้ (ไม่เลื่อนจอระหว่างนั้น)
+let editingMsg = -1;    // ข้อความที่กำลังแก้
+
+function editorHtml(m) {
+  const text = m.role === 'assistant' ? splitRel(m.content).text : m.content;
+  const isUser = m.role === 'user';
+  return `<form class="msg-edit" data-edit-form>
+    <textarea class="input" rows="5" maxlength="${isUser ? 2000 : 6000}">${esc(text)}</textarea>
+    <div class="msg-edit-row">
+      <button type="button" class="btn btn-ghost" data-edit-cancel>ยกเลิก</button>
+      <button type="submit" class="btn${isUser ? ' btn-ghost' : ' btn-primary'}" data-edit-save>บันทึก</button>
+      ${isUser ? `<button type="button" class="btn btn-primary" data-edit-resend>${ic('refresh')}บันทึกแล้วให้ตอบใหม่</button>` : ''}
+    </div>
+    ${isUser ? '<p class="hint">"บันทึกแล้วให้ตอบใหม่" จะลบข้อความที่อยู่หลังจากนี้ แล้วให้บัดดี้ตอบใหม่จากข้อความที่แก้</p>' : ''}
+  </form>`;
+}
+
 function renderMessages(extraHtml = '') {
   const { buddy, chat } = current;
   const av = `<div class="av">${portrait(buddy, 'av')}</div>`;
@@ -613,20 +632,179 @@ function renderMessages(extraHtml = '') {
   const lastIdx = msgs.length - 1;
   let html = buddy.scene ? `<div class="scene"><span class="scene-label">ฉากเปิด</span>${esc(fillVars(buddy.scene, buddy.name))}</div>` : '';
   msgs.forEach((m, i) => {
+    const canEdit = !sending && m.id != null;
+    const editing = canEdit && i === editingMsg;
     if (m.role === 'assistant') {
       const { rel, text } = splitRel(m.content);
       const chip = rel ? `<span class="rel-chip ${rel > 0 ? 'up' : 'down'}${i === lastIdx ? ' new' : ''}">${ic('heart')}ความสัมพันธ์ ${rel > 0 ? '+' : ''}${rel}</span>` : '';
-      html += `<div class="msg bot">${av}<div class="msg-col">${chip}<div class="bubble">${rich(fillVars(text, buddy.name))}</div></div></div>`;
+      const body = editing ? editorHtml(m) : `<div class="bubble" data-msg="${i}">${rich(fillVars(text, buddy.name))}</div>`;
+      html += `<div class="msg bot${editing ? ' editing' : ''}">${av}<div class="msg-col">${chip}${body}</div></div>`;
+      if (editing) return;
       if (i === lastIdx && i > 0 && !sending) {
-        html += `<div class="msg-tools"><button type="button" data-act="regen">${ic('refresh')}ตอบใหม่</button></div>`;
+        html += `<div class="msg-tools">
+          <button type="button" data-act="regen" data-style="again">${ic('refresh')}ตอบใหม่</button>
+          <button type="button" data-act="regen" data-style="character">${ic('user')}ให้ตรงคาแรคเตอร์</button>
+          <button type="button" data-act="regen" data-style="better">${ic('spark')}ตอบให้ดีกว่านี้</button>
+          ${canEdit ? `<button type="button" data-act="edit" data-i="${i}">${ic('pen')}แก้ไข</button>` : ''}
+        </div>`;
       }
     } else {
-      html += `<div class="msg user"><div class="bubble">${rich(m.content)}</div></div>`;
+      html += editing
+        ? `<div class="msg user editing">${editorHtml(m)}</div>`
+        : `<div class="msg user"><div class="bubble" data-msg="${i}">${rich(m.content)}</div></div>`;
     }
   });
   $('#chat-messages').innerHTML = html + extraHtml;
+  const ta = $('#chat-messages [data-edit-form] textarea');
+  if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); return; }
+  if (selectedMsg >= 0) return; // แตะเลือกข้อความ: ไม่เลื่อนจอ
   const sc = $('#chat-scroll');
   sc.scrollTop = sc.scrollHeight;
+}
+
+/* ---------- กดค้างที่ข้อความ: สั่น + เมนูคัดลอก/แก้ไข ---------- */
+const LONG_PRESS_MS = 450;
+
+function haptic(ms = 12) {
+  // Android/Chrome สั่นได้ ส่วน iPhone (Safari) ยังไม่รองรับ Vibration API จึงใช้แอนิเมชันแทน
+  try { navigator.vibrate?.(ms); } catch { /* ไม่รองรับ */ }
+}
+
+function msgPlainText(m) {
+  const text = m.role === 'assistant' ? fillVars(splitRel(m.content).text, current.buddy.name) : m.content;
+  return text.trim();
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  }
+}
+
+function closeMsgMenu() {
+  const menu = $('#msg-menu');
+  if (menu) menu.parentNode.removeChild(menu);
+  document.querySelectorAll('#chat-messages .bubble.pressed').forEach((b) => b.classList.toggle('pressed', false));
+  selectedMsg = -1;
+}
+
+function openMsgMenu(bubble, x, y) {
+  closeMsgMenu();
+  const i = Number(bubble.dataset.msg);
+  const m = current?.chat.messages[i];
+  if (!m || sending) return;
+  selectedMsg = i;
+  bubble.classList.add('pressed');
+  const menu = document.createElement('div');
+  menu.id = 'msg-menu';
+  menu.className = 'msg-menu';
+  menu.setAttribute('role', 'menu');
+  menu.innerHTML = `
+    <button type="button" role="menuitem" data-menu="copy">${ic('doc')}คัดลอก</button>
+    ${m.id != null ? `<button type="button" role="menuitem" data-menu="edit">${ic('pen')}แก้ไข</button>` : ''}`;
+  menu.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-menu]');
+    if (!b) return;
+    const act = b.dataset.menu;
+    if (act === 'copy') {
+      await copyText(msgPlainText(m));
+      haptic(8);
+      toast('คัดลอกข้อความแล้ว');
+    }
+    closeMsgMenu();
+    if (act === 'edit') { editingMsg = i; renderMessages(); }
+  });
+  document.body.appendChild(menu);
+  // วางเมนูเหนือข้อความใกล้จุดที่กด แต่ไม่ให้ล้นจอ
+  const r = bubble.getBoundingClientRect();
+  const mw = menu.offsetWidth;
+  const mh = menu.offsetHeight;
+  const left = Math.min(Math.max(8, (x ?? r.left + r.width / 2) - mw / 2), innerWidth - mw - 8);
+  let top = r.top - mh - 8;
+  if (top < 8) top = Math.min(r.bottom + 8, innerHeight - mh - 8);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
+
+function bindLongPress() {
+  const box = $('#chat-messages');
+  let timer = 0;
+  let start = null;
+  let fired = false;
+  const cancel = () => {
+    clearTimeout(timer);
+    timer = 0;
+    box.querySelector('.bubble.holding')?.classList.toggle('holding', false);
+  };
+  box.addEventListener('pointerdown', (e) => {
+    const bubble = e.target.closest('[data-msg]');
+    if (!bubble || sending || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    fired = false;
+    start = { x: e.clientX, y: e.clientY };
+    bubble.classList.add('holding');
+    timer = setTimeout(() => {
+      fired = true;
+      bubble.classList.toggle('holding', false);
+      haptic(15);
+      openMsgMenu(bubble, start.x, start.y);
+    }, LONG_PRESS_MS);
+  });
+  box.addEventListener('pointermove', (e) => {
+    if (timer && start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel();
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => box.addEventListener(ev, cancel));
+  $('#chat-scroll').addEventListener('scroll', () => { cancel(); if (!fired) closeMsgMenu(); }, { passive: true });
+  // คลิกขวา (คอม) หรือเมนูระบบของมือถือ = เปิดเมนูเดียวกัน
+  box.addEventListener('contextmenu', (e) => {
+    const bubble = e.target.closest('[data-msg]');
+    if (!bubble) return;
+    e.preventDefault();
+    if (!fired) openMsgMenu(bubble, e.clientX, e.clientY);
+  });
+  // กันคลิกที่ตามหลังการกดค้าง
+  box.addEventListener('click', (e) => { if (fired) { e.stopPropagation(); fired = false; } }, true);
+  document.addEventListener('pointerdown', (e) => {
+    if ($('#msg-menu') && !e.target.closest('#msg-menu') && !e.target.closest('[data-msg]')) closeMsgMenu();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMsgMenu(); });
+}
+
+async function saveEdit(resend) {
+  const m = current?.chat.messages[editingMsg];
+  const ta = $('#chat-messages [data-edit-form] textarea');
+  if (!m || !ta || sending) return;
+  const text = ta.value.trim();
+  if (!text) return toast('ข้อความว่างเปล่า');
+  const later = current.chat.messages.length - 1 - editingMsg;
+  if (resend && later > 0 && !confirm(`ข้อความหลังจากนี้ ${later} ข้อความจะถูกลบ แล้วบัดดี้จะตอบใหม่ ต่อเลยไหม?`)) return;
+  const url = `/api/chats/${current.chat.id}/messages/${m.id}`;
+  editingMsg = -1;
+  selectedMsg = -1;
+  if (resend) {
+    current.chat.messages = current.chat.messages.slice(0, current.chat.messages.indexOf(m) + 1);
+    m.content = text;
+    return runReply(() => api(url, { method: 'PUT', body: { text, resend: true } }));
+  }
+  try {
+    const data = await api(url, { method: 'PUT', body: { text } });
+    current.chat = data.chat;
+    const row = chats.find((c) => c.id === data.chat.id);
+    if (row) row.preview = data.chat.preview;
+    renderMessages();
+    toast('แก้ข้อความแล้ว');
+  } catch (e) {
+    toast(e.message);
+    renderMessages();
+  }
 }
 
 function typingHtml() {
@@ -717,11 +895,29 @@ function openInfoSheet(title, html) {
 }
 
 // ใช้ได้ทั้ง "ตอบใหม่" และ "ลองอีกครั้ง" (ข้อความของเราถูกบันทึกไว้แล้ว)
-function regenerate() {
+function regenerate(style = 'again') {
   if (sending || !current) return;
   const msgs = current.chat.messages;
-  if (msgs[msgs.length - 1]?.role === 'assistant') msgs.pop();
-  runReply(() => api(`/api/chats/${current.chat.id}/regenerate`, { method: 'POST' }));
+  // ซ่อนคำตอบเดิมระหว่างรอ (ฝั่งเซิร์ฟเวอร์ลบให้หลังได้คำตอบใหม่ ถ้าพลาด คำตอบเดิมยังอยู่)
+  const old = msgs[msgs.length - 1]?.role === 'assistant' ? msgs.pop() : null;
+  editingMsg = -1;
+  selectedMsg = -1;
+  runReply(() => api(`/api/chats/${current.chat.id}/regenerate`, { method: 'POST', body: { style } }).catch((e) => {
+    if (old) msgs.push(old);
+    throw e;
+  }));
+}
+
+// ปุ่ม € ใส่เครื่องหมายเน้นข้อความ
+function insertEmphasis() {
+  const input = $('#input');
+  const { selectionStart: s, selectionEnd: en, value } = input;
+  const picked = value.slice(s, en);
+  input.value = value.slice(0, s) + `€${picked}€` + value.slice(en);
+  const pos = picked ? en + 2 : s + 1;
+  input.setSelectionRange(pos, pos);
+  input.focus();
+  autosize();
 }
 
 function insertAction() {
@@ -1848,9 +2044,27 @@ function bindEvents() {
   $('#input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer: fine)').matches) sendMessage(e);
   });
+  $('#insert-emph').addEventListener('click', insertEmphasis);
   $('#chat-messages').addEventListener('click', (e) => {
+    if (e.target.closest('[data-edit-cancel]')) { editingMsg = -1; renderMessages(); return; }
+    if (e.target.closest('[data-edit-resend]')) { saveEdit(true); return; }
+    if (e.target.closest('[data-edit-form]')) return;
     const b = e.target.closest('[data-act]');
-    if (b) regenerate();
+    if (b) {
+      if (b.dataset.act === 'edit') { editingMsg = Number(b.dataset.i); selectedMsg = -1; renderMessages(); return; }
+      if (b.dataset.act === 'retry') { regenerate(); return; }
+      regenerate(b.dataset.style || 'again');
+      return;
+    }
+  });
+  bindLongPress();
+  $('#chat-messages').addEventListener('submit', (e) => {
+    if (!e.target.matches('[data-edit-form]')) return;
+    e.preventDefault();
+    saveEdit(false);
+  });
+  $('#chat-messages').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && editingMsg >= 0) { editingMsg = -1; renderMessages(); }
   });
 
   $('#user-name').addEventListener('change', (e) => {

@@ -744,3 +744,42 @@ select.input option { background: var(--card); color: var(--ink); }
 .user-result b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-result small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-result > span:last-child { min-width: 0; }
+
+/* €ข้อความเน้น€ */
+mark.emph {
+  background: color-mix(in srgb, #f5c451 26%, transparent); box-shadow: inset 0 -2px 0 #f5c451;
+  color: inherit; font-weight: 700; padding: 0 3px; border-radius: 4px;
+}
+.msg.user mark.emph { background: color-mix(in srgb, var(--on-accent) 22%, transparent); }
+.emph-btn { font-weight: 800; font-size: 17px; color: var(--accent); }
+
+.msg-tools { flex-wrap: wrap; }
+.msg-tools button .ico { width: 14px; height: 14px; margin-right: 4px; }
+.msg-tools.mine { justify-content: flex-end; margin: -8px 0 0; }
+.msg.editing { max-width: 100%; width: 100%; }
+.msg.editing .msg-col { flex: 1; }
+.msg-edit { flex: 1; display: grid; gap: 8px; }
+.msg-edit textarea { width: 100%; min-height: 110px; resize: vertical; font: inherit; line-height: 1.6; }
+.msg-edit-row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.msg-edit-row .btn { padding: 8px 14px; font-size: 13.5px; }
+.msg-edit-row .btn .ico { width: 15px; height: 15px; margin-right: 4px; }
+.msg-edit .hint { margin: 0; font-size: 12px; text-align: right; }
+
+/* กดค้างที่ข้อความ */
+.bubble[data-msg] { transition: transform .18s ease, box-shadow .18s ease; -webkit-touch-callout: none; touch-action: manipulation; }
+@media (pointer: coarse) { .bubble[data-msg] { -webkit-user-select: none; user-select: none; } }
+.bubble.holding { transform: scale(.97); transition-duration: .45s; }
+.bubble.pressed { transform: scale(1.02); box-shadow: 0 0 0 2px var(--accent), var(--shadow-sm); }
+.msg-menu {
+  position: fixed; z-index: 80; display: flex; gap: 2px; padding: 4px;
+  background: var(--card); border: 1px solid var(--line-2); border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.35); animation: menu-pop .16s ease-out;
+}
+.msg-menu button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600;
+}
+.msg-menu button:hover, .msg-menu button:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
+.msg-menu .ico { width: 16px; height: 16px; }
+@keyframes menu-pop { from { opacity: 0; transform: scale(.9) translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .bubble[data-msg], .msg-menu { transition: none; animation: none; } }
