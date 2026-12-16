@@ -347,19 +347,16 @@ export function ensureSchema(db) {
   if (!ready) {
     ready = (async () => {
       await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
-      // ฐานข้อมูลที่สร้างก่อนมีการล็อกอินด้วย Google: เพิ่มคอลัมน์ (ถ้ามีอยู่แล้วจะ error ซึ่งไม่เป็นไร)
-      try { await db.prepare('ALTER TABLE users ADD COLUMN google_sub TEXT').run(); } catch {}
-      // ชื่อที่แสดงในโปรไฟล์สาธารณะ (แยกจาก @username)
-      try { await db.prepare("ALTER TABLE profiles ADD COLUMN public_name TEXT NOT NULL DEFAULT ''").run(); } catch {}
-      // เหตุผลที่ AI ไม่ให้ผ่าน (บัดดี้ที่รอแอดมินตรวจ)
-      try { await db.prepare("ALTER TABLE buddies ADD COLUMN review_note TEXT NOT NULL DEFAULT ''").run(); } catch {}
-      // โปรไฟล์แบบปรับแต่งได้: รูปโปรไฟล์ + ค่าตกแต่งอื่นๆ (JSON)
-      try { await db.prepare("ALTER TABLE profiles ADD COLUMN avatar_id TEXT NOT NULL DEFAULT ''").run(); } catch {}
-      try { await db.prepare("ALTER TABLE profiles ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'").run(); } catch {}
-      // สิทธิ์ใช้โมเดลที่ดีขึ้นอย่างเดียว (แพ็ก 99 บาท)
-      try { await db.prepare('ALTER TABLE perks ADD COLUMN model_until INTEGER NOT NULL DEFAULT 0').run(); } catch {}
-      // ส่องกระเป๋าฟรี (สิทธิ์ Amazing) ไม่หักเหรียญ
-      try { await db.prepare('ALTER TABLE wallet_peeks ADD COLUMN free INTEGER NOT NULL DEFAULT 0').run(); } catch {}
+      // เพิ่มคอลัมน์ให้ฐานข้อมูลเก่า (มีอยู่แล้วจะ error ซึ่งไม่เป็นไร) ยิงพร้อมกันเพื่อให้เปิดเว็บครั้งแรกเร็วขึ้น
+      await Promise.all([
+        'ALTER TABLE users ADD COLUMN google_sub TEXT',
+        "ALTER TABLE profiles ADD COLUMN public_name TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE buddies ADD COLUMN review_note TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE profiles ADD COLUMN avatar_id TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE profiles ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'",
+        'ALTER TABLE perks ADD COLUMN model_until INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE wallet_peeks ADD COLUMN free INTEGER NOT NULL DEFAULT 0',
+      ].map((sql) => db.prepare(sql).run().catch(() => {})));
       await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
       await removeDemoBuddies(db);
     })().catch((err) => {

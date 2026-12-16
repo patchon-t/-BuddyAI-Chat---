@@ -138,16 +138,15 @@ async function handleApi(request, env, url) {
   }
 
   if (path === '/api/me' && method === 'GET') {
-    return json({ user: user ? { ...toUserView(user), isAdmin: isAdmin(env, user), wallet: await getWallet(db, user.id), perks: await getPerks(db, user.id) } : null });
+    return json({ user: user ? { ...toUserView(user), isAdmin: isAdmin(env, user), ...(await Promise.all([getWallet(db, user.id), getPerks(db, user.id)]).then(([wallet, perks]) => ({ wallet, perks }))) } : null });
   }
 
   // บัดดี้ของระบบ + บัดดี้สาธารณะที่ผู้ใช้ปั้น + บัดดี้ของฉัน (ดูได้โดยไม่ต้องล็อกอิน)
   if (path === '/api/buddies' && method === 'GET') {
     const buddies = await listBuddies(db, env, user);
-    const counts = await getChatCounts(db, buddies.map((b) => b.id));
     const ids = buddies.map((b) => b.id);
-    const [bonds, likes, ratings, myLikes] = await Promise.all([
-      user ? getBonds(db, user.id) : {}, getLikeCounts(db, ids), getRatings(db, ids), getMyLikes(db, user?.id),
+    const [counts, bonds, likes, ratings, myLikes] = await Promise.all([
+      getChatCounts(db, ids), user ? getBonds(db, user.id) : {}, getLikeCounts(db, ids), getRatings(db, ids), getMyLikes(db, user?.id),
     ]);
     return json({
       buddies: buddies.map((b) => {
@@ -221,7 +220,10 @@ async function handleApi(request, env, url) {
   if (socialMatch && method === 'POST') {
     const buddy = await loader(socialMatch[1]);
     if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
-    if (socialMatch[2] === 'like') return json(await toggleLike(db, user, buddy));
+    if (socialMatch[2] === 'like') {
+      const body = await readJson(request).catch(() => ({}));
+      return json(await toggleLike(db, user, buddy, body?.like));
+    }
     await saveReview(db, env, user, buddy, await readJson(request));
     return json({ ...(await listReviews(db, user, buddy, isAdmin(env, user))), reviewMax: REVIEW_MAX });
   }

@@ -48,9 +48,9 @@ body {
   font-size: 15px;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
-  transition: background-color .4s, color .4s;
+  transition: background-color .2s, color .2s;
 }
-button { font: inherit; color: inherit; cursor: pointer; }
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:disabled { cursor: default; }
 input, textarea, select { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
@@ -70,7 +70,7 @@ input, textarea, select { font: inherit; color: inherit; }
 
 .app { max-width: 720px; margin: 0 auto; min-height: 100%; position: relative; }
 .view { display: none; padding: 0 18px calc(var(--nav-h) + 28px); }
-.view.active { display: block; animation: rise .35s ease-out both; }
+.view.active { display: block; animation: rise .18s ease-out both; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* ส่วนหัว */
@@ -122,12 +122,15 @@ input, textarea, select { font: inherit; color: inherit; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 16px 14px; }
 .card {
   background: var(--card); border: 1px solid var(--line); border-radius: 22px;
-  text-align: left; padding: 7px; box-shadow: var(--shadow-sm); transition: transform .18s, box-shadow .18s, border-color .18s;
-  animation: rise .4s ease-out both;
+  text-align: left; padding: 7px; box-shadow: var(--shadow-sm); transition: transform .12s, box-shadow .12s, border-color .12s;
+  touch-action: manipulation;
 }
-.grid .card:nth-child(2) { animation-delay: .04s; } .grid .card:nth-child(3) { animation-delay: .08s; }
-.grid .card:nth-child(4) { animation-delay: .12s; } .grid .card:nth-child(5) { animation-delay: .16s; }
-.grid .card:nth-child(6) { animation-delay: .2s; } .grid .card:nth-child(n+7) { animation-delay: .24s; }
+/* การ์ดเลื่อนขึ้นเฉพาะตอนเปิดเว็บ/สลับหมวด ไม่เล่นซ้ำตอนข้อมูลอัปเดต */
+.grid.anim .card, #lab-list .card { animation: rise .22s ease-out both; }
+.grid.anim .card:nth-child(2) { animation-delay: .02s; } .grid.anim .card:nth-child(3) { animation-delay: .04s; }
+.grid.anim .card:nth-child(4) { animation-delay: .06s; } .grid.anim .card:nth-child(5) { animation-delay: .08s; }
+.grid.anim .card:nth-child(n+6) { animation-delay: .1s; }
+.card:active { transform: scale(.98); }
 .card:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
 .card-img { aspect-ratio: 3 / 4; position: relative; border-radius: 16px; overflow: hidden; background: var(--paper-2); }
 .card-img svg { width: 100%; height: 100%; display: block; }
@@ -356,9 +359,9 @@ body[data-level="4"] .view-chat.active::after {
 .modal-backdrop { position: absolute; inset: 0; background: rgba(5, 6, 15, .65); backdrop-filter: blur(4px); }
 .sheet {
   position: relative; width: 100%; max-width: 720px; max-height: 92dvh; overflow: hidden;
-  background: var(--card); border-radius: 28px 28px 0 0; display: flex; flex-direction: column; animation: up .28s ease-out;
+  background: var(--card); border-radius: 28px 28px 0 0; display: flex; flex-direction: column; animation: up .18s cubic-bezier(.2,.8,.3,1);
 }
-@keyframes up { from { transform: translateY(40px); opacity: 0; } }
+@keyframes up { from { transform: translateY(24px); opacity: 0; } }
 .sheet-close { position: absolute; top: 12px; right: 12px; z-index: 2; background: var(--card); box-shadow: var(--shadow-sm); width: 36px; height: 36px; }
 .sheet-close .ico { width: 18px; height: 18px; }
 /* รูปตัวละครเป็นแนวตั้ง 3:4 เต็มความกว้างบนมือถือ เลื่อนขึ้นไปพร้อมเนื้อหา */
@@ -394,7 +397,7 @@ body[data-level="4"] .view-chat.active::after {
 #gate { place-items: center; padding: 16px; }
 .gate-card {
   position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 28px;
-  padding: 26px 22px 22px; max-width: 440px; width: 100%; box-shadow: var(--shadow); animation: up .28s ease-out;
+  padding: 26px 22px 22px; max-width: 440px; width: 100%; box-shadow: var(--shadow); animation: up .18s cubic-bezier(.2,.8,.3,1);
 }
 .gate-card h2 { font-family: var(--f-display); font-weight: 700; font-size: 24px; line-height: 1.25; margin: 8px 40px 12px 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .gate-card ul { padding-left: 0; margin: 0 0 20px; list-style: none; counter-reset: n; }
@@ -631,7 +634,10 @@ select.input option { background: var(--card); color: var(--ink); }
 /* ถูกใจ รีวิว โปรไฟล์ อันดับ */
 .link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; display: inline-flex; align-items: center; }
 .link:hover { text-decoration: underline; text-underline-offset: 3px; }
-.like-btn { padding: 7px 14px; font-size: 13px; }
+.like-btn { padding: 7px 14px; font-size: 13px; touch-action: manipulation; transition: transform .1s, background .12s, color .12s, border-color .12s; }
+.like-btn:active { transform: scale(.94); }
+.like-btn.pop .ico { animation: like-pop .3s cubic-bezier(.3,1.6,.5,1); }
+@keyframes like-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.3); } 100% { transform: scale(1); } }
 .like-btn.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .review-form { display: grid; gap: 8px; margin: 6px 0 12px; }
 .review-form .btn { justify-self: start; }
@@ -847,7 +853,7 @@ mark.emph {
 /* ---------- หน้าโหลด ---------- */
 .boot {
   position: fixed; inset: 0; z-index: 9999; display: grid; place-content: center; justify-items: center; gap: 18px;
-  background: radial-gradient(120% 80% at 50% 0%, var(--paper-2), var(--paper)); transition: opacity .45s ease, visibility .45s;
+  background: radial-gradient(120% 80% at 50% 0%, var(--paper-2), var(--paper)); transition: opacity .25s ease, visibility .25s;
 }
 .boot.done { opacity: 0; visibility: hidden; }
 .boot-orbit { position: relative; width: 132px; height: 132px; display: grid; place-items: center; }
@@ -948,9 +954,9 @@ mark.emph {
 /* ---------- บัตรประจำตัวบัดดี้ ---------- */
 .idcard-modal .modal-backdrop { background: rgba(8, 6, 20, .72); backdrop-filter: blur(6px); }
 .idcard-wrap { position: relative; z-index: 1; display: grid; justify-items: center; gap: 14px; padding: 20px; margin: auto; }
-.idcard-title { margin: 0; font-family: var(--f-display); font-size: 18px; color: #fff; text-align: center; animation: tray-in .5s ease .2s both; }
+.idcard-title { margin: 0; font-family: var(--f-display); font-size: 18px; color: #fff; text-align: center; animation: tray-in .3s ease .1s both; }
 .idcard-note { margin: 0; color: #ffe2a8; font-size: 13px; text-align: center; max-width: 320px; }
-.idcard-btns { justify-content: center; animation: tray-in .5s ease 1.2s both; }
+.idcard-btns { justify-content: center; animation: tray-in .3s ease .7s both; }
 .idcard-stage { perspective: 1000px; }
 .idcard-tilt { transform-style: preserve-3d; transition: transform .15s ease-out; transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); }
 .idcard {
@@ -960,12 +966,12 @@ mark.emph {
     radial-gradient(circle at 12% 18%, rgba(255,255,255,.7) 0 2px, transparent 3px) 0 0 / 26px 26px,
     linear-gradient(135deg, var(--c1), var(--c2));
   box-shadow: 0 30px 60px -20px rgba(0,0,0,.7), inset 0 0 0 2px rgba(255,255,255,.55);
-  animation: idcard-in 1.15s cubic-bezier(.2,.9,.25,1.15) both; transform-style: preserve-3d; font-family: var(--f-body);
+  animation: idcard-in .7s cubic-bezier(.2,.9,.25,1.15) both; transform-style: preserve-3d; font-family: var(--f-body);
 }
 .idcard::after {
   content: ''; position: absolute; inset: -40%; pointer-events: none; mix-blend-mode: soft-light;
   background: linear-gradient(115deg, transparent 40%, rgba(255,255,255,.95) 50%, transparent 60%);
-  transform: translateX(-70%); animation: idcard-shine 1.6s ease 1s both;
+  transform: translateX(-70%); animation: idcard-shine 1.2s ease .6s both;
 }
 @keyframes idcard-in {
   0% { opacity: 0; transform: translateY(90px) rotateX(75deg) rotateY(-30deg) scale(.55); }
@@ -994,7 +1000,7 @@ mark.emph {
 .idc-bar { width: 46%; height: 18px; background: repeating-linear-gradient(90deg, #3a2d52 0 2px, transparent 2px 4px, #3a2d52 4px 5px, transparent 5px 8px); opacity: .55; border-radius: 2px; }
 .idc-stamp {
   font-family: var(--f-display); font-size: 11px; color: #e2466a; border: 2px solid #e2466a; border-radius: 10px; padding: 2px 8px;
-  transform: rotate(-10deg); opacity: 0; animation: idc-stamp .35s cubic-bezier(.3,1.6,.5,1) 1.15s forwards; background: rgba(255,255,255,.35);
+  transform: rotate(-10deg); opacity: 0; animation: idc-stamp .3s cubic-bezier(.3,1.6,.5,1) .7s forwards; background: rgba(255,255,255,.35);
 }
 @keyframes idc-stamp { from { opacity: 0; transform: rotate(-10deg) scale(2.2); } to { opacity: .92; transform: rotate(-10deg) scale(1); } }
 .idc-holo {

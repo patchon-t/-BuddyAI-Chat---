@@ -449,14 +449,7 @@ function sortBuddies(list, mode) {
   return list;
 }
 
-function renderGrid() {
-  const q = $('#search').value.trim().toLowerCase();
-  let list = buddies.filter((b) => !q || [b.name, b.job, b.tagline, ...b.tags].join(' ').toLowerCase().includes(q));
-  list = sortBuddies(list, sortMode);
-  const emptyMsg = { bond: 'ยังไม่สนิทกับบัดดี้ตัวไหน ลองทักไปคุยดูสิ', award: 'ยังไม่มีบัดดี้ที่ได้รางวัล มาช่วยกันคุยกันเถอะ', new: 'ยังไม่มีบัดดี้ที่ปั้นใหม่ ไปปั้นที่ Buddy Lab ได้เลย', liked: 'ยังไม่มีใครกดถูกใจ กดหัวใจในหน้าบัดดี้ที่ชอบได้เลย' }[sortMode];
-  $('#buddy-grid').innerHTML = list.length
-    ? list.map((b) => `
-      <button class="card" data-buddy="${b.id}" type="button">
+const cardHtml = (b) => `<button class="card" data-buddy="${b.id}" type="button">
         <div class="card-img">${portrait(b, 'card')}<span class="age">${b.age} ปี</span>${cardBadge(b)}${awardHtml(b)}</div>
         <div class="card-body">
           <div class="card-name">${esc(b.name)}</div>
@@ -464,8 +457,36 @@ function renderGrid() {
           <div class="card-tagline">${esc(fillVars(b.tagline, b.name))}</div>
           <div class="card-stats"><span>${ic('chat')}${(b.chats || 0).toLocaleString()}</span>${b.likes ? `<span>${ic('heart')}${b.likes.toLocaleString()}</span>` : ''}${b.rating ? `<span>${ic('star')}${b.rating.avg}</span>` : ''}${bondChip(b.bond)}</div>
         </div>
-      </button>`).join('')
-    : `<p class="empty">${q ? 'ไม่พบบัดดี้ที่ค้นหา' : emptyMsg || 'ยังไม่มีบัดดี้'}</p>`;
+      </button>`;
+
+// วาดการ์ดใหม่เฉพาะใบที่ข้อมูลเปลี่ยน (เช่น กดถูกใจ คุยแล้วความสนิทขึ้น) ไม่ล้างทั้งหน้า
+// รูปจึงไม่ต้องโหลดใหม่และการ์ดไม่กระพริบ แอนิเมชันเลื่อนขึ้นเล่นเฉพาะตอนสลับหมวด
+let gridKey = '';
+const gridCache = new Map();
+function renderGrid({ animate = false } = {}) {
+  const grid = $('#buddy-grid');
+  const q = $('#search').value.trim().toLowerCase();
+  let list = buddies.filter((b) => !q || [b.name, b.job, b.tagline, ...b.tags].join(' ').toLowerCase().includes(q));
+  list = sortBuddies(list, sortMode);
+  const key = list.map((b) => b.id).join(',');
+  const htmls = list.map(cardHtml);
+  if (list.length && key === gridKey && grid.children.length === list.length) {
+    list.forEach((b, i) => {
+      if (gridCache.get(b.id) === htmls[i]) return;
+      gridCache.set(b.id, htmls[i]);
+      const t = document.createElement('template');
+      t.innerHTML = htmls[i];
+      grid.children[i].replaceWith(t.content.firstElementChild);
+    });
+    return;
+  }
+  gridKey = key;
+  gridCache.clear();
+  list.forEach((b, i) => gridCache.set(b.id, htmls[i]));
+  grid.classList.toggle('anim', animate);
+  const emptyMsg = { bond: 'ยังไม่สนิทกับบัดดี้ตัวไหน ลองทักไปคุยดูสิ', award: 'ยังไม่มีบัดดี้ที่ได้รางวัล มาช่วยกันคุยกันเถอะ', new: 'ยังไม่มีบัดดี้ที่ปั้นใหม่ ไปปั้นที่ Buddy Lab ได้เลย', liked: 'ยังไม่มีใครกดถูกใจ กดหัวใจในหน้าบัดดี้ที่ชอบได้เลย' }[sortMode];
+  grid.innerHTML = list.length ? htmls.join('') : `<p class="empty">${q ? 'ไม่พบบัดดี้ที่ค้นหา' : emptyMsg || 'ยังไม่มีบัดดี้'}</p>`;
+  if (!list.length) gridKey = '';
 }
 
 /* ---------- หน้าต่างแนะนำบัดดี้ ---------- */
@@ -490,6 +511,7 @@ function openBuddy(id) {
   $('#bm-creator').innerHTML = b.userMade
     ? `ปั้นโดย <button class="link" type="button" data-profile="${esc(b.creator)}">${whoName({ username: b.creator, name: b.creatorName })}</button>`
     : `ปั้นโดย @${esc(b.creator)}`;
+  $('#bm-start').dataset.id = b.id;
   renderSocial(b);
   loadReviews(b.id);
   const badge = cardBadge(b).replace(/<[^>]+>/g, '');
@@ -517,23 +539,47 @@ const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
 const thaiDate = (t) => new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'Asia/Bangkok' });
 let reviewState = null;
 
-function renderSocial(b) {
+function renderSocial(b, pop = false) {
+  if ($('#bm-start').dataset.id !== b.id) return;
   $('#bm-social').innerHTML =
-    `<button class="btn btn-ghost like-btn ${b.liked ? 'on' : ''}" type="button" data-like="${b.id}" ${b.mine ? 'disabled' : ''}>
+    `<button class="btn btn-ghost like-btn ${b.liked ? 'on' : ''}${pop && b.liked ? ' pop' : ''}" type="button" data-like="${b.id}" aria-pressed="${!!b.liked}" ${b.mine ? 'disabled' : ''}>
        ${ic('heart', b.liked ? 'fill' : '')}ถูกใจ ${(b.likes || 0).toLocaleString()}</button>` +
     (b.rating ? `<span class="stat-chip">${ic('star', 'fill')}${b.rating.avg} · ${b.rating.count} รีวิว</span>` : '');
 }
 
-async function toggleLike(id) {
+// ถูกใจแบบทันใจ: หัวใจเปลี่ยนทันทีที่กด แล้วค่อยบันทึกเบื้องหลัง
+// กดรัวๆ ได้ ระบบจะส่งเฉพาะสถานะล่าสุด ถ้าบันทึกไม่สำเร็จจะคืนค่าเดิมให้
+const likeSync = new Map();
+function toggleLike(id) {
   if (!me) return openAuth('login', () => toggleLike(id));
+  const b = buddies.find((x) => x.id === id);
+  if (!b || b.mine) return;
+  const st = likeSync.get(id) || { busy: false, saved: { liked: !!b.liked, likes: b.likes || 0 } };
+  likeSync.set(id, st);
+  b.liked = !b.liked;
+  b.likes = Math.max(0, (b.likes || 0) + (b.liked ? 1 : -1));
+  renderSocial(b, true);
+  renderGrid();
+  pushLike(id, st);
+}
+async function pushLike(id, st) {
+  if (st.busy) return;
+  const b = buddies.find((x) => x.id === id);
+  if (!b || b.liked === st.saved.liked) return;
+  st.busy = true;
+  const want = b.liked;
   try {
-    const r = await api(`/api/buddies/${id}/like`, { method: 'POST', body: {} });
-    const b = buddies.find((x) => x.id === id);
-    if (b) { b.liked = r.liked; b.likes = r.likes; renderSocial(b); renderGrid(); }
-    if (r.liked) toast('ถูกใจแล้ว');
+    const r = await api(`/api/buddies/${id}/like`, { method: 'POST', body: { like: want }, timeout: 12000, retries: 1 });
+    st.saved = { liked: r.liked, likes: r.likes };
+    if (b.liked === want) { b.likes = r.likes; renderSocial(b); renderGrid(); }
   } catch (e) {
-    toast(e.message);
+    b.liked = st.saved.liked; b.likes = st.saved.likes;
+    renderSocial(b); renderGrid();
+    toast(e.message || 'บันทึกถูกใจไม่สำเร็จ ลองใหม่อีกครั้ง');
+  } finally {
+    st.busy = false;
   }
+  pushLike(id, st);
 }
 
 async function loadReviews(id) {
@@ -2663,7 +2709,7 @@ function bindEvents() {
     if (!t) return;
     sortMode = t.dataset.sort;
     document.querySelectorAll('#sort-tabs [data-sort]').forEach((x) => x.classList.toggle('active', x === t));
-    renderGrid();
+    renderGrid({ animate: true });
   });
   $('#bm-share').addEventListener('click', (e) => shareBuddy(e.currentTarget.dataset.id));
   $('#buddy-grid').addEventListener('click', (e) => {
@@ -2913,7 +2959,7 @@ function hideBoot() {
   const b = $('#boot');
   if (!b || b.classList.contains('done')) return;
   b.classList.add('done');
-  setTimeout(() => b.remove(), 600);
+  setTimeout(() => b.remove(), 300);
 }
 
 /* ---------- ปุ่ม + ---------- */
@@ -3771,6 +3817,11 @@ async function init() {
   if (!local.seenGate) $('#gate').hidden = false;
   // โหลดข้อมูลเริ่มต้น: ลองใหม่เองถ้าเน็ตสะดุดหรือเซิร์ฟเวอร์กำลัง deploy อยู่
   // มีแค่รายชื่อบัดดี้ที่ขาดไม่ได้ ส่วนสถานะกับข้อมูลผู้ใช้ถ้าพลาดก็ใช้ค่าเริ่มต้นไปก่อน
+  // โหลดสถานะกับข้อมูลผู้ใช้พร้อมกับรายชื่อบัดดี้เลย ไม่ต้องรอทีละอย่าง
+  const early = Promise.all([
+    api('/api/status').catch(() => ({})),
+    api('/api/me').catch(() => ({ user: null })),
+  ]);
   let b = null;
   for (let i = 0; i < 4 && !b; i++) {
     if (i) await new Promise((r) => setTimeout(r, 1200 * i));
@@ -3782,10 +3833,7 @@ async function init() {
     $('#boot-retry').addEventListener('click', () => location.reload());
     return;
   }
-  const [s, m] = await Promise.all([
-    api('/api/status').catch(() => ({})),
-    api('/api/me').catch(() => ({ user: null })),
-  ]);
+  const [s, m] = await early;
   buddies = b.buddies || [];
   buddiesLoaded = true;
   $('#demo-banner').hidden = !s.demo;
@@ -3798,8 +3846,8 @@ async function init() {
   setupDonate();
   setMe(m.user);
   loadAccounts();
-  renderGrid();
-  await waitForImages($('#buddy-grid'), 4000);
+  renderGrid({ animate: true });
+  await waitForImages($('#buddy-grid'), 1500);
   hideBoot();
   await refreshChats();
   handleGoogleReturn();

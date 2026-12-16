@@ -31,7 +31,12 @@ class D1Statement {
   async first() { return this.stmt().get(...this.params) ?? null; }
   async all() { return { results: this.stmt().all(...this.params), success: true }; }
   async run() { const r = this.stmt().run(...this.params); return { success: true, meta: { changes: r.changes } }; }
-  exec() { return /^\s*(select|with)/i.test(this.sql) ? this.stmt().all(...this.params) : this.stmt().run(...this.params); }
+  // คืนผลแบบเดียวกับ D1 จริง: { results, success, meta }
+  exec() {
+    if (/^\s*(select|with)/i.test(this.sql)) return { results: this.stmt().all(...this.params), success: true, meta: {} };
+    const r = this.stmt().run(...this.params);
+    return { results: [], success: true, meta: { changes: r.changes } };
+  }
 }
 class D1Shim {
   constructor(file) { this.db = new DatabaseSync(file); }

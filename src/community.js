@@ -80,13 +80,21 @@ export async function getMyLikes(db, userId) {
   return new Set(results.map((r) => r.buddy_id));
 }
 
-export async function toggleLike(db, user, buddy) {
+// want = true/false ตั้งค่าตรงๆ (หน้าเว็บอัปเดตหัวใจไปก่อนแล้ว) ถ้าไม่ส่งมาจะสลับแบบเดิม
+// เขียนกับนับยอดใน batch เดียว ลดการวิ่งไปฐานข้อมูลเหลือรอบเดียว
+export async function toggleLike(db, user, buddy, want) {
   if (buddy.creatorId && buddy.creatorId === user.id) throw httpError(400, 'กดถูกใจบัดดี้ของตัวเองไม่ได้');
-  const had = await db.prepare('SELECT 1 AS x FROM buddy_likes WHERE user_id = ? AND buddy_id = ?').bind(user.id, buddy.id).first();
-  if (had) await db.prepare('DELETE FROM buddy_likes WHERE user_id = ? AND buddy_id = ?').bind(user.id, buddy.id).run();
-  else await db.prepare('INSERT OR IGNORE INTO buddy_likes (user_id, buddy_id, created_at) VALUES (?, ?, ?)').bind(user.id, buddy.id, now()).run();
-  const likes = (await getLikeCounts(db, [buddy.id]))[buddy.id] || 0;
-  return { liked: !had, likes };
+  let liked = want;
+  if (typeof liked !== 'boolean') {
+    const had = await db.prepare('SELECT 1 AS x FROM buddy_likes WHERE user_id = ? AND buddy_id = ?').bind(user.id, buddy.id).first();
+    liked = !had;
+  }
+  const write = liked
+    ? db.prepare('INSERT OR IGNORE INTO buddy_likes (user_id, buddy_id, created_at) VALUES (?, ?, ?)').bind(user.id, buddy.id, now())
+    : db.prepare('DELETE FROM buddy_likes WHERE user_id = ? AND buddy_id = ?').bind(user.id, buddy.id);
+  const count = db.prepare('SELECT COUNT(*) AS n FROM buddy_likes WHERE buddy_id = ?').bind(buddy.id);
+  const res = await db.batch([write, count]);
+  return { liked, likes: res[1]?.results?.[0]?.n || 0 };
 }
 
 /* ---------- รีวิว ---------- */
