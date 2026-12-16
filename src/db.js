@@ -100,6 +100,26 @@ const SCHEMA = [
     checkin_day TEXT NOT NULL DEFAULT '',
     streak INTEGER NOT NULL DEFAULT 0
   )`,
+  // คำสั่งลัดของผู้ใช้ (/ชื่อ → ข้อความ)
+  `CREATE TABLE IF NOT EXISTS shortcuts (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_shortcuts_user ON shortcuts(user_id)`,
+  // รายงานปัญหาจากผู้ใช้
+  `CREATE TABLE IF NOT EXISTS bug_reports (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    context TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'open',
+    day TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_bugs_user_day ON bug_reports(user_id, day)`,
   `CREATE TABLE IF NOT EXISTS coin_admin_log (
     id TEXT PRIMARY KEY,
     admin_id TEXT NOT NULL,

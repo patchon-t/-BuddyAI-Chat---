@@ -22,6 +22,11 @@ function bondMeter(bond) {
 }
 
 const $ = (sel) => document.querySelector(sel);
+// error ล่าสุดของหน้าเว็บ (แนบไปกับรายงานปัญหาถ้าผู้ใช้ยอม)
+const recentErrors = [];
+const noteError = (m) => { recentErrors.push(`${new Date().toISOString().slice(11, 19)} ${String(m).slice(0, 280)}`); if (recentErrors.length > 8) recentErrors.shift(); };
+window.addEventListener('error', (e) => noteError(e.message || 'error'));
+window.addEventListener('unhandledrejection', (e) => noteError(e.reason?.message || e.reason || 'rejection'));
 const local = loadLocal();
 let me = null;          // ผู้ใช้ที่ล็อกอินอยู่
 let personas = [];      // ตัวตนของผู้เล่น (สูงสุด 3)
@@ -162,12 +167,15 @@ function sceneArt(b, item, i) {
 }
 
 /* ---------- การนำทาง ---------- */
+let currentView = 'home';
 function show(view) {
   if ((view === 'chats' || view === 'lab') && !me) return openAuth('login', () => show(view));
+  currentView = view;
+  closeTray();
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
   document.body.classList.toggle('in-chat', view === 'chat');
   if (view === 'chats') loadChatList();
-  if (view === 'settings') { renderSettings(); loadMyProfile(); }
+  if (view === 'settings') { renderSettings(); loadMyProfile(); loadBugs(); }
   if (view === 'lab') renderLab();
   const navView = view === 'editor' ? 'lab' : view;
   document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === navView));
@@ -198,6 +206,8 @@ function setMe(user) {
     loadAdminStats();
     loadAnnAdmin();
     loadPersonas();
+    loadShortcuts();
+    loadBugs();
     if (buddiesLoaded) refreshBuddies();
   }
 }
@@ -868,9 +878,11 @@ function sendMessage(e) {
   e.preventDefault();
   if (sending || !current) return;
   const input = $('#input');
-  const text = input.value.trim();
+  const text = expandShortcut(input.value.trim());
   if (!text) return;
   input.value = '';
+  hideSuggest();
+  closeTray();
   autosize();
   // แสดงข้อความของเราทันที ระหว่างรอบัดดี้ตอบ
   current.chat.messages.push({ role: 'user', content: text });
@@ -879,11 +891,31 @@ function sendMessage(e) {
 
 /* ---------- เฟส 4: Buddy Bond + ยอดแชท ---------- */
 function renderBond(bond, bump = false) {
-  const el = $('#chat-bond');
-  if (!bond) { el.hidden = true; return; }
-  el.innerHTML = `${bondMeter(bond)}${esc(bond.name)}`;
-  el.hidden = false;
-  if (bump) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+  const bar = $('#rel-bar');
+  if (!bond) { bar.hidden = true; return; }
+  const p = Math.max(-100, Math.min(100, Math.round(bond.points || 0)));
+  const pos = (p + 100) / 2; // 0–100%
+  const fill = $('#rel-fill');
+  fill.className = `rel-fill ${p >= 0 ? 'pos' : 'neg'}`;
+  fill.style.left = `${Math.min(50, pos)}%`;
+  fill.style.width = `${Math.abs(pos - 50)}%`;
+  const thumb = $('#rel-thumb');
+  thumb.style.left = `${pos}%`;
+  thumb.classList.toggle('neg', p < 0);
+  $('#rel-num').textContent = p > 0 ? `+${p}` : String(p);
+  $('#rel-name').textContent = bond.name || '';
+  bar.hidden = false;
+  if (bump) {
+    bar.classList.remove('bump'); void bar.offsetWidth; bar.classList.add('bump');
+    if (bond.delta) {
+      const d = $('#rel-delta');
+      d.textContent = bond.delta > 0 ? `+${bond.delta}` : String(bond.delta);
+      d.className = `rel-delta ${bond.delta > 0 ? 'up' : 'down'}`;
+      d.style.left = `${pos}%`;
+      void d.offsetWidth;
+      d.classList.add('show');
+    }
+  }
 }
 
 function onBond(bond) {
@@ -1211,7 +1243,8 @@ async function submitBuddy(requestReview) {
       : status === 'hidden' ? `บันทึก ${buddy.name} แล้ว (ยังถูกซ่อนอยู่จนกว่าผู้พัฒนาจะตรวจ)`
       : body.visibility === 'public' ? `เผยแพร่ ${buddy.name} แล้ว` : `บันทึก ${buddy.name} แล้ว`);
     show('lab');
-    openBuddy(buddy.id);
+    if (!editing) showIdCard(buddy, status);
+    else openBuddy(buddy.id);
   } catch (err) {
     if (err.code === 'needs_review') showReviewChoice(err.message);
     else showLabError(err.message);
@@ -2391,6 +2424,7 @@ function bindEvents() {
     if (e.target.closest('[data-close-info]') || e.target === e.currentTarget) $('#info-modal').hidden = true;
   });
   $('#composer').addEventListener('submit', sendMessage);
+  bindUiPack();
   $('#insert-action').addEventListener('click', insertAction);
   $('#input').addEventListener('input', autosize);
   $('#input').addEventListener('keydown', (e) => {
@@ -2515,6 +2549,322 @@ function bindEvents() {
   });
 }
 
+/* ---------- หน้าโหลด ---------- */
+function waitForImages(root, maxMs) {
+  const imgs = [...(root?.querySelectorAll('img') || [])].filter((i) => !i.complete);
+  if (!imgs.length) return Promise.resolve();
+  return Promise.race([
+    Promise.all(imgs.map((i) => new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }))),
+    new Promise((r) => setTimeout(r, maxMs)),
+  ]);
+}
+function hideBoot() {
+  const b = $('#boot');
+  if (!b || b.classList.contains('done')) return;
+  b.classList.add('done');
+  setTimeout(() => b.remove(), 600);
+}
+
+/* ---------- ปุ่ม + ---------- */
+function toggleTray(open) {
+  const tray = $('#plus-tray');
+  const on = open ?? tray.hidden;
+  tray.hidden = !on;
+  $('#plus-btn').setAttribute('aria-expanded', String(on));
+  if (on) hideSuggest();
+}
+function closeTray() {
+  const tray = $('#plus-tray');
+  if (tray && !tray.hidden) toggleTray(false);
+}
+
+/* ---------- คำสั่งลัด ---------- */
+let shortcuts = [];
+let scExamples = [];
+let scMax = 30;
+let scEditing = null;
+
+async function loadShortcuts() {
+  if (!me) { shortcuts = []; renderShortcutPanel(); return; }
+  try {
+    const r = await api('/api/shortcuts');
+    shortcuts = r.shortcuts || [];
+    scExamples = r.examples || [];
+    scMax = r.max || 30;
+  } catch { shortcuts = []; }
+  renderShortcutPanel();
+}
+
+const scFill = (text) => fillVars(text, current?.buddy?.name || '{{char}}');
+
+// "/ชื่อ ข้อความต่อท้าย" ตอนต้นข้อความ → แทนด้วยข้อความของคำสั่งลัด
+function expandShortcut(text) {
+  const m = text.match(/^\/([^\s/]+)(\s[\s\S]*)?$/);
+  if (!m) return text;
+  const sc = shortcuts.find((s) => s.name.toLowerCase() === m[1].toLowerCase());
+  return sc ? (scFill(sc.text) + (m[2] || '')).trim() : text;
+}
+
+function useShortcut(sc) {
+  const input = $('#input');
+  const rest = input.value.replace(/^\/[^\s]*\s?/, '');
+  input.value = scFill(sc.text) + (rest ? ` ${rest}` : '');
+  hideSuggest();
+  closeTray();
+  autosize();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+function hideSuggest() { const s = $('#sc-suggest'); if (s) s.hidden = true; }
+
+function updateSuggest() {
+  const box = $('#sc-suggest');
+  const m = $('#input').value.match(/^\/([^\s]*)$/);
+  if (!m || !current) return hideSuggest();
+  const q = m[1].toLowerCase();
+  const list = shortcuts.filter((s) => s.name.toLowerCase().startsWith(q)).slice(0, 8);
+  box.innerHTML = list.length
+    ? list.map((s) => `<button type="button" class="sc-chip" data-sc="${s.id}"><b>/${esc(s.name)}</b><span>${esc(scFill(s.text))}</span></button>`).join('')
+    : `<button type="button" class="sc-chip" data-sc-manage><b>${shortcuts.length ? 'ไม่พบคำสั่งลัดนี้' : 'ยังไม่มีคำสั่งลัด'}</b><span>แตะเพื่อสร้างในหน้าตั้งค่า</span></button>`;
+  box.hidden = false;
+  closeTray();
+}
+
+function openShortcutPicker() {
+  closeTray();
+  if (!me) return openAuth('login');
+  openInfoSheet(
+    `${ic('command')}คำสั่งลัด`,
+    shortcuts.length
+      ? `<div class="sc-pick">${shortcuts.map((s) => `<button type="button" class="sc-chip" data-sc="${s.id}" style="max-width:none"><b>/${esc(s.name)}</b><span style="max-width:none;white-space:normal">${esc(scFill(s.text))}</span></button>`).join('')}</div>
+         <button class="btn btn-ghost block" type="button" data-sc-manage style="margin-top:12px">จัดการคำสั่งลัด</button>`
+      : `<p class="hint">ยังไม่มีคำสั่งลัด สร้างข้อความที่ใช้บ่อยไว้ แล้วพิมพ์ /ชื่อ หรือกดเลือกจากตรงนี้ได้เลย</p>
+         <button class="btn btn-primary block" type="button" data-sc-manage>สร้างคำสั่งลัด</button>`,
+  );
+}
+
+function manageShortcuts() {
+  $('#info-modal').hidden = true;
+  hideSuggest();
+  show('settings');
+  const p = $('#shortcut-panel');
+  setTimeout(() => { p.scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#sc-name').focus({ preventScroll: true }); }, 60);
+}
+
+function renderShortcutPanel() {
+  const list = $('#sc-list');
+  if (!list) return;
+  list.innerHTML = shortcuts.length
+    ? shortcuts.map((s) => `<div class="sc-row"><div><b>/${esc(s.name)}</b><p>${esc(s.text)}</p></div>
+        <div class="row-btns"><button class="icon-btn" type="button" data-sc-edit="${s.id}" aria-label="แก้ไข /${esc(s.name)}">${ic('pen')}</button>
+        <button class="icon-btn danger-text" type="button" data-sc-del="${s.id}" aria-label="ลบ /${esc(s.name)}">${ic('trash')}</button></div></div>`).join('')
+    : '<p class="muted" style="margin:0">ยังไม่มีคำสั่งลัด</p>';
+  $('#sc-examples').hidden = shortcuts.length > 0 || !scExamples.length;
+  $('#sc-save').textContent = scEditing ? 'บันทึกการแก้ไข' : 'เพิ่มคำสั่งลัด';
+  $('#sc-cancel').hidden = !scEditing;
+}
+
+async function saveShortcut(e) {
+  e.preventDefault();
+  const body = { name: $('#sc-name').value, text: $('#sc-text').value };
+  try {
+    if (scEditing) await api(`/api/shortcuts/${scEditing}`, { method: 'PUT', body });
+    else await api('/api/shortcuts', { method: 'POST', body });
+    toast(scEditing ? 'แก้คำสั่งลัดแล้ว' : `เพิ่ม /${body.name.replace(/^\/+/, '').trim()} แล้ว`);
+    scEditing = null;
+    $('#sc-form').reset();
+    await loadShortcuts();
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function addShortcutExamples() {
+  try {
+    for (const ex of scExamples) await api('/api/shortcuts', { method: 'POST', body: ex }).catch(() => {});
+    await loadShortcuts();
+    toast('เพิ่มตัวอย่างแล้ว ลองพิมพ์ / ในช่องแชทดูนะ');
+  } catch (err) { toast(err.message); }
+}
+
+/* ---------- รายงานปัญหา ---------- */
+function openBug() {
+  closeTray();
+  if (!me) return openAuth('login', openBug);
+  $('#bug-error').hidden = true;
+  $('#bug-modal').hidden = false;
+  $('#bug-text').focus();
+}
+
+async function sendBug(e) {
+  e.preventDefault();
+  const btn = $('#bug-send');
+  const body = { text: $('#bug-text').value };
+  if ($('#bug-ctx').checked) {
+    body.context = {
+      view: currentView, buddy: current?.buddy?.id || '', chat: current?.chat?.id || '',
+      ua: navigator.userAgent, screen: `${innerWidth}x${innerHeight}`, errors: recentErrors,
+    };
+  }
+  btn.disabled = true;
+  try {
+    await api('/api/bugs', { method: 'POST', body });
+    $('#bug-modal').hidden = true;
+    $('#bug-text').value = '';
+    toast('ส่งรายงานแล้ว ขอบคุณที่ช่วยกันนะ');
+  } catch (err) {
+    $('#bug-error').textContent = err.message;
+    $('#bug-error').hidden = false;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadBugs() {
+  if (!me?.isAdmin) return;
+  try { renderBugs((await api('/api/admin/bugs')).bugs); } catch (e) { $('#bug-list').textContent = e.message; }
+}
+
+function renderBugs(list) {
+  const open = list.filter((b) => b.status === 'open').length;
+  $('#bug-count').textContent = open ? `(${open})` : '';
+  $('#bug-list').innerHTML = list.length
+    ? list.map((b) => {
+      const c = b.context || {};
+      const ctx = [c.view && `หน้า ${c.view}`, c.buddy && `บัดดี้ ${c.buddy}`, c.screen, c.ua].filter(Boolean).join(' · ');
+      return `<div class="report-row bug-row ${b.status}">
+        @${esc(b.username || '?')} · ${new Date(b.createdAt).toLocaleString('th-TH')} ${b.status === 'done' ? '· แก้แล้ว' : ''}
+        <div style="white-space:pre-wrap">${esc(b.text)}</div>
+        ${ctx ? `<div class="ctx">${esc(ctx)}</div>` : ''}
+        ${(c.errors || []).length ? `<div class="ctx">error: ${esc(c.errors.join(' | '))}</div>` : ''}
+        <div class="row-btns">
+          <button class="btn btn-ghost" type="button" data-bug="${b.id}" data-bug-status="${b.status === 'open' ? 'done' : 'open'}">${b.status === 'open' ? 'ทำเครื่องหมายว่าแก้แล้ว' : 'เปิดใหม่'}</button>
+          <button class="btn btn-ghost danger-text" type="button" data-bug="${b.id}" data-bug-del>ลบ</button>
+        </div></div>`;
+    }).join('')
+    : '<p class="muted" style="margin:0">ยังไม่มีรายงานปัญหา</p>';
+}
+
+/* ---------- บัตรประจำตัวบัดดี้ ---------- */
+function buddyIdNumber(id) {
+  const hex = String(id).replace(/^b_/, '');
+  const digits = [...hex].map((c) => parseInt(c, 16) % 10).join('').slice(0, 12);
+  return `BD-${digits.slice(0, 4)}-${digits.slice(4, 8)}-${digits.slice(8, 12)}`;
+}
+
+function showIdCard(b, status) {
+  const today = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+  $('#idcard-stage').innerHTML = `<div class="idcard-tilt" id="idcard-tilt"><div class="idcard">
+    <div class="idc-head"><img src="logo-128.webp" alt=""><b>บัตรประจำตัวบัดดี้</b><small>BUDDY ID</small></div>
+    <div class="idc-holo"></div>
+    <div class="idc-body">
+      <div class="idc-photo">${portrait(b, 'idc')}</div>
+      <div class="idc-info">
+        <div class="idc-name">${esc(b.name)}</div>
+        <span><i>เพศ / อายุ</i>${esc(b.gender || '-')} · ${esc(String(b.age ?? '-'))} ปี</span>
+        <span><i>อาชีพ</i>${esc(b.job || '-')}</span>
+        <span><i>ผู้ปั้น</i>@${esc(me?.username || '')}</span>
+        <span><i>ออกบัตร</i>${esc(today)}</span>
+        <span><i>เลขบัตร</i><b class="idc-no">${buddyIdNumber(b.id)}</b></span>
+      </div>
+    </div>
+    <div class="idc-foot"><div class="idc-bar"></div><div class="idc-stamp">${status === 'pending' ? 'รอตรวจ' : 'ปั้นสำเร็จ'}</div></div>
+  </div></div>`;
+  const note = $('#idcard-note');
+  note.hidden = status !== 'pending';
+  note.textContent = 'บัดดี้ตัวนี้รอแอดมินตรวจก่อนขึ้นลานบัดดี้ ระหว่างนี้คุยเองได้เลย';
+  $('#idcard-open').dataset.id = b.id;
+  $('#idcard-modal').hidden = false;
+  // ประกายระยิบระยับรอบบัตร
+  const card = $('#idcard-stage .idcard');
+  for (let i = 0; i < 9; i++) {
+    const s = document.createElement('span');
+    s.className = 'idc-spark';
+    s.style.left = `${Math.random() * 100}%`;
+    s.style.top = `${Math.random() * 100}%`;
+    s.style.animationDelay = `${0.9 + Math.random() * 0.8}s`;
+    card.appendChild(s);
+  }
+  if (navigator.vibrate) navigator.vibrate([12, 60, 18]);
+}
+
+function tiltIdCard(e) {
+  const t = $('#idcard-tilt');
+  if (!t) return;
+  const r = t.getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width - 0.5) * 2;
+  const y = ((e.clientY - r.top) / r.height - 0.5) * 2;
+  t.style.setProperty('--ry', `${Math.max(-1, Math.min(1, x)) * 14}deg`);
+  t.style.setProperty('--rx', `${Math.max(-1, Math.min(1, -y)) * 12}deg`);
+}
+
+function closeIdCard() { $('#idcard-modal').hidden = true; }
+
+function bindUiPack() {
+  $('#plus-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleTray(); });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#plus-tray, #plus-btn')) closeTray();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeTray(); hideSuggest(); } });
+  $('#insert-action').addEventListener('click', closeTray);
+  $('#insert-emph').addEventListener('click', closeTray);
+  $('#tool-shortcuts').addEventListener('click', openShortcutPicker);
+  $('#tool-bug').addEventListener('click', openBug);
+  $('#input').addEventListener('input', updateSuggest);
+  $('#sc-suggest').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sc], [data-sc-manage]');
+    if (!b) return;
+    if (b.dataset.sc) useShortcut(shortcuts.find((s) => s.id === b.dataset.sc));
+    else manageShortcuts();
+  });
+  $('#info-modal').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sc], [data-sc-manage]');
+    if (!b) return;
+    if (b.dataset.sc) { $('#info-modal').hidden = true; useShortcut(shortcuts.find((s) => s.id === b.dataset.sc)); }
+    else manageShortcuts();
+  });
+  $('#rel-bar').addEventListener('click', showBondInfo);
+  $('#sc-form').addEventListener('submit', saveShortcut);
+  $('#sc-cancel').addEventListener('click', () => { scEditing = null; $('#sc-form').reset(); renderShortcutPanel(); });
+  $('#sc-examples').addEventListener('click', addShortcutExamples);
+  $('#sc-list').addEventListener('click', async (e) => {
+    const ed = e.target.closest('[data-sc-edit]');
+    const del = e.target.closest('[data-sc-del]');
+    if (ed) {
+      const s = shortcuts.find((x) => x.id === ed.dataset.scEdit);
+      scEditing = s.id;
+      $('#sc-name').value = s.name;
+      $('#sc-text').value = s.text;
+      renderShortcutPanel();
+      $('#sc-name').focus();
+    }
+    if (del) {
+      const s = shortcuts.find((x) => x.id === del.dataset.scDel);
+      if (!confirm(`ลบคำสั่งลัด /${s.name}?`)) return;
+      try { await api(`/api/shortcuts/${s.id}`, { method: 'DELETE' }); await loadShortcuts(); } catch (err) { toast(err.message); }
+    }
+  });
+  $('#open-bug').addEventListener('click', openBug);
+  $('#bug-form').addEventListener('submit', sendBug);
+  $('#bug-modal').addEventListener('click', (e) => { if (e.target.closest('[data-close-bug]')) $('#bug-modal').hidden = true; });
+  $('#bug-list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-bug]');
+    if (!b) return;
+    if (b.dataset.bugDel !== undefined && !confirm('ลบรายงานนี้?')) return;
+    try {
+      const r = b.dataset.bugDel !== undefined
+        ? await api(`/api/admin/bugs/${b.dataset.bug}`, { method: 'DELETE' })
+        : await api(`/api/admin/bugs/${b.dataset.bug}`, { method: 'POST', body: { status: b.dataset.bugStatus } });
+      renderBugs(r.bugs);
+    } catch (err) { toast(err.message); }
+  });
+  $('#idcard-modal').addEventListener('click', (e) => { if (e.target.closest('[data-close-idcard]')) closeIdCard(); });
+  $('#idcard-open').addEventListener('click', (e) => { closeIdCard(); openBuddy(e.currentTarget.dataset.id); });
+  $('#idcard-stage').addEventListener('pointermove', tiltIdCard);
+  $('#idcard-stage').addEventListener('pointerleave', () => { const t = $('#idcard-tilt'); if (t) { t.style.setProperty('--rx', '0deg'); t.style.setProperty('--ry', '0deg'); } });
+}
+
 async function init() {
   bindEvents();
   setMe(null);
@@ -2527,6 +2877,7 @@ async function init() {
     b = await api('/api/buddies').catch((e) => { console.error('load buddies', e); return null; });
   }
   if (!b) {
+    hideBoot();
     $('#buddy-grid').innerHTML = '<div class="empty">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่<br><button class="btn" type="button" id="boot-retry">ลองใหม่</button></div>';
     $('#boot-retry').addEventListener('click', () => location.reload());
     return;
@@ -2545,6 +2896,8 @@ async function init() {
   setupDonate();
   setMe(m.user);
   renderGrid();
+  await waitForImages($('#buddy-grid'), 4000);
+  hideBoot();
   await refreshChats();
   handleGoogleReturn();
   handleBuddyLink();
