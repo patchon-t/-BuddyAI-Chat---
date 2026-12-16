@@ -569,7 +569,7 @@ function enterChat(chat, fallback = null, bond = null) {
   const sc = $('#chat-scroll');
   sc.classList.toggle('has-bg', !!buddy.backgroundUrl);
   sc.style.backgroundImage = buddy.backgroundUrl
-    ? `linear-gradient(color-mix(in srgb, var(--bg) 78%, transparent), color-mix(in srgb, var(--bg) 88%, transparent)), url("${buddy.backgroundUrl}")`
+    ? `linear-gradient(color-mix(in srgb, var(--paper) 55%, transparent), color-mix(in srgb, var(--paper) 80%, transparent)), url("${buddy.backgroundUrl}")`
     : '';
   show('chat');
   renderMessages();
