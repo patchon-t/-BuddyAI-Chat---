@@ -16,7 +16,7 @@ import {
   playRps, quizQuestion,
 } from './economy.js';
 import { loadMemory, memorySection, updateMemory } from './memory.js';
-import { GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, loadSession, playGame, sessionView, startGame } from './arcade.js';
+import { GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, listSessions, loadSession, playGame, sessionView, startGame } from './arcade.js';
 import {
   BIO_MAX, REVIEW_MAX, deleteReview, getLikeCounts, getMyLikes, getProfile, getProfileRow, getRatings, leaderboard,
   listReportedReviews, listReviews, loadReview, reportReview, restoreReview, saveReview, toggleLike, updateProfile,
@@ -256,6 +256,18 @@ async function handleApi(request, env, url) {
     const { session, finished } = await startGame(db, env, user, buddy, body.game, body);
     const bond = finished ? await addBond(db, user.id, buddy.id, finished) : null;
     return json({ session: sessionView(session), bond, wallet: await getWallet(db, user.id) }, 201);
+  }
+  // ประวัติเกม + สถิติกับบัดดี้ตัวนี้ และเปิดเกมเดิมดู/เล่นต่อ
+  if (path === '/api/arcade/sessions' && method === 'GET') {
+    const buddy = await getBuddy(db, env, user, url.searchParams.get('buddyId'));
+    if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+    return json(await listSessions(db, user.id, buddy.id));
+  }
+  const sessionMatch = path.match(/^\/api\/arcade\/session\/([a-f0-9]{24})$/);
+  if (sessionMatch && method === 'GET') {
+    const s = await loadSession(db, user.id, sessionMatch[1]);
+    if (!s) throw httpError(404, 'ไม่พบเกมนี้');
+    return json({ session: sessionView(s) });
   }
   const playMatch = path.match(/^\/api\/arcade\/play\/([a-f0-9]{24})$/);
   if (playMatch && method === 'POST') {

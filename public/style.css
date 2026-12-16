@@ -419,6 +419,9 @@ select.input option { background: var(--card); color: inherit; }
 @media (max-width: 460px) {
   #view-home .head-right .level-pill { display: none; }
   .brand p { display: none; }
+  .chat-head .icon-btn { width: 34px; height: 34px; font-size: 18px; }
+  .chat-head .bond-pill { white-space: nowrap; }
+  .chat-head .bond-pill .bar { display: none; }
 }
 
 /* หน้าต่างข้อมูล (ร้าน/ลานเกม) เลื่อนได้เมื่อเนื้อหายาวกว่าจอ */
@@ -460,3 +463,29 @@ select.input option { background: var(--card); color: inherit; }
 .profile-edit .input:last-child { flex: 1; }
 #pf-bio { width: 100%; margin-bottom: 8px; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-bottom: 8px; cursor: pointer; }
+
+/* แชทรวมตามบัดดี้ + สลับแชท */
+.thread-count { font-size: 11px; font-weight: 400; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
+.thread-list { display: grid; gap: 8px; margin-top: 12px; }
+.thread { display: flex; gap: 6px; align-items: stretch; }
+.thread-main {
+  flex: 1; min-width: 0; display: grid; gap: 2px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: #ffffff0a; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+}
+.thread-main .last { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-main small { color: var(--muted); font-size: 11px; }
+.thread.now .thread-main { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.thread .icon-btn { align-self: center; }
+
+/* ลานเกม: เกมค้าง ประวัติ สถิติ */
+.hist-list { display: grid; gap: 6px; margin-bottom: 12px; }
+.hist-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; font: inherit; color: inherit; cursor: pointer;
+  background: #ffffff0a; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; text-align: left;
+}
+.hist-row small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.hist { margin: 12px 0; }
+.hist summary { cursor: pointer; color: var(--muted); font-size: 14px; margin-bottom: 8px; }
+.pick-stat { color: var(--accent) !important; }
+.story-line { padding: 10px 12px; border-radius: 14px; margin: 6px 0; line-height: 1.6; white-space: pre-wrap; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.story-line small { display: block; color: var(--muted); font-size: 11px; }

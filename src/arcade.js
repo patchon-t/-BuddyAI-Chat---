@@ -12,11 +12,19 @@ export const GAMES = [
   { id: 'mystery', emoji: '🕵️', name: 'คดีปริศนา', price: 30, bond: 3, desc: 'บัดดี้เล่าคดี ซักถามได้ 5 คำถาม แล้วชี้ตัวคนร้าย' },
   { id: 'adventure', emoji: '🗡️', name: 'ผจญภัยคู่หู', price: 30, bond: 3, desc: 'RPG สั้นๆ 4 ฉาก เลือกทางไปด้วยกัน' },
   { id: 'letter', emoji: '💌', name: 'จดหมายลับ', price: 20, bond: 2, desc: 'เขียนจดหมายถึงบัดดี้ แล้วรอจดหมายตอบกลับ' },
+  { id: 'riddle', emoji: '🧩', name: 'ปริศนาคำทาย', price: 10, bond: 2, desc: 'บัดดี้ตั้งปริศนา ทายได้ 3 ครั้ง ผิดแล้วได้คำใบ้เพิ่ม' },
+  { id: 'twenty', emoji: '🎭', name: 'ใบ้คำ 10 คำถาม', price: 20, bond: 3, desc: 'บัดดี้แอบคิดของไว้ 1 อย่าง ถามใช่/ไม่ใช่ได้ 10 ข้อ แล้วทาย' },
+  { id: 'story', emoji: '📖', name: 'แต่งนิทานด้วยกัน', price: 20, bond: 2, desc: 'ผลัดกันแต่งเรื่องคนละท่อน 4 รอบ บัดดี้ปิดท้ายให้' },
 ];
 export const GAMES_PER_DAY = 30;      // เกมเสียเหรียญสูงสุดต่อวัน (กันโควตา AI หมด)
 export const MYSTERY_QUESTIONS = 5;
 export const ADVENTURE_STEPS = 4;
 export const LETTER_MAX = 1000;
+export const RIDDLE_GUESSES = 3;
+export const TWENTY_QUESTIONS = 10;
+export const TWENTY_GUESSES = 3;
+export const STORY_TURNS = 4;
+export const STORY_LINE_MAX = 300;
 
 export function findGame(id) {
   return GAMES.find((g) => g.id === id) || null;
@@ -158,6 +166,91 @@ async function adventureStep(env, buddy, userName, state) {
   return { scene: str(j.scene, 1200), choices };
 }
 
+/* ---------- ตรวจคำตอบ (ปริศนา / ใบ้คำ) ---------- */
+const norm = (s) => String(s || '').toLowerCase().replace(/[\s.,!?'"“”‘’()\-~]/g, '').replace(/^(คือ|เป็น|ตอบ|ใช่)+/, '');
+
+async function isCorrect(env, guess, accept, context) {
+  const g = norm(guess);
+  if (!g) return false;
+  if (accept.some((a) => { const n = norm(a); return n && (g === n || (n.length >= 2 && g.includes(n))); })) return true;
+  if (configuredProviders(env).length === 0) return false;
+  try {
+    const res = await chatWithFallback(
+      env,
+      'คุณเป็นกรรมการตัดสินเกมทายคำ ตอบเป็น JSON บรรทัดเดียวเท่านั้น: {"correct": true} หรือ {"correct": false}',
+      [{ role: 'user', content: `${context}\nคำตอบที่ถูก: ${accept.join(' / ')}\nผู้เล่นตอบ: "${String(guess).slice(0, 100)}"\nถือว่าตอบถูกไหม (ความหมายเดียวกันหรือคำพ้องถือว่าถูก แต่กว้างเกินไปหรือคนละสิ่งถือว่าผิด)` }],
+      { temperature: 0, maxTokens: 60 },
+    );
+    const m = String(res.text || '').match(/\{[\s\S]*\}/);
+    return !!(m && JSON.parse(m[0]).correct === true);
+  } catch {
+    return false;
+  }
+}
+
+const list = (v, n, len = 80) => (Array.isArray(v) ? v : []).map((x) => str(x, len)).filter(Boolean).slice(0, n);
+
+async function startRiddle(env, buddy, userName) {
+  const j = await askJson(
+    env,
+    persona(buddy, userName),
+    `เล่นเกม "ปริศนาคำทาย": ตั้งปริศนาภาษาไทย 1 ข้อ ความยากปานกลาง คำตอบเป็นคำนามสั้นๆ ที่คนทั่วไปรู้จัก ` +
+      `พร้อมคำใบ้ 2 ข้อ (ข้อหลังชัดกว่า) และคำที่ยอมรับเป็นคำตอบถูก (คำพ้อง ชื่อเรียกอื่น) ` +
+      `ตอบเป็น JSON เท่านั้น: {"riddle":"ปริศนาที่พูดตามสไตล์คุณ","answer":"","accept":["",""],"hints":["",""],"win":"ประโยคตอนผู้เล่นทายถูก","lose":"ประโยคตอนทายไม่ถูกครบ 3 ครั้ง"}`,
+    () => ({
+      riddle: 'อะไรเอ่ย มีฟันแต่ไม่เคยกัด ใช้ทุกเช้าก่อนออกจากบ้าน',
+      answer: 'หวี',
+      accept: ['หวี', 'หวีผม'],
+      hints: ['อยู่บนโต๊ะเครื่องแป้ง', 'ใช้จัดทรงผม'],
+      win: 'เก่งมาก! ถูกต้องเลย',
+      lose: 'ไม่เป็นไรนะ คำตอบคือหวี',
+    }),
+  );
+  const answer = str(j.answer, 60);
+  const hints = list(j.hints, 2, 200);
+  if (!str(j.riddle) || !answer || hints.length < 2) throw new Error('ปริศนาไม่ครบ');
+  return { riddle: str(j.riddle, 600), answer, accept: [answer, ...list(j.accept, 6, 60)], hints, win: str(j.win), lose: str(j.lose), guesses: [] };
+}
+
+async function startTwenty(env, buddy, userName) {
+  const j = await askJson(
+    env,
+    persona(buddy, userName),
+    `เล่นเกม "ใบ้คำ": แอบคิดของ สัตว์ อาหาร หรือสถานที่ที่คนไทยรู้จักไว้ 1 อย่าง (เกี่ยวกับชีวิตหรือนิสัยของคุณได้ยิ่งดี) ` +
+      `ผู้เล่นจะถามคำถามใช่/ไม่ใช่เพื่อทาย ` +
+      `ตอบเป็น JSON เท่านั้น: {"category":"หมวด เช่น อาหาร","secret":"สิ่งที่คิดไว้","accept":["ชื่อเรียกอื่นที่ถือว่าถูก"],"intro":"ประโยคเปิดเกมตามสไตล์คุณ บอกหมวดแต่ไม่บอกคำตอบ","win":"ประโยคตอนผู้เล่นทายถูก","lose":"ประโยคตอนผู้เล่นแพ้ (เฉลยคำตอบ)"}`,
+    () => ({
+      category: 'อาหาร',
+      secret: 'ส้มตำ',
+      accept: ['ส้มตำ', 'ตำส้ม', 'ตำบักหุ่ง'],
+      intro: 'คิดไว้แล้ว เป็นอาหารอย่างหนึ่ง ลองถามมาสิ',
+      win: 'ใช่เลย! ส้มตำนั่นแหละ',
+      lose: 'เฉลยคือส้มตำจ้า',
+    }),
+  );
+  const secret = str(j.secret, 60);
+  if (!secret || !str(j.category)) throw new Error('ไม่มีคำลับ');
+  return { category: str(j.category, 40), secret, accept: [secret, ...list(j.accept, 6, 60)], intro: str(j.intro), win: str(j.win), lose: str(j.lose), qa: [], guesses: [] };
+}
+
+async function storyPart(env, buddy, userName, st, ending) {
+  const so = [st.opening, ...st.turns.flatMap((t) => [`${userName}: ${t.user}`, t.buddy ? `${buddy.name}: ${t.buddy}` : ''])].filter(Boolean).join('\n');
+  return askText(
+    env,
+    persona(buddy, userName),
+    `เล่นเกม "แต่งนิทานด้วยกัน" ผลัดกันแต่งคนละท่อน ธีม: ${st.theme}\nเรื่องที่ผ่านมา:\n${so}\n` +
+      (ending
+        ? `เขียนตอนจบของนิทานต่อจากท่อนล่าสุดของ ${userName} 3-5 ประโยค ให้จบอย่างอบอุ่นหรือหักมุมน่ารัก แล้วชมคนร่วมแต่งสั้นๆ ตามสไตล์คุณ ตอบเฉพาะข้อความ`
+        : `แต่งท่อนต่อไป 2-3 ประโยคที่รับลูกจากท่อนล่าสุดของ ${userName} และเปิดทางให้แต่งต่อ ตอบเฉพาะเนื้อเรื่อง`),
+    () => (ending
+      ? `และแล้วทุกคนก็กลับบ้านอย่างปลอดภัย เรื่องนี้จบอย่างมีความสุข แต่งเก่งนะ ${userName}`
+      : `ทันใดนั้นเอง ก็มีเสียงเคาะประตูดังขึ้นสามครั้ง...`),
+  );
+}
+
+const STORY_THEMES = ['แมวที่พูดได้ในร้านกาแฟ', 'หุ่นยนต์ที่อยากมีเพื่อน', 'จดหมายจากอนาคต', 'ประตูลับในห้องสมุด', 'ดาวตกที่หล่นลงสวนหลังบ้าน'];
+const pickOne = (arr) => arr[crypto.getRandomValues(new Uint32Array(1))[0] % arr.length];
+
 const THEMES = ['ตามหาสมบัติในป่าลึกลับ', 'หนีออกจากปราสาทเวทมนตร์', 'ล่องเรือไปเกาะในตำนาน', 'สืบเรื่องแปลกในโรงเรียนตอนกลางคืน', 'ภารกิจในเมืองอนาคต'];
 
 /* ---------- ตัวจัดการเกม ---------- */
@@ -213,6 +306,21 @@ export function sessionView(s) {
       current: done ? null : { scene: cur.scene, choices: cur.choices }, ending: st.ending || null };
   }
   if (s.game === 'letter') return { ...base, letter: st.letter, reply: st.reply };
+  if (s.game === 'riddle') {
+    const wrong = st.guesses.filter((g) => !g.ok).length;
+    return { ...base, riddle: st.riddle, guesses: st.guesses, guessesLeft: RIDDLE_GUESSES - st.guesses.length,
+      hints: st.hints.slice(0, done ? st.hints.length : Math.min(wrong, st.hints.length)),
+      ...(done ? { answer: st.answer, line: s.status === 'won' ? st.win : st.lose } : {}) };
+  }
+  if (s.game === 'twenty') {
+    return { ...base, category: st.category, intro: st.intro, qa: st.qa, guesses: st.guesses,
+      questionsLeft: TWENTY_QUESTIONS - st.qa.length, guessesLeft: TWENTY_GUESSES - st.guesses.length,
+      ...(done ? { answer: st.secret, line: s.status === 'won' ? st.win : st.lose } : {}) };
+  }
+  if (s.game === 'story') {
+    return { ...base, theme: st.theme, opening: st.opening, turns: st.turns, turn: st.turns.length + 1, total: STORY_TURNS,
+      ending: st.ending || null, lineMax: STORY_LINE_MAX };
+  }
   return base;
 }
 
@@ -231,7 +339,18 @@ export async function startGame(db, env, user, buddy, gameId, body = {}) {
     if (game.id === 'mind') state = await startMind(env, buddy, userName);
     else if (game.id === 'ab') state = await startAb(env, buddy, userName);
     else if (game.id === 'mystery') state = await startMystery(env, buddy, userName);
-    else if (game.id === 'adventure') {
+    else if (game.id === 'riddle') state = await startRiddle(env, buddy, userName);
+    else if (game.id === 'twenty') state = await startTwenty(env, buddy, userName);
+    else if (game.id === 'story') {
+      state = { theme: pickOne(STORY_THEMES), turns: [] };
+      state.opening = String(await askText(
+        env,
+        persona(buddy, userName),
+        `เล่นเกม "แต่งนิทานด้วยกัน" ธีม: ${state.theme} เปิดเรื่อง 2-3 ประโยคด้วยน้ำเสียงของคุณ แล้วทิ้งท้ายให้ ${userName} แต่งต่อ ตอบเฉพาะเนื้อเรื่อง`,
+        () => `กาลครั้งหนึ่ง ในคืนที่ฝนตกพรำๆ มีเรื่องแปลกเกิดขึ้นเกี่ยวกับ${state.theme}...`,
+      )).slice(0, 1200);
+      if (!state.opening) throw new Error('ไม่มีตอนเปิด');
+    } else if (game.id === 'adventure') {
       state = { theme: THEMES[crypto.getRandomValues(new Uint32Array(1))[0] % THEMES.length], steps: [] };
       state.steps.push(await adventureStep(env, buddy, userName, state));
     } else {
@@ -311,9 +430,79 @@ export async function playGame(db, env, user, buddy, s, body = {}) {
       cur.pick = undefined;
       throw httpError(503, 'บัดดี้เล่าเรื่องต่อไม่ทัน ลองเลือกใหม่อีกครั้งนะ');
     }
+  } else if (s.game === 'riddle') {
+    const guess = String(body.guess || '').trim().slice(0, 100);
+    if (!guess) throw httpError(400, 'พิมพ์คำตอบก่อน');
+    const ok = await isCorrect(env, guess, st.accept, `ปริศนา: ${st.riddle}`);
+    st.guesses.push({ text: guess, ok });
+    if (ok) { s.status = 'won'; finished = game.bond; }
+    else if (st.guesses.length >= RIDDLE_GUESSES) s.status = 'lost';
+  } else if (s.game === 'twenty') {
+    if (body.guess !== undefined) {
+      const guess = String(body.guess || '').trim().slice(0, 100);
+      if (!guess) throw httpError(400, 'พิมพ์คำตอบก่อน');
+      const ok = await isCorrect(env, guess, st.accept, `เกมใบ้คำ หมวด ${st.category}`);
+      st.guesses.push({ text: guess, ok });
+      if (ok) { s.status = 'won'; finished = game.bond; }
+      else if (st.guesses.length >= TWENTY_GUESSES) s.status = 'lost';
+    } else {
+      const q = String(body.ask || '').trim().slice(0, 200);
+      if (!q) throw httpError(400, 'พิมพ์คำถามก่อน');
+      if (st.qa.length >= TWENTY_QUESTIONS) throw httpError(400, 'ถามครบแล้ว ทายคำตอบได้เลย');
+      const j = await askJson(
+        env,
+        persona(buddy, userName),
+        `คุณกำลังเล่นเกมใบ้คำ สิ่งที่คุณคิดไว้คือ "${st.secret}" (หมวด ${st.category}) ห้ามบอกคำนี้หรือชื่ออื่นของมันเด็ดขาด\n` +
+          `ผู้เล่นถามว่า: "${q}"\nตอบตามความจริงเกี่ยวกับ "${st.secret}" เป็น JSON เท่านั้น: ` +
+          `{"answer":"ใช่" หรือ "ไม่ใช่" หรือ "บางครั้ง" หรือ "ตอบไม่ได้","line":"พูดเสริมสั้นๆ 1 ประโยคตามสไตล์คุณ ไม่ใบ้เกินไป"}`,
+        () => ({ answer: 'บางครั้ง', line: 'อืม... ถามได้ดีนะ ลองอีกข้อสิ' }),
+      ).catch(() => { throw httpError(503, 'บัดดี้ตอบไม่ทัน ลองถามใหม่นะ'); });
+      const ans = ['ใช่', 'ไม่ใช่', 'บางครั้ง', 'ตอบไม่ได้'].includes(j.answer) ? j.answer : 'ตอบไม่ได้';
+      let line = str(j.line, 200);
+      if (norm(line).includes(norm(st.secret))) line = '';
+      st.qa.push({ q, a: ans, line });
+    }
+  } else if (s.game === 'story') {
+    const text = String(body.line || '').replace(/[<>]/g, '').trim().slice(0, STORY_LINE_MAX);
+    if (text.length < 3) throw httpError(400, 'แต่งต่ออย่างน้อยสักประโยคนะ');
+    st.turns.push({ user: text });
+    const last = st.turns.length >= STORY_TURNS;
+    try {
+      const part = String(await storyPart(env, buddy, userName, st, last)).slice(0, 1200);
+      if (!part) throw new Error('empty');
+      if (last) { st.ending = part; s.status = 'won'; finished = game.bond; }
+      else st.turns[st.turns.length - 1].buddy = part;
+    } catch {
+      st.turns.pop();
+      throw httpError(503, 'บัดดี้แต่งต่อไม่ทัน ลองส่งอีกครั้งนะ');
+    }
   } else {
     throw httpError(400, 'เกมนี้ไม่มีตาต่อไป');
   }
   await save(db, s);
   return { session: s, finished };
+}
+
+/* ---------- ประวัติและสถิติเกม ---------- */
+export async function listSessions(db, userId, buddyId) {
+  const { results } = await db
+    .prepare('SELECT id, game, status, created_at, updated_at FROM arcade_sessions WHERE user_id = ? AND buddy_id = ? ORDER BY updated_at DESC LIMIT 15')
+    .bind(userId, buddyId)
+    .all();
+  const stats = await db
+    .prepare(`SELECT game, COUNT(*) AS played, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) AS won
+              FROM arcade_sessions WHERE user_id = ? AND buddy_id = ? GROUP BY game`)
+    .bind(userId, buddyId)
+    .all();
+  const byGame = Object.fromEntries(stats.results.map((r) => [r.game, { played: r.played, won: r.won || 0 }]));
+  const total = stats.results.reduce((a, r) => ({ played: a.played + r.played, won: a.won + (r.won || 0) }), { played: 0, won: 0 });
+  return {
+    sessions: results
+      .filter((r) => findGame(r.game))
+      .map((r) => {
+        const g = findGame(r.game);
+        return { id: r.id, game: r.game, emoji: g.emoji, name: g.name, status: r.status, createdAt: r.created_at, updatedAt: r.updated_at };
+      }),
+    stats: { total, byGame },
+  };
 }
