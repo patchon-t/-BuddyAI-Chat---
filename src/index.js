@@ -17,6 +17,7 @@ import {
   playRps, quizQuestion,
 } from './economy.js';
 import { adjustCoins, coinLog, listWallets } from './admin-coins.js';
+import { WALLET_PEEK_COST, peekWallet, suggestReplies, suggestStatus, walletHistory } from './buddy-extras.js';
 import { SHORTCUT_EXAMPLES, SHORTCUT_MAX, createBug, createShortcut, deleteBug, deleteShortcut, listBugs, listShortcuts, setBugStatus, updateShortcut } from './extras.js';
 import { donateConfig, donateQrSvg } from './donate.js';
 import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
@@ -510,7 +511,7 @@ async function handleApi(request, env, url) {
     return json({ chat: await chatWithMessages(db, id) }, 201);
   }
 
-  const chatMatch = path.match(/^\/api\/chats\/([a-f0-9]{24})(\/messages|\/regenerate|\/gift|\/messages\/(\d{1,15}))?$/);
+  const chatMatch = path.match(/^\/api\/chats\/([a-f0-9]{24})(\/messages|\/regenerate|\/gift|\/wallet|\/suggest|\/messages\/(\d{1,15}))?$/);
   if (chatMatch) {
     const [, chatId, rawAction, msgId] = chatMatch;
     const action = msgId ? '/message' : rawAction;
@@ -550,6 +551,23 @@ async function handleApi(request, env, url) {
         countChat(db, user, buddy).catch((e) => { console.error(e); return { counted: false }; }),
       ]);
       return json({ ...out, count });
+    }
+
+    // ส่องกระเป๋าตังค์บัดดี้: ดูประวัติฟรี ส่องใหม่เสียเหรียญ
+    if (action === '/wallet' && method === 'GET') {
+      return json({ history: await walletHistory(db, user.id, buddy.id), cost: WALLET_PEEK_COST });
+    }
+    if (action === '/wallet' && method === 'POST') {
+      const out = await peekWallet(db, env, user, buddy, chatId);
+      return json({ ...out, wallet: await getWallet(db, user.id) });
+    }
+    // ช่วยคิดคำตอบ 3 แบบ
+    if (action === '/suggest' && method === 'GET') {
+      return json(await suggestStatus(db, user));
+    }
+    if (action === '/suggest' && method === 'POST') {
+      const out = await suggestReplies(db, env, user, buddy, chatId);
+      return json({ ...out, wallet: await getWallet(db, user.id) });
     }
 
     // ให้ของขวัญบัดดี้: หักเหรียญ เพิ่มความสนิท แล้วบัดดี้ตอบรับในบท

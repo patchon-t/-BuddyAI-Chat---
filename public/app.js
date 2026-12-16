@@ -613,6 +613,7 @@ function enterChat(chat, fallback = null, bond = null) {
   const buddy = buddies.find((x) => x.id === chat.buddyId) || fallback;
   if (!buddy) return toast('ไม่พบบัดดี้ตัวนี้');
   current = { buddy, chat };
+  hideReplyOpts();
   renderBond(bond || buddy.bond || { points: 0, emoji: '👋', name: 'คนรู้จัก' });
   closeModal();
   $('#chat-avatar').innerHTML = portrait(buddy, 'head');
@@ -882,6 +883,7 @@ function sendMessage(e) {
   if (!text) return;
   input.value = '';
   hideSuggest();
+  hideReplyOpts();
   closeTray();
   autosize();
   // แสดงข้อความของเราทันที ระหว่างรอบัดดี้ตอบ
@@ -2571,7 +2573,7 @@ function toggleTray(open) {
   const on = open ?? tray.hidden;
   tray.hidden = !on;
   $('#plus-btn').setAttribute('aria-expanded', String(on));
-  if (on) hideSuggest();
+  if (on) { hideSuggest(); loadSuggestStatus(); }
 }
 function closeTray() {
   const tray = $('#plus-tray');
@@ -2801,7 +2803,130 @@ function tiltIdCard(e) {
 
 function closeIdCard() { $('#idcard-modal').hidden = true; }
 
+/* ---------- ช่วยคิดคำตอบ (3 แบบ) ---------- */
+let suggestInfo = null;
+const suggestLabel = (s) => (s && s.freeLeft > 0 ? `ฟรี ${s.freeLeft}/${s.freePerDay}` : `${s?.cost ?? 10} เหรียญ`);
+
+async function loadSuggestStatus() {
+  if (!current || !me) return;
+  try {
+    suggestInfo = await api(`/api/chats/${current.chat.id}/suggest`);
+    $('#suggest-cost').textContent = suggestLabel(suggestInfo);
+  } catch {}
+}
+
+function hideReplyOpts() { const b = $('#reply-opts'); if (b) { b.hidden = true; b.innerHTML = ''; } }
+
+async function askSuggest() {
+  closeTray();
+  if (!current) return;
+  if (!suggestInfo) await loadSuggestStatus();
+  const paid = !(suggestInfo?.freeLeft > 0);
+  if (paid && !confirm(`ใช้ ${suggestInfo?.cost ?? 10} เหรียญ ให้ AI ช่วยคิดคำตอบ 3 แบบ?`)) return;
+  const box = $('#reply-opts');
+  box.innerHTML = `<div class="reply-head">${ic('spark')}กำลังคิดคำตอบให้…</div><div class="reply-skel"></div><div class="reply-skel"></div><div class="reply-skel"></div>`;
+  box.hidden = false;
+  hideSuggest();
+  try {
+    const r = await api(`/api/chats/${current.chat.id}/suggest`, { method: 'POST' });
+    suggestInfo = r.status;
+    $('#suggest-cost').textContent = suggestLabel(suggestInfo);
+    if (r.wallet) setWallet(r.wallet);
+    const note = r.charged ? `ใช้ไป ${r.charged} เหรียญ` : `ฟรี เหลือ ${r.status.freeLeft} ครั้งวันนี้`;
+    box.innerHTML = `<div class="reply-head">${ic('spark')}แตะเพื่อใส่ในช่องพิมพ์ · ${esc(note)}
+        <button class="icon-btn" type="button" data-reply-close aria-label="ปิด">${ic('close')}</button></div>
+      ${r.options.map((o, i) => `<button class="reply-opt" type="button" data-reply="${i}">${o.tone ? `<span class="tone">${esc(o.tone)}</span>` : ''}<span>${rich(o.text, true)}</span></button>`).join('')}`;
+    box.dataset.opts = JSON.stringify(r.options.map((o) => o.text));
+  } catch (e) {
+    hideReplyOpts();
+    toast(e.message);
+  }
+}
+
+function pickReply(i) {
+  const list = JSON.parse($('#reply-opts').dataset.opts || '[]');
+  if (!list[i]) return;
+  const input = $('#input');
+  input.value = list[i];
+  hideReplyOpts();
+  autosize();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+/* ---------- กระเป๋าตังค์บัดดี้ ---------- */
+let walletData = null;
+const baht = (n) => `฿${Number(n || 0).toLocaleString('th-TH')}`;
+
+function walletCard(p) {
+  return `<div class="wcard">
+    <div class="wbal"><small>ยอดเงินคงเหลือ</small><b>${baht(p.balance)}</b><span>ส่องเมื่อ ${new Date(p.createdAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}</span></div>
+    ${p.note ? `<p class="wnote">"${esc(p.note)}"</p>` : ''}
+    <ul class="wtx">${(p.items || []).map((x) => `<li class="${x.dir}">
+      <span class="wdir">${x.dir === 'in' ? '+' : '−'}</span>
+      <div><b>${x.dir === 'in' ? 'รับจาก' : 'โอนให้'} ${esc(x.who)}</b><small>${esc([x.memo, x.when].filter(Boolean).join(' · '))}</small></div>
+      <em>${x.dir === 'in' ? '+' : '−'}${baht(x.amount)}</em></li>`).join('')}</ul>
+  </div>`;
+}
+
+function renderWalletSheet(showId) {
+  const name = esc(current.buddy.name);
+  const h = walletData.history;
+  const shown = h.find((x) => x.id === showId) || h[0];
+  const body = shown
+    ? `${walletCard(shown)}
+       <button class="btn btn-primary block" type="button" data-wallet-peek style="margin-top:12px">${ic('eye')}ส่องใหม่ (${walletData.cost} เหรียญ)</button>
+       ${h.length > 1 ? `<div class="field-label" style="margin-top:14px">${ic('history')}ประวัติการส่อง <small>(ดูย้อนหลังฟรี)</small></div>
+         <div class="whist">${h.map((x) => `<button type="button" data-wallet-show="${x.id}" class="${x.id === shown.id ? 'on' : ''}">
+           <span>${new Date(x.createdAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}</span><b>${baht(x.balance)}</b></button>`).join('')}</div>` : ''}`
+    : `<p class="hint">อยากรู้ไหมว่า ${name} มีเงินเก็บเท่าไหร่ โอนให้ใครบ้าง? ส่องได้เลย ทุกครั้งที่ส่องจะเก็บไว้ให้ดูย้อนหลังฟรี</p>
+       <button class="btn btn-primary block" type="button" data-wallet-peek>${ic('eye')}ส่องกระเป๋า (${walletData.cost} เหรียญ)</button>`;
+  openInfoSheet(`${ic('wallet')}กระเป๋าตังค์ของ ${name}`, `${body}<p class="wfine" style="margin-top:10px">ข้อมูลทั้งหมดเป็นเรื่องแต่งของตัวละคร ไม่ใช่เงินจริง</p>`);
+}
+
+async function openBuddyWallet() {
+  closeTray();
+  if (!current) return;
+  openInfoSheet(`${ic('wallet')}กระเป๋าตังค์ของ ${esc(current.buddy.name)}`, '<div class="reply-skel"></div><div class="reply-skel" style="margin-top:8px"></div>');
+  try {
+    walletData = await api(`/api/chats/${current.chat.id}/wallet`);
+    renderWalletSheet();
+  } catch (e) {
+    $('#info-modal').hidden = true;
+    toast(e.message);
+  }
+}
+
+async function peekBuddyWallet(btn) {
+  if (!confirm(`ใช้ ${walletData.cost} เหรียญ ส่องกระเป๋าตังค์ของ ${current.buddy.name}?`)) return;
+  btn.disabled = true;
+  btn.innerHTML = `${ic('eye')}กำลังส่อง…`;
+  try {
+    const r = await api(`/api/chats/${current.chat.id}/wallet`, { method: 'POST' });
+    if (r.wallet) setWallet(r.wallet);
+    walletData.history.unshift(r.peek);
+    renderWalletSheet(r.peek.id);
+  } catch (e) {
+    toast(e.message);
+    btn.disabled = false;
+    btn.innerHTML = `${ic('eye')}ลองอีกครั้ง`;
+  }
+}
+
 function bindUiPack() {
+  $('#tool-suggest').addEventListener('click', askSuggest);
+  $('#tool-wallet').addEventListener('click', openBuddyWallet);
+  $('#reply-opts').addEventListener('click', (e) => {
+    if (e.target.closest('[data-reply-close]')) return hideReplyOpts();
+    const b = e.target.closest('[data-reply]');
+    if (b) pickReply(Number(b.dataset.reply));
+  });
+  $('#info-modal').addEventListener('click', (e) => {
+    const peek = e.target.closest('[data-wallet-peek]');
+    if (peek) return peekBuddyWallet(peek);
+    const s = e.target.closest('[data-wallet-show]');
+    if (s) renderWalletSheet(s.dataset.walletShow);
+  });
   $('#plus-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleTray(); });
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#plus-tray, #plus-btn')) closeTray();
