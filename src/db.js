@@ -52,6 +52,7 @@ const SCHEMA = [
     visibility TEXT NOT NULL DEFAULT 'private',
     status TEXT NOT NULL DEFAULT 'active',
     report_count INTEGER NOT NULL DEFAULT 0,
+    review_note TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
@@ -237,6 +238,8 @@ export function ensureSchema(db) {
       try { await db.prepare('ALTER TABLE users ADD COLUMN google_sub TEXT').run(); } catch {}
       // ชื่อที่แสดงในโปรไฟล์สาธารณะ (แยกจาก @username)
       try { await db.prepare("ALTER TABLE profiles ADD COLUMN public_name TEXT NOT NULL DEFAULT ''").run(); } catch {}
+      // เหตุผลที่ AI ไม่ให้ผ่าน (บัดดี้ที่รอแอดมินตรวจ)
+      try { await db.prepare("ALTER TABLE buddies ADD COLUMN review_note TEXT NOT NULL DEFAULT ''").run(); } catch {}
       await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
     })().catch((err) => {
       ready = null;
