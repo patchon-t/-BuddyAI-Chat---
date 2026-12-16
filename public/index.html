@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Buddy AI — เพื่อนคู่หูคู่ใจทุกเวลา</title>
-  <meta name="theme-color" content="#f2ece1">
+  <meta name="theme-color" content="#f5f6fb">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
@@ -12,12 +12,13 @@
   <meta name="apple-mobile-web-app-title" content="Buddy AI">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Trirong:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&family=Anuphan:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-level="1">
   <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
     <defs>
+      <symbol id="logo" viewBox="0 0 512 512"><rect width="512" height="512" rx="124" fill="#ff5f86"/><path d="M318 104h62a66 66 0 0 1 0 132h-4l-2 34-32-34h-24a66 66 0 0 1 0-132z" fill="#ffd166"/><path d="M369 152c-7-12-25-8-25 6 0 12 25 26 25 26s25-14 25-26c0-14-18-18-25-6z" fill="#1e2340"/><path d="M158 168h150a84 84 0 0 1 84 84v34a84 84 0 0 1-84 84h-90l-64 52 12-58a84 84 0 0 1-92-84v-28a84 84 0 0 1 84-84z" fill="#fff"/><circle cx="196" cy="262" r="17" fill="#1e2340"/><circle cx="276" cy="262" r="17" fill="#1e2340"/><path d="M196 310q40 34 80 0" fill="none" stroke="#1e2340" stroke-width="17" stroke-linecap="round"/></symbol>
       <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11.5h13V9"/><path d="M10 20.5v-6h4v6"/></symbol>
       <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5h16v10.5H9.5L4 20z"/><path d="M8 9.5h8M8 12.5h5"/></symbol>
       <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3.5h6"/><path d="M10 3.5v6L4.6 18.8a1.5 1.5 0 0 0 1.3 2.2h12.2a1.5 1.5 0 0 0 1.3-2.2L14 9.5v-6"/><path d="M7.2 15h9.6"/></symbol>
@@ -90,7 +91,7 @@
     <section id="view-home" class="view active">
       <header class="topbar">
         <div class="brand">
-          <span class="brand-mark" aria-hidden="true">บ</span>
+          <svg class="brand-mark" viewBox="0 0 512 512" aria-hidden="true"><use href="#logo"/></svg>
           <div>
             <h1>Buddy <em>AI</em></h1>
             <p>เพื่อนคู่หูคู่ใจทุกเวลา</p>
@@ -109,7 +110,7 @@
         <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
         <input id="search" type="search" placeholder="ค้นหาบัดดี้ ชื่อ แท็ก หรืออาชีพ…" autocomplete="off">
       </div>
-      <h2 class="section-title"><span class="no">01</span>ลานบัดดี้<span class="sub">เลือกคนที่อยากคุยด้วยวันนี้</span></h2>
+      <h2 class="section-title">ลานบัดดี้<span class="sub">เลือกคนที่อยากคุยด้วยวันนี้</span></h2>
       <div class="sort-tabs" id="sort-tabs" role="tablist">
         <button type="button" class="active" data-sort="all">ทั้งหมด</button>
         <button type="button" data-sort="hot">ยอดนิยม</button>
@@ -124,14 +125,14 @@
 
     <!-- แชทของฉัน -->
     <section id="view-chats" class="view">
-      <header class="topbar"><h1 class="page-title"><span class="no">02</span>แชทของฉัน</h1></header>
+      <header class="topbar"><h1 class="page-title">แชทของฉัน</h1></header>
       <div id="chat-list" class="chat-list"></div>
     </section>
 
 
     <!-- Buddy Lab -->
     <section id="view-lab" class="view">
-      <header class="topbar"><h1 class="page-title"><span class="no">03</span>Buddy Lab</h1></header>
+      <header class="topbar"><h1 class="page-title">Buddy Lab</h1></header>
       <div class="panel lab-intro">
         <p style="margin:0 0 12px">ปั้นบัดดี้ของคุณเอง ใส่รูป นิสัย เรื่องราว แล้วเผยแพร่ให้ทุกคนมาคุยด้วย</p>
         <button class="btn btn-primary block" id="lab-new" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>ปั้นบัดดี้ใหม่</button>
@@ -223,7 +224,7 @@
 
     <!-- ตั้งค่า -->
     <section id="view-settings" class="view">
-      <header class="topbar"><h1 class="page-title"><span class="no">04</span>การตั้งค่า</h1></header>
+      <header class="topbar"><h1 class="page-title">การตั้งค่า</h1></header>
       <div id="settings-guest" class="panel">
         <p class="muted" style="margin:0 0 12px">เข้าสู่ระบบเพื่อตั้งชื่อ ระดับการคุย และเก็บแชทไว้ทุกเครื่อง</p>
         <button class="btn btn-primary block" type="button" data-open-auth>เข้าสู่ระบบ / สมัครสมาชิก</button>
