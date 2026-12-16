@@ -54,36 +54,38 @@ export function premiumProviders(env) {
 
 // ลองทีละเจ้า ถ้าเจ้าแรกล่ม/เกินโควตา ข้ามไปเจ้าถัดไปอัตโนมัติ
 // ถ้าข้อความยาวเกินที่เจ้านั้นรับได้ (เช่น Groq ฟรีจำกัด 8,000 token/นาที) จะตัดประวัติเก่าออกแล้วลองเจ้าเดิมใหม่
+// โมเดลสำรองในเจ้าเดียวกัน: Groq แยกโควตาต่อวันตามโมเดล ถ้าตัวหนึ่งเต็มก็ยังใช้ตัวอื่นต่อได้
+// ตั้งเองได้ด้วย <เจ้า>_FALLBACK_MODELS="model-a,model-b"
+const DEFAULT_FALLBACKS = {
+  groq: ['llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'meta-llama/llama-4-scout-17b-16e-instruct', 'llama-3.1-8b-instant'],
+};
+function modelChain(env, p) {
+  const first = (!p.premium && discovered.get(p.id)) || p.model;
+  if (p.premium) return [first];
+  const raw = env[`${p.id.toUpperCase()}_FALLBACK_MODELS`];
+  const extra = raw != null ? String(raw).split(',').map((s) => s.trim()).filter(Boolean) : DEFAULT_FALLBACKS[p.id] || [];
+  return [...new Set([first, ...extra])];
+}
+
+// โมเดลที่เพิ่งเต็มโควตา: ข้ามไปเลยจนกว่าจะครบเวลาที่เจ้าบอก (ไม่ต้องเสียเวลายิงไปโดนปฏิเสธซ้ำ)
+const cooldown = new Map();
+function retryAfterMs(e) {
+  const m = /try again in\s*(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:([\d.]+)s)?/i.exec(e.detail || '');
+  if (m && (m[1] || m[2] || m[3])) return ((+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 1000;
+  return 60 * 1000;
+}
+
 export async function chatWithFallback(env, system, messages, opts = {}) {
   const providers = opts.premium ? [...premiumProviders(env), ...configuredProviders(env)] : configuredProviders(env);
   const errors = [];
   for (const p of providers) {
-    let model = (!p.premium && discovered.get(p.id)) || p.model;
-    let msgs = messages;
-    let o = opts;
-    for (let attempt = 0; attempt < 4; attempt++) {
-      try {
-        let text;
-        try {
-          text = await callProvider(p, model, system, msgs, o);
-        } catch (e) {
-          if (!e.modelMissing || p.premium) throw e;
-          // โมเดลเดิมถูกยกเลิกแล้ว: ถามรายชื่อโมเดลจากเจ้านั้น แล้วเลือกตัวที่ยังใช้ได้
-          const next = await discoverModel(p, model);
-          if (!next) throw e;
-          discovered.set(p.id, next);
-          model = next;
-          text = await callProvider(p, model, system, msgs, o);
-        }
-        if (text && text.trim()) return { text: text.trim(), provider: p.id, model, trimmed: messages.length - msgs.length };
-        errors.push(`${p.name}: ตอบกลับว่างเปล่า`);
-        break;
-      } catch (e) {
-        const smaller = e.tooLarge ? shrink(msgs, o, e) : null;
-        if (smaller) { msgs = smaller.messages; o = smaller.opts; continue; }
-        errors.push(`${p.name}: ${e.message}`);
-        break;
-      }
+    const chain = modelChain(env, p);
+    const live = chain.filter((m) => !(cooldown.get(`${p.id}:${m}`) > Date.now()));
+    if (!live.length) { errors.push(`${p.name}: ทุกโมเดลเต็มโควตาชั่วคราว`); continue; }
+    for (const model of live) {
+      const r = await tryModel(p, model, system, messages, opts, errors);
+      if (r) return r;
+      if (r === null) break; // ปัญหาที่ไม่เกี่ยวกับโควตา เช่น key ผิด: ข้ามไปเจ้าถัดไปเลย
     }
   }
   // รายละเอียด (อาจมีไอดีบัญชีของเจ้า AI) เก็บใน log ฝั่งเซิร์ฟเวอร์เท่านั้น ไม่ส่งให้ผู้ใช้เห็น
@@ -94,6 +96,39 @@ export async function chatWithFallback(env, system, messages, opts = {}) {
   err.status = 502;
   err.details = errors;
   throw err;
+}
+
+// คืนผลลัพธ์ถ้าสำเร็จ, false = ลองโมเดลถัดไปของเจ้าเดิม, null = ข้ามเจ้านี้
+async function tryModel(p, model, system, messages, opts, errors) {
+  let msgs = messages;
+  let o = opts;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      let text;
+      try {
+        text = await callProvider(p, model, system, msgs, o);
+      } catch (e) {
+        if (!e.modelMissing || p.premium || model !== p.model) throw e;
+        // โมเดลหลักถูกยกเลิกแล้ว: ถามรายชื่อโมเดลจากเจ้านั้น แล้วเลือกตัวที่ยังใช้ได้
+        const next = await discoverModel(p, model);
+        if (!next) throw e;
+        discovered.set(p.id, next);
+        model = next;
+        text = await callProvider(p, model, system, msgs, o);
+      }
+      if (text && text.trim()) return { text: text.trim(), provider: p.id, model, trimmed: messages.length - msgs.length };
+      errors.push(`${p.name} ${model}: ตอบกลับว่างเปล่า`);
+      return false;
+    } catch (e) {
+      const smaller = e.tooLarge ? shrink(msgs, o, e) : null;
+      if (smaller) { msgs = smaller.messages; o = smaller.opts; continue; }
+      errors.push(`${p.name} ${model}: ${e.message}`);
+      if (e.status === 429) { cooldown.set(`${p.id}:${model}`, Date.now() + retryAfterMs(e)); return false; }
+      if (e.modelMissing) return false;
+      return null;
+    }
+  }
+  return false;
 }
 
 // ประมาณจำนวน token แบบเผื่อไว้ (ภาษาไทยกิน token เยอะ ราว 1 token ต่อ 1–2 ตัวอักษร)
@@ -217,6 +252,8 @@ async function callOpenAICompatible(p, model, system, messages, opts) {
       messages: [{ role: 'system', content: system }, ...messages],
       temperature: opts.temperature ?? 0.9,
       max_tokens: opts.maxTokens ?? 2048,
+      // โมเดลที่ "คิดก่อนตอบ" (gpt-oss) นับ token ที่ใช้คิดด้วย: ให้คิดน้อยๆ พอ ประหยัดโควตามาก
+      ...(/gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}),
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
@@ -233,6 +270,7 @@ async function httpFailure(res) {
   else if (res.status === 401 || res.status === 403) msg = `key ไม่ถูกต้องหรือไม่มีสิทธิ์ (${res.status})`;
   const err = new Error(msg);
   err.status = res.status;
+  err.detail = detail;
   // ข้อความยาวเกินที่เจ้านั้นรับได้: 413, หรือ 400/429 ที่บอกว่า context/request ใหญ่เกิน
   err.tooLarge = res.status === 413 ||
     ((res.status === 400 || res.status === 429) && /too large|context.length|maximum context|reduce (the length|your message)|too many tokens|token limit/i.test(detail));
