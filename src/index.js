@@ -17,6 +17,7 @@ import {
   playRps, quizQuestion,
 } from './economy.js';
 import { adjustCoins, coinLog, listWallets } from './admin-coins.js';
+import { SHORTCUT_EXAMPLES, SHORTCUT_MAX, createBug, createShortcut, deleteBug, deleteShortcut, listBugs, listShortcuts, setBugStatus, updateShortcut } from './extras.js';
 import { donateConfig, donateQrSvg } from './donate.js';
 import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
 import { loadMemory, memorySection, updateMemory } from './memory.js';
@@ -401,6 +402,38 @@ async function handleApi(request, env, url) {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
     const out = await adjustCoins(db, user, await readJson(request));
     return json({ ...out, log: await coinLog(db) });
+  }
+
+  // ---------- คำสั่งลัด ----------
+  if (path === '/api/shortcuts' && method === 'GET') {
+    return json({ shortcuts: await listShortcuts(db, user.id), max: SHORTCUT_MAX, examples: SHORTCUT_EXAMPLES });
+  }
+  if (path === '/api/shortcuts' && method === 'POST') {
+    return json({ shortcut: await createShortcut(db, user.id, await readJson(request)) }, 201);
+  }
+  const scMatch = path.match(/^\/api\/shortcuts\/([a-f0-9]{24})$/);
+  if (scMatch && method === 'PUT') {
+    return json({ shortcut: await updateShortcut(db, user.id, scMatch[1], await readJson(request)) });
+  }
+  if (scMatch && method === 'DELETE') {
+    await deleteShortcut(db, user.id, scMatch[1]);
+    return json({ ok: true });
+  }
+
+  // ---------- รายงานปัญหา ----------
+  if (path === '/api/bugs' && method === 'POST') {
+    return json(await createBug(db, user, await readJson(request)), 201);
+  }
+  if (path === '/api/admin/bugs' && method === 'GET') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    return json({ bugs: await listBugs(db) });
+  }
+  const bugMatch = path.match(/^\/api\/admin\/bugs\/([a-f0-9]{24})$/);
+  if (bugMatch && (method === 'POST' || method === 'DELETE')) {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    if (method === 'DELETE') await deleteBug(db, bugMatch[1]);
+    else await setBugStatus(db, bugMatch[1], (await readJson(request)).status);
+    return json({ bugs: await listBugs(db) });
   }
 
   if (path === '/api/admin/reports' && method === 'GET') {
