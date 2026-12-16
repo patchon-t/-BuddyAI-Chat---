@@ -197,6 +197,19 @@ input, textarea, select { font: inherit; color: inherit; }
 .level-opt[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .fine { color: var(--muted); font-size: 12px; text-align: center; margin-top: 22px; }
 .fine a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.coin-admin { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.coin-admin input { width: 100%; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--field); color: var(--ink); font: inherit; }
+.coin-admin #coin-admin-reason, .coin-admin-actions { grid-column: 1 / -1; }
+.coin-admin-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.coin-admin-actions .btn { flex: 1 1 auto; }
+.coin-admin-list { display: grid; gap: 6px; margin-top: 10px; max-height: 320px; overflow: auto; }
+.coin-admin-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--field); color: var(--ink-2); font: inherit; text-align: left; cursor: pointer; }
+.coin-admin-row:hover { border-color: var(--accent); }
+.coin-admin-row small { color: var(--muted); }
+.coin-admin-row b { display: flex; align-items: center; gap: 4px; color: var(--ochre); flex: none; }
+.coin-admin-log { display: grid; gap: 6px; font-size: 13px; }
+.coin-log-row { display: grid; gap: 2px; padding: 8px 10px; border-left: 2px solid var(--line); }
+.coin-log-row small { color: var(--muted); }
 .support-cta {
   display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 14px; padding: 11px 14px;
   border-radius: 16px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));

@@ -347,6 +347,24 @@
         <div class="panel" id="admin-panel" hidden>
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg>แผงแอดมิน <small>(เฉพาะผู้พัฒนา)</small></div>
           <div id="admin-stats"></div>
+          <div class="field-label" style="margin-top:16px"><svg class="ico" aria-hidden="true"><use href="#i-coin"/></svg>จัดการเหรียญ <small>(ให้ ยึด หรือตั้งยอดเหรียญของผู้ใช้)</small></div>
+          <form id="coin-admin-form" class="coin-admin" autocomplete="off">
+            <input id="coin-admin-user" type="text" placeholder="@ชื่อผู้ใช้" maxlength="41" required>
+            <input id="coin-admin-amount" type="number" inputmode="numeric" min="0" max="1000000" step="1" placeholder="จำนวนเหรียญ" required>
+            <input id="coin-admin-reason" type="text" maxlength="120" placeholder="เหตุผล (ไม่บังคับ) เช่น รางวัลกิจกรรม">
+            <div class="coin-admin-actions">
+              <button class="btn btn-primary" type="submit" data-coin-action="give"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>ให้เหรียญ</button>
+              <button class="btn danger-text" type="submit" data-coin-action="take"><svg class="ico" aria-hidden="true"><use href="#i-x-circle"/></svg>ยึดเหรียญ</button>
+              <button class="btn" type="submit" data-coin-action="set"><svg class="ico" aria-hidden="true"><use href="#i-pen"/></svg>ตั้งยอด</button>
+            </div>
+          </form>
+          <div class="search" style="margin-top:12px">
+            <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="coin-admin-search" type="search" placeholder="ค้นหาผู้ใช้… (กดที่ชื่อเพื่อเลือก)">
+          </div>
+          <div id="coin-admin-list" class="coin-admin-list"></div>
+          <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>บันทึกการจัดการเหรียญ</div>
+          <div id="coin-admin-log" class="coin-admin-log"></div>
         </div>
         <div class="panel" id="reports-panel" hidden>
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg>บัดดี้ที่ถูกรายงาน <small>(เฉพาะผู้พัฒนา · ครบ 5 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
@@ -392,7 +410,7 @@
       <div class="persona-bar"><button type="button" class="persona-chip" id="persona-chip"></button></div>
       <form class="composer" id="composer">
         <button class="icon-btn star-btn" id="insert-action" type="button" title="แทรก *การกระทำ*" aria-label="แทรกการกระทำ"><svg class="ico" aria-hidden="true"><use href="#i-asterisk"/></svg></button>
-        <button class="icon-btn emph-btn" id="insert-emph" type="button" title="เน้นข้อความ €...€" aria-label="เน้นข้อความ">€</button>
+        <button class="icon-btn emph-btn" id="insert-emph" type="button" title="ตัวเน้น €...€" aria-label="ตัวเน้น">€</button>
         <textarea id="input" rows="1" placeholder="พิมพ์คำพูด หรือ *การกระทำ*" maxlength="2000"></textarea>
         <button class="send-btn" id="send" type="submit" aria-label="ส่ง"><svg class="ico" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
       </form>

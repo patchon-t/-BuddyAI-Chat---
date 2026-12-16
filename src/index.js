@@ -15,6 +15,7 @@ import {
   ARCADE_REWARD_PER_DAY, CHECKIN_REWARDS, GIFTS, GIFTS_PER_DAY, answerQuiz, buyGift, checkIn, findGift, getWallet,
   playRps, quizQuestion,
 } from './economy.js';
+import { adjustCoins, coinLog, listWallets } from './admin-coins.js';
 import { donateConfig, donateQrSvg } from './donate.js';
 import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
 import { loadMemory, memorySection, updateMemory } from './memory.js';
@@ -388,6 +389,17 @@ async function handleApi(request, env, url) {
       top: topList,
       recentUsers: recent.results.map((u) => ({ username: u.username, displayName: u.display_name, createdAt: u.created_at, coins: u.coins })),
     });
+  }
+
+  // แอดมินจัดการเหรียญ: ดูยอดทุกคน ให้ ยึด ตั้งยอด และดูบันทึก
+  if (path === '/api/admin/wallets' && method === 'GET') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    return json({ users: await listWallets(db, url.searchParams.get('q')), log: await coinLog(db) });
+  }
+  if (path === '/api/admin/coins' && method === 'POST') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    const out = await adjustCoins(db, user, await readJson(request));
+    return json({ ...out, log: await coinLog(db) });
   }
 
   if (path === '/api/admin/reports' && method === 'GET') {
