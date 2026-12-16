@@ -124,6 +124,49 @@ const SCHEMA = [
     updated_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_arcade_user_day ON arcade_sessions(user_id, day)`,
+  // เฟส 8: โปรไฟล์ ถูกใจ รีวิว และยอดแชทรายสัปดาห์ (อันดับ)
+  `CREATE TABLE IF NOT EXISTS profiles (
+    user_id TEXT PRIMARY KEY,
+    bio TEXT NOT NULL DEFAULT '',
+    emoji TEXT NOT NULL DEFAULT '🙂',
+    show_bonds INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS buddy_likes (
+    user_id TEXT NOT NULL,
+    buddy_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, buddy_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_likes_buddy ON buddy_likes(buddy_id)`,
+  `CREATE TABLE IF NOT EXISTS buddy_reviews (
+    id TEXT PRIMARY KEY,
+    buddy_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    rating INTEGER NOT NULL,
+    text TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    report_count INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (buddy_id, user_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_reviews_buddy ON buddy_reviews(buddy_id, updated_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_reviews_user ON buddy_reviews(user_id)`,
+  `CREATE TABLE IF NOT EXISTS review_reports (
+    review_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (review_id, user_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS buddy_weekly (
+    week TEXT NOT NULL,
+    buddy_id TEXT NOT NULL,
+    chats INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (week, buddy_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_weekly_week ON buddy_weekly(week, chats DESC)`,
   `CREATE TABLE IF NOT EXISTS chat_memory (
     chat_id TEXT PRIMARY KEY,
     summary TEXT NOT NULL,

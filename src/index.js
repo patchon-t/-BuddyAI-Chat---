@@ -17,6 +17,10 @@ import {
 } from './economy.js';
 import { loadMemory, memorySection, updateMemory } from './memory.js';
 import { GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, loadSession, playGame, sessionView, startGame } from './arcade.js';
+import {
+  BIO_MAX, REVIEW_MAX, deleteReview, getLikeCounts, getMyLikes, getProfile, getProfileRow, getRatings, leaderboard,
+  listReportedReviews, listReviews, loadReview, reportReview, restoreReview, saveReview, toggleLike, updateProfile,
+} from './community.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
 import {
@@ -95,13 +99,35 @@ async function handleApi(request, env, url) {
   if (path === '/api/buddies' && method === 'GET') {
     const buddies = await listBuddies(db, env, user);
     const counts = await getChatCounts(db, buddies.map((b) => b.id));
-    const bonds = user ? await getBonds(db, user.id) : {};
+    const ids = buddies.map((b) => b.id);
+    const [bonds, likes, ratings, myLikes] = await Promise.all([
+      user ? getBonds(db, user.id) : {}, getLikeCounts(db, ids), getRatings(db, ids), getMyLikes(db, user?.id),
+    ]);
     return json({
       buddies: buddies.map((b) => {
         const chats = counts[b.id] || 0;
-        return { ...b, chats, badge: badgeFor(chats), next: b.mine ? nextBadge(chats) : undefined, bond: user ? bonds[b.id] || bondView(0) : undefined };
+        return {
+          ...b, chats, badge: badgeFor(chats), next: b.mine ? nextBadge(chats) : undefined, bond: user ? bonds[b.id] || bondView(0) : undefined,
+          likes: likes[b.id] || 0, liked: myLikes.has(b.id), rating: ratings[b.id] || null,
+        };
       }),
     });
+  }
+
+  // ---------- เฟส 8: ชุมชน (ดูได้โดยไม่ต้องล็อกอิน) ----------
+  const loader = (id) => getBuddy(db, env, user, id);
+  const profileMatch = path.match(/^\/api\/users\/([a-zA-Z0-9_]{3,20})$/);
+  if (profileMatch && method === 'GET') {
+    const profile = await getProfile(db, user, profileMatch[1], loader);
+    if (!profile) throw httpError(404, 'ไม่พบผู้ใช้นี้');
+    return json({ profile });
+  }
+  if (path === '/api/leaderboard' && method === 'GET') return json(await leaderboard(db, loader));
+  const socialMatch = path.match(/^\/api\/buddies\/([a-z0-9_]{2,40})\/(reviews|like)$/);
+  if (socialMatch && socialMatch[2] === 'reviews' && method === 'GET') {
+    const buddy = await loader(socialMatch[1]);
+    if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+    return json({ ...(await listReviews(db, user, buddy, isAdmin(env, user))), reviewMax: REVIEW_MAX });
   }
 
   // ตารางระดับความสนิทและรางวัล (ให้หน้าเว็บแสดงคำอธิบาย)
@@ -122,12 +148,58 @@ async function handleApi(request, env, url) {
       if (d.length < 1 || d.length > 40) throw httpError(400, 'ชื่อที่ใช้ในเรื่องต้องยาว 1–40 ตัวอักษร');
       await db.prepare('UPDATE users SET display_name = ? WHERE id = ?').bind(d, user.id).run();
     }
+    if (body.username !== undefined) {
+      const u = String(body.username).trim();
+      if (!/^[a-zA-Z0-9_]{3,20}$/.test(u)) throw httpError(400, 'ชื่อผู้ใช้ต้องเป็นภาษาอังกฤษ ตัวเลข หรือ _ ยาว 3–20 ตัว');
+      const taken = await db.prepare('SELECT id FROM users WHERE username = ?').bind(u).first();
+      if (taken && taken.id !== user.id) throw httpError(409, 'ชื่อผู้ใช้นี้มีคนใช้แล้ว');
+      await db.prepare('UPDATE users SET username = ? WHERE id = ?').bind(u, user.id).run();
+    }
     if (body.level !== undefined) {
       const lv = Number(body.level);
       if (!LEVELS[lv]) throw httpError(400, 'ระดับการคุยไม่ถูกต้อง');
       await db.prepare('UPDATE users SET level = ? WHERE id = ?').bind(lv, user.id).run();
     }
     return json({ user: await userView(db, user.id) });
+  }
+
+  if (path === '/api/me/profile' && method === 'GET') {
+    return json({ profile: await getProfileRow(db, user.id), bioMax: BIO_MAX });
+  }
+  if (path === '/api/me/profile' && method === 'PATCH') {
+    return json({ profile: await updateProfile(db, env, user, await readJson(request)) });
+  }
+
+  // ถูกใจ / รีวิวบัดดี้
+  if (socialMatch && method === 'POST') {
+    const buddy = await loader(socialMatch[1]);
+    if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+    if (socialMatch[2] === 'like') return json(await toggleLike(db, user, buddy));
+    await saveReview(db, env, user, buddy, await readJson(request));
+    return json({ ...(await listReviews(db, user, buddy, isAdmin(env, user))), reviewMax: REVIEW_MAX });
+  }
+  const reviewMatch = path.match(/^\/api\/reviews\/([a-f0-9]{24})(\/report|\/restore)?$/);
+  if (reviewMatch) {
+    const review = await loadReview(db, reviewMatch[1]);
+    if (!review) throw httpError(404, 'ไม่พบรีวิวนี้');
+    const action = reviewMatch[2];
+    if (!action && method === 'DELETE') {
+      const buddy = await getBuddy(db, env, user, review.buddy_id);
+      const allowed = review.user_id === user.id || isAdmin(env, user) || (buddy?.creatorId && buddy.creatorId === user.id);
+      if (!allowed) throw httpError(403, 'ลบได้เฉพาะรีวิวของตัวเอง หรือรีวิวในบัดดี้ที่คุณปั้น');
+      await deleteReview(db, review.id);
+      return json({ ok: true });
+    }
+    if (action === '/report' && method === 'POST') {
+      const body = await readJson(request);
+      await reportReview(db, user, review, body.reason);
+      return json({ ok: true });
+    }
+    if (action === '/restore' && method === 'POST') {
+      if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+      await restoreReview(db, review.id);
+      return json({ ok: true });
+    }
   }
 
   if (path === '/api/me/password' && method === 'POST') {
@@ -241,7 +313,7 @@ async function handleApi(request, env, url) {
 
   if (path === '/api/admin/reports' && method === 'GET') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
-    return json({ reports: await listReports(db) });
+    return json({ reports: await listReports(db), reviews: await listReportedReviews(db) });
   }
   const statusMatch = path.match(/^\/api\/admin\/buddies\/(b_[a-f0-9]{24})\/status$/);
   if (statusMatch && method === 'POST') {
