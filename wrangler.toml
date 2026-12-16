@@ -5,6 +5,10 @@ compatibility_date = "2026-12-01"
 # เก็บตัวแปรที่ตั้งในหน้า Cloudflare ไว้ ไม่ลบทิ้งทุกครั้งที่ deploy โค้ดใหม่
 keep_vars = true
 
+# เก็บ log ของ Worker (รวม error 500) ให้ดูได้ในหน้า Cloudflare: Workers > buddyai-chat > Logs
+[observability]
+enabled = true
+
 # หน้าเว็บในโฟลเดอร์ public — ส่วน /api/* ให้ Worker ตอบก่อน
 [assets]
 directory = "./public"
