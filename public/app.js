@@ -92,6 +92,12 @@ function rich(text) {
     .replace(/\n/g, '<br>');
 }
 
+// แท็ก [rel ±N] บรรทัดแรกของคำตอบบัดดี้ = ค่าความสัมพันธ์ที่เปลี่ยน แสดงเป็นป้ายแทน
+function splitRel(content) {
+  const m = String(content || '').match(/^\s*\[rel\s*([+-]?\d+)\][ \t]*\n?/i);
+  return m ? { rel: Number(m[1]), text: content.slice(m[0].length) } : { rel: 0, text: content };
+}
+
 let toastTimer;
 function toast(msg) {
   const t = $('#toast');
@@ -577,7 +583,9 @@ function renderMessages(extraHtml = '') {
   let html = buddy.scene ? `<div class="scene"><span class="scene-label">ฉากเปิด</span>${esc(fillVars(buddy.scene, buddy.name))}</div>` : '';
   msgs.forEach((m, i) => {
     if (m.role === 'assistant') {
-      html += `<div class="msg bot">${av}<div class="bubble">${rich(fillVars(m.content, buddy.name))}</div></div>`;
+      const { rel, text } = splitRel(m.content);
+      const chip = rel ? `<span class="rel-chip ${rel > 0 ? 'up' : 'down'}${i === lastIdx ? ' new' : ''}">${ic('heart')}ความสัมพันธ์ ${rel > 0 ? '+' : ''}${rel}</span>` : '';
+      html += `<div class="msg bot">${av}<div class="msg-col">${chip}<div class="bubble">${rich(fillVars(text, buddy.name))}</div></div></div>`;
       if (i === lastIdx && i > 0 && !sending) {
         html += `<div class="msg-tools"><button type="button" data-act="regen">${ic('refresh')}ตอบใหม่</button></div>`;
       }

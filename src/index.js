@@ -5,7 +5,7 @@ import {
 } from './lab.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote } from './prompt.js';
 import { activeModel, chatWithFallback, configuredProviders } from './providers.js';
-import { check, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, stripTimeSkip } from './format.js';
+import { REL_MAX, check, extractRel, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, stripTimeSkip } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
 import {
   BOND_LEVELS, BADGES, COUNT_PER_WINDOW, addBond, badgeFor, bondPromptSection, bondView, countChat, getBond, getBonds,
@@ -428,14 +428,12 @@ async function handleApi(request, env, url) {
       await enforceDailyLimit(db, env, user.id);
       await db.prepare('INSERT INTO messages (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)')
         .bind(chatId, 'user', text, now()).run();
-      // ให้แต้มความสนิทไปพร้อมกับสร้างคำตอบ (ไม่ต้องรอกัน)
-      const [out, delta, count] = await Promise.all([
-        replyAndSave(db, env, user, buddy, chatId),
-        scoreMessage(env, buddy.name, text),
+      // บัดดี้ให้ค่าความสัมพันธ์เองในคำตอบ [rel ±N] (ถ้าไม่มีค่อยให้ตัวประเมินแยกคิดแทน)
+      const [out, count] = await Promise.all([
+        replyAndSave(db, env, user, buddy, chatId, { scoreText: text }),
         countChat(db, user, buddy).catch((e) => { console.error(e); return { counted: false }; }),
       ]);
-      const bond = await addBond(db, user.id, buddy.id, delta);
-      return json({ ...out, bond, count });
+      return json({ ...out, count });
     }
 
     // ให้ของขวัญบัดดี้: หักเหรียญ เพิ่มความสนิท แล้วบัดดี้ตอบรับในบท
@@ -453,16 +451,19 @@ async function handleApi(request, env, url) {
     }
 
     if (action === '/regenerate' && method === 'POST') {
-      const last = await db.prepare('SELECT id, role FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 2').bind(chatId).all();
+      const last = await db.prepare('SELECT id, role, content FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 2').bind(chatId).all();
       const [newest, before] = last.results;
+      // คงค่าความสัมพันธ์ของคำตอบเดิมไว้ (สุ่มใหม่ไม่ได้แต้มเพิ่ม)
+      let keepRel = 0;
       // ตอบใหม่ได้เฉพาะคำตอบล่าสุดของบัดดี้ (ไม่ใช่คำทักแรก) หรือเมื่อข้อความล่าสุดเป็นของผู้ใช้ที่ยังไม่มีคำตอบ
       if (newest?.role === 'assistant' && before) {
+        keepRel = extractRel(newest.content).rel || 0;
         await db.prepare('DELETE FROM messages WHERE id = ?').bind(newest.id).run();
       } else if (newest?.role !== 'user') {
         throw httpError(400, 'ยังไม่มีคำตอบให้สุ่มใหม่');
       }
       await enforceDailyLimit(db, env, user.id);
-      return json(await replyAndSave(db, env, user, buddy, chatId));
+      return json(await replyAndSave(db, env, user, buddy, chatId, { keepRel }));
     }
   }
 
@@ -471,7 +472,7 @@ async function handleApi(request, env, url) {
 
 /* ---------- สร้างคำตอบของบัดดี้ ---------- */
 
-async function replyAndSave(db, env, user, buddy, chatId) {
+async function replyAndSave(db, env, user, buddy, chatId, opts = {}) {
   const { results } = await db
     .prepare('SELECT role, content FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT ?')
     .bind(chatId, MAX_HISTORY)
@@ -482,20 +483,36 @@ async function replyAndSave(db, env, user, buddy, chatId) {
   custom.bond = bondPromptSection(await getBond(db, user.id, buddy.id), userName);
   custom.memory = memorySection((await loadMemory(db, chatId)).summary, buddy.name, userName);
   const reply = await generateReply(env, buddy, userName, user.level, history, results.length === MAX_HISTORY, custom);
+  // ค่าความสัมพันธ์: เก็บเป็นแท็กบรรทัดแรกของข้อความ หน้าเว็บแสดงเป็นป้ายเหนือคำตอบ
+  let bond;
+  let shown = opts.keepRel || 0;
+  if (opts.scoreText != null) {
+    const delta = reply.rel ?? await scoreMessage(env, buddy.name, opts.scoreText);
+    bond = await addBond(db, user.id, buddy.id, delta, REL_MAX);
+    shown = bond.delta;
+  }
   const t = now();
   await db.batch([
     db.prepare('INSERT INTO messages (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)')
-      .bind(chatId, 'assistant', reply.text, t),
+      .bind(chatId, 'assistant', relTag(shown) + reply.text, t),
     db.prepare('UPDATE chats SET preview = ?, updated_at = ? WHERE id = ?').bind(preview(reply.text), t, chatId),
   ]);
   // สรุปข้อความเก่าเป็นความจำระยะยาว (พลาดได้ ไม่กระทบคำตอบ)
   await updateMemory(db, env, chatId, buddy, userName, MAX_HISTORY).catch((e) => console.error('memory', e));
-  return { reply: reply.text, provider: reply.provider, model: reply.model, chat: await chatWithMessages(db, chatId) };
+  const out = { reply: reply.text, rel: shown, provider: reply.provider, model: reply.model, chat: await chatWithMessages(db, chatId) };
+  if (bond) out.bond = bond;
+  return out;
 }
 
 export async function generateReply(env, buddy, userName, level, history, truncated = false, custom = {}) {
   const fill = (t) => fillVars(t, userName, buddy.name);
   const messages = history.map((m) => ({ role: m.role, content: m.role === 'assistant' ? fill(m.content) : m.content }));
+  let rel = null;
+  const pull = (raw) => {
+    const x = extractRel(normalize(raw, buddy.name));
+    if (rel === null) rel = x.rel;
+    return x.text;
+  };
 
   // แชทยาวจนตัดข้อความเก่าออก: ใส่คำทักแรกไว้ให้ AI ยังจำจุดเริ่มเรื่องได้
   if (truncated || messages[0]?.role !== 'assistant') messages.unshift({ role: 'assistant', content: fill(buddy.firstMessage) });
@@ -509,7 +526,7 @@ export async function generateReply(env, buddy, userName, level, history, trunca
 
   const system = buildSystemPrompt(buddy, userName, level, custom);
   let result = await chatWithFallback(env, system, messages);
-  let text = normalize(result.text, buddy.name);
+  let text = pull(result.text);
 
   // หลุดบท ข้ามเวลาเอง หรือสั้นเกินไป: ขอคำตอบใหม่ 1 ครั้ง
   const userText = history[history.length - 1]?.role === 'user' ? history[history.length - 1].content : '';
@@ -524,7 +541,7 @@ export async function generateReply(env, buddy, userName, level, history, trunca
     try {
       const retryMessages = messages.slice(0, -1).concat({ ...last, content: last.content + retryNote(buddy, userName, reason) });
       const again = await chatWithFallback(env, system, retryMessages);
-      const candidate = normalize(again.text, buddy.name);
+      const candidate = pull(again.text);
       const left = problem(candidate);
       const better = !left || (reason !== 'short' && left === 'short');
       if (better) { result = again; text = candidate; }
@@ -538,14 +555,14 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   if (!check(text).ok && !isSafetyMessage(text)) {
     try {
       const fixed = await chatWithFallback(env, repairPrompt(buddy, userName), [{ role: 'user', content: text }], { temperature: 0.2 });
-      const candidate = normalize(fixed.text, buddy.name);
+      const candidate = extractRel(normalize(fixed.text, buddy.name)).text;
       if (check(candidate).ok) text = candidate;
     } catch {
       // ใช้ตัวซ่อมด้านล่างแทน
     }
     if (!check(text).ok) text = forceFormat(text, buddy.name);
   }
-  return { text, provider: result.provider, model: result.model };
+  return { text, rel, provider: result.provider, model: result.model };
 }
 
 // คำสั่งเพิ่มเติม: Prompt หลัก + Prompt ของบัดดี้ (จากฟอร์ม Buddy Lab และ/หรือจากหน้าตั้งค่าของผู้พัฒนา)
@@ -591,7 +608,7 @@ async function chatWithMessages(db, chatId) {
 }
 
 function preview(text) {
-  return String(text).replace(/[*"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return String(text).replace(/^\s*\[[^\]\n]*\][ \t]*$/gm, '').replace(/[*"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
 async function readJson(request) {

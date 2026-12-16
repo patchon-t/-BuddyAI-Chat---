@@ -53,6 +53,19 @@ export function check(text) {
   return { ok: lines.length > 0 && actions > 0 && stray === 0 && !unbalanced, actions, stray, unbalanced };
 }
 
+// แท็กค่าความสัมพันธ์ที่ AI ใส่ไว้บรรทัดแรก เช่น [rel +3] ดึงออกจากข้อความแล้วคืนเป็นตัวเลข (±REL_MAX)
+export const REL_MAX = 5;
+const REL_LINE = /^[ \t]*\[\s*(?:rel|relationship|ความสัมพันธ์)\s*[:：]?\s*([+-]?\s*\d+)\s*\][ \t]*$/gim;
+export function extractRel(text) {
+  let rel = null;
+  const out = String(text || '').replace(REL_LINE, (_, n) => {
+    if (rel === null) rel = Math.max(-REL_MAX, Math.min(REL_MAX, Number(n.replace(/\s/g, '')) || 0));
+    return '';
+  });
+  return { rel, text: out.split('\n').filter((l) => l.trim()).join('\n') };
+}
+export const relTag = (n) => (n ? `[rel ${n > 0 ? '+' : ''}${n}]\n` : '');
+
 export const isSafetyMessage = (text) => SAFETY.test(text);
 
 // คำตอบที่หลุดบท: พูดเหมือน AI หรือผู้ช่วย
