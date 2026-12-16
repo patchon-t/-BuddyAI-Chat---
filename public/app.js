@@ -34,8 +34,8 @@ let afterLogin = null;  // งานที่รอทำหลังล็อ�
 let authMode = 'login';
 let googleLogin = false;
 let googleMissing = [];
-let adsCfg = null;
-let donateCfg = null;       // ค่าบริจาคพร้อมเพย์จาก /api/status (null = ปิด)          // ค่าโฆษณาแลกเหรียญจาก /api/status (null = ปิด)
+let adsCfg = null;          // ค่าโฆษณาแลกเหรียญจาก /api/status (null = ปิด)
+let donateCfg = null;       // ค่าสนับสนุน AI ผ่านพร้อมเพย์จาก /api/status (null = ปิด)
 
 /* ---------- ข้อมูลในเครื่อง (แค่สถานะหน้าแจ้งเตือน) ---------- */
 function loadLocal() {
