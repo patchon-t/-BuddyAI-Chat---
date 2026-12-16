@@ -84,7 +84,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .brand h1 { font-family: var(--f-display); font-weight: 700; font-size: 25px; margin: 0; line-height: 1.1; }
 .brand h1 em { font-style: normal; color: #ff6b4a; }
 .brand p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
-.brand-mark { width: 44px; height: 44px; flex: none; display: block; filter: drop-shadow(0 6px 10px rgba(30, 35, 80, .3)); }
+.brand-mark { width: 44px; height: 44px; flex: none; display: block; border-radius: 11px; box-shadow: 0 6px 14px -6px rgba(30, 35, 80, .5); }
 .page-title { font-family: var(--f-display); font-weight: 700; font-size: 25px; margin: 0; line-height: 1.15; display: flex; align-items: baseline; gap: 10px; }
 .no { display: none; }
 .level-pill {
