@@ -197,6 +197,19 @@ input, textarea, select { font: inherit; color: inherit; }
 .level-opt[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .fine { color: var(--muted); font-size: 12px; text-align: center; margin-top: 22px; }
 .fine a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.support-cta {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 14px; padding: 11px 14px;
+  border-radius: 16px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--card)); color: var(--ink-2); font: inherit; text-align: left; cursor: pointer;
+}
+.support-cta > .ico:first-child { color: var(--accent); flex: none; }
+.support-cta span { flex: 1; min-width: 0; }
+.support-cta b { display: block; color: var(--ink); font-size: 14px; }
+.support-cta small { display: block; color: var(--muted); font-size: 12px; }
+.support-cta .chev { transform: rotate(180deg); color: var(--muted); flex: none; }
+.support-cta:hover { border-color: var(--accent); }
+.donate-panel.flash { animation: donate-flash 1.4s ease-out; }
+@keyframes donate-flash { 0%, 30% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .donate-amounts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .donate-amounts button { flex: 1 1 auto; padding: 9px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--field); color: var(--ink-2); font: inherit; font-size: 14px; cursor: pointer; }
 .donate-amounts button.active { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); font-weight: 600; }

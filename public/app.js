@@ -35,7 +35,7 @@ let authMode = 'login';
 let googleLogin = false;
 let googleMissing = [];
 let adsCfg = null;          // ค่าโฆษณาแลกเหรียญจาก /api/status (null = ปิด)
-let donateCfg = null;       // ค่าสนับสนุน AI ผ่านพร้อมเพย์จาก /api/status (null = ปิด)
+let donateCfg = null;       // ค่าสนับสนุนค่า AI ผ่านพร้อมเพย์จาก /api/status (null = ปิด)
 
 /* ---------- ข้อมูลในเครื่อง (แค่สถานะหน้าแจ้งเตือน) ---------- */
 function loadLocal() {
@@ -1280,8 +1280,10 @@ async function openCheckin() {
 let donateAmount = 0;
 function setupDonate() {
   const panel = $('#donate-panel');
+  $('#support-cta').hidden = !donateCfg;
   if (!donateCfg) { panel.hidden = true; return; }
   panel.hidden = false;
+  $('#support-cta').addEventListener('click', openSupport);
   donateAmount = donateCfg.amounts[1] || donateCfg.amounts[0] || 0;
   const opts = [...donateCfg.amounts, 0];
   $('#donate-amounts').innerHTML = opts.map((a) =>
@@ -1294,6 +1296,18 @@ function setupDonate() {
   });
   $('#donate-save').addEventListener('click', saveDonateQr);
   renderDonate();
+}
+
+// จากหน้าหลัก: ไปหน้าตั้งค่าแล้วเลื่อนไปที่กล่องสนับสนุน
+function openSupport() {
+  show('settings');
+  const panel = $('#donate-panel');
+  requestAnimationFrame(() => {
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    panel.classList.remove('flash');
+    void panel.offsetWidth;
+    panel.classList.add('flash');
+  });
 }
 
 function renderDonate() {
