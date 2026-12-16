@@ -804,6 +804,8 @@ mark.emph {
   background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600;
 }
 .msg-menu button:hover, .msg-menu button:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
+.msg-menu button.danger-text { color: var(--bad); }
+.msg-menu button.danger-text:hover, .msg-menu button.danger-text:focus-visible { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
 .msg-menu .ico { width: 16px; height: 16px; }
 @keyframes menu-pop { from { opacity: 0; transform: scale(.9) translateY(4px); } }
 @media (prefers-reduced-motion: reduce) { .bubble[data-msg], .msg-menu { transition: none; animation: none; } }

@@ -712,7 +712,8 @@ function openMsgMenu(bubble, x, y) {
   menu.setAttribute('role', 'menu');
   menu.innerHTML = `
     <button type="button" role="menuitem" data-menu="copy">${ic('doc')}คัดลอก</button>
-    ${m.id != null ? `<button type="button" role="menuitem" data-menu="edit">${ic('pen')}แก้ไข</button>` : ''}`;
+    ${m.id != null ? `<button type="button" role="menuitem" data-menu="edit">${ic('pen')}แก้ไข</button>
+      <button type="button" role="menuitem" data-menu="delete" class="danger-text">${ic('trash')}ลบ</button>` : ''}`;
   menu.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-menu]');
     if (!b) return;
@@ -724,6 +725,7 @@ function openMsgMenu(bubble, x, y) {
     }
     closeMsgMenu();
     if (act === 'edit') { editingMsg = i; renderMessages(); }
+    if (act === 'delete') deleteMessage(m);
   });
   document.body.appendChild(menu);
   // วางเมนูเหนือข้อความใกล้จุดที่กด แต่ไม่ให้ล้นจอ
@@ -778,6 +780,25 @@ function bindLongPress() {
     if ($('#msg-menu') && !e.target.closest('#msg-menu') && !e.target.closest('[data-msg]')) closeMsgMenu();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMsgMenu(); });
+}
+
+async function deleteMessage(m) {
+  if (!current || sending || m.id == null) return;
+  if (current.chat.messages.length <= 1) return toast('ลบข้อความสุดท้ายของแชทไม่ได้ ถ้าไม่อยากเก็บไว้ ลบทั้งแชทแทนได้');
+  if (!confirm('ลบข้อความนี้ไหม? ลบแล้วกู้คืนไม่ได้')) return;
+  try {
+    const data = await api(`/api/chats/${current.chat.id}/messages/${m.id}`, { method: 'DELETE' });
+    current.chat = data.chat;
+    const row = chats.find((c) => c.id === data.chat.id);
+    if (row) row.preview = data.chat.preview;
+    editingMsg = -1;
+    selectedMsg = -1;
+    renderMessages();
+    haptic(8);
+    toast('ลบข้อความแล้ว');
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function saveEdit(resend) {
