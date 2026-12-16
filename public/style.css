@@ -2,24 +2,24 @@
    ไอคอนเป็นเส้น SVG (sprite ใน index.html) ไม่ใช้อีโมจิแทนไอคอน */
 
 :root {
-  --paper: #f5f6fb;
-  --paper-2: #eceef7;
-  --card: #ffffff;
-  --field: #f7f8fc;
-  --ink: #1e2340;
-  --ink-2: #474d6e;
-  --muted: #7f84a3;
-  --line: #e4e7f2;
-  --line-2: #cfd4e7;
+  --paper: #12142a;
+  --paper-2: #1a1d38;
+  --card: #1f2343;
+  --field: #181b35;
+  --ink: #eef0ff;
+  --ink-2: #c7cae8;
+  --muted: #8e93ba;
+  --line: #2d3259;
+  --line-2: #3d4373;
   --accent: #ff6b4a;
   --on-accent: #ffffff;
-  --ochre: #e9a21f;
-  --ok: #1f9d6b;
-  --bad: #e5484d;
+  --ochre: #ffc24d;
+  --ok: #4fd39a;
+  --bad: #ff6b6b;
   --act: var(--muted);
-  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
-  --shadow: 0 14px 34px -16px rgba(30, 35, 64, .38);
-  --shadow-sm: 0 4px 14px -6px rgba(30, 35, 64, .22);
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --shadow: 0 14px 34px -16px rgba(0, 0, 0, .7);
+  --shadow-sm: 0 4px 14px -6px rgba(0, 0, 0, .5);
   --radius: 22px;
   --nav-h: 66px;
   --f-display: 'Mali', 'Anuphan', sans-serif;
@@ -27,19 +27,17 @@
   --f-mono: 'Anuphan', system-ui, sans-serif;
   font-family: var(--f-body);
   font-variant-numeric: tabular-nums;
-  color-scheme: light;
+  color-scheme: dark;
 }
 
-/* สีหลักเปลี่ยนตามระดับการคุย ระดับสูงสุดเป็นโหมดกลางคืน */
+/* ธีมมืดเสมอ สีหลักเปลี่ยนตามระดับการคุย ระดับสูงสุดพื้นออกโทนแดงเข้ม */
 body[data-level="1"] { --accent: #ff6b4a; }
-body[data-level="2"] { --accent: #ff7438; }
-body[data-level="3"] { --accent: #6a5cff; }
+body[data-level="2"] { --accent: #ff8a3d; }
+body[data-level="3"] { --accent: #8b7dff; }
 body[data-level="4"] {
-  --paper: #12142a; --paper-2: #1b1e3a; --card: #1f2343; --field: #181b35;
-  --ink: #eef0ff; --ink-2: #c7cae8; --muted: #8e93ba; --line: #2d3259; --line-2: #3d4373;
-  --accent: #ff4d6d; --ochre: #ffc24d; --ok: #4fd39a; --bad: #ff6b6b;
-  --shadow: 0 14px 34px -16px rgba(0, 0, 0, .7); --shadow-sm: 0 4px 14px -6px rgba(0, 0, 0, .5);
-  color-scheme: dark;
+  --paper: #170f1c; --paper-2: #21142a; --card: #2a1832; --field: #1d1224;
+  --line: #3d2547; --line-2: #55325f; --muted: #a58fb0;
+  --accent: #ff4d6d;
 }
 
 * { box-sizing: border-box; }
@@ -318,7 +316,7 @@ body[data-level="4"] .view-chat.active::after {
 
 /* หน้าต่างแนะนำบัดดี้ */
 .modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: end center; }
-.modal-backdrop { position: absolute; inset: 0; background: rgba(20, 23, 48, .5); backdrop-filter: blur(4px); }
+.modal-backdrop { position: absolute; inset: 0; background: rgba(5, 6, 15, .65); backdrop-filter: blur(4px); }
 .sheet {
   position: relative; width: 100%; max-width: 720px; max-height: 92dvh; overflow: hidden;
   background: var(--card); border-radius: 28px 28px 0 0; display: flex; flex-direction: column; animation: up .28s ease-out;
@@ -429,7 +427,7 @@ select.input { cursor: pointer; }
 select.input option { background: var(--card); color: var(--ink); }
 
 /* รูปจริงของบัดดี้ */
-.pimg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pimg { width: 100%; height: 100%; object-fit: cover; object-position: center top; display: block; }
 .badge {
   display: inline-flex; align-items: center; font-family: var(--f-mono); font-size: 11px; font-weight: 500;
   padding: 1px 9px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--paper); vertical-align: middle; line-height: 1.6;
@@ -648,3 +646,18 @@ select.input option { background: var(--card); color: var(--ink); }
 .pick-stat { color: var(--accent) !important; font-family: var(--f-mono); font-size: 11px !important; }
 .story-line { padding: 10px 14px; border-radius: 18px 6px 18px 18px; margin: 6px 0; line-height: 1.65; white-space: pre-wrap; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
 .story-line small { display: block; color: var(--muted); font-size: 11px; font-family: var(--f-mono); }
+
+/* บรรทัดสถานะที่ผู้สร้างกำหนด เช่น [วัน | เวลา | สถานที่] */
+.status-line { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 8px; }
+.status-line span {
+  font-size: 12px; line-height: 1.5; padding: 2px 10px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--field)); color: var(--ink-2);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.status-presets { margin-top: 8px; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-row .chip {
+  font-size: 12.5px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink-2); transition: border-color .15s, color .15s;
+}
+.chip-row .chip:hover { border-color: var(--accent); color: var(--ink); }

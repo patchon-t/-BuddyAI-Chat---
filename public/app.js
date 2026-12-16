@@ -9,7 +9,7 @@ const LOCAL_KEY = 'buddyai:v2';
 
 // ไอคอนเส้น (SVG sprite ใน index.html) ใช้แทนอีโมจิในส่วนติดต่อผู้ใช้
 const ic = (name, cls = '') => `<svg class="ico${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-const GAME_ICON = { mind: 'heart', ab: 'split', mystery: 'search', adventure: 'compass', letter: 'mail', riddle: 'puzzle', twenty: 'question', story: 'book', rps: 'scissors', quiz: 'bulb' };
+const GAME_ICON = { mind: 'heart', ab: 'split', mystery: 'search', adventure: 'compass', letter: 'mail', riddle: 'puzzle', twenty: 'question', story: 'book', together: 'moon', rps: 'scissors', quiz: 'bulb' };
 const GIFT_ICON = { flower: 'flower', cake: 'cake', gift: 'gift' };
 const BADGE_ICON = { verified: 'seal', exclusive: 'crown' };
 const RPS_ICON = { rock: 'rock', paper: 'paper', scissors: 'scissors' };
@@ -72,9 +72,17 @@ function fillVars(text, charName) {
   );
 }
 
-// *การกระทำ* เป็นตัวเอียง ส่วนที่เหลือเป็นคำพูด
+// [บรรทัดสถานะ] บรรทัดแรกเป็นแถบเล็ก *การกระทำ* เป็นตัวเอียง ส่วนที่เหลือเป็นคำพูด
 function rich(text) {
-  return text
+  let t = String(text || '');
+  let head = '';
+  const m = t.match(/^\s*\[([^\]\n]+)\][ \t]*\n?/);
+  if (m) {
+    const parts = m[1].split('|').map((x) => x.trim()).filter(Boolean);
+    head = `<span class="status-line">${parts.map((x) => `<span>${esc(x)}</span>`).join('')}</span>`;
+    t = t.slice(m[0].length);
+  }
+  return head + t
     .split(/(\*[^*]+\*)/g)
     .filter((p) => p !== '')
     .map((p) => (/^\*[^*]+\*$/.test(p)
@@ -110,7 +118,7 @@ function portrait(b, id = 'p') {
   const hair = b.gender === 'หญิง'
     ? `<path d="M58 98c0-30 18-50 42-50s42 20 42 50v62c-8 4-16 6-22 6V112H80v54c-6 0-14-2-22-6z" fill="#0d0a10" opacity=".85"/>`
     : `<path d="M64 92c0-24 16-40 36-40s36 16 36 40c-6-10-18-16-36-16s-30 6-36 16z" fill="#0d0a10" opacity=".85"/>`;
-  return `<svg viewBox="0 0 200 266" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(b.name)}">
+  return `<svg viewBox="0 0 200 266" preserveAspectRatio="xMidYMin slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(b.name)}">
     <defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
     <rect width="200" height="266" fill="url(#${gid})"/>
@@ -807,7 +815,7 @@ async function openEditor(id = null) {
   if (id) {
     try {
       const { buddy: d } = await api(`/api/lab/buddies/${id}`);
-      for (const k of ['name', 'emoji', 'gender', 'age', 'job', 'tagline', 'speechSelf', 'speechYou', 'speechStyle',
+      for (const k of ['name', 'emoji', 'gender', 'age', 'job', 'tagline', 'speechSelf', 'speechYou', 'speechStyle', 'statusLine',
         'publicInfo', 'personality', 'scene', 'firstMessage', 'creatorNote', 'systemPrompt']) {
         if (f.elements[k]) f.elements[k].value = d[k] ?? '';
       }
@@ -900,7 +908,7 @@ async function saveBuddy(e) {
   const body = {
     name: v('name'), emoji: v('emoji'), gender: v('gender'), age: Number(v('age')), job: v('job'),
     tags: v('tags'), tagline: v('tagline'), speechSelf: v('speechSelf'), speechYou: v('speechYou'),
-    speechStyle: v('speechStyle'), publicInfo: v('publicInfo'), personality: v('personality'), scene: v('scene'),
+    speechStyle: v('speechStyle'), statusLine: v('statusLine'), publicInfo: v('publicInfo'), personality: v('personality'), scene: v('scene'),
     firstMessage: v('firstMessage'), creatorNote: v('creatorNote'), systemPrompt: v('systemPrompt'),
     visibility: f.querySelector('[name=visibility]:checked').value,
     avatar: labAvatar,
@@ -1065,6 +1073,7 @@ function sendGift(id) {
 }
 
 let arcadeGames = null;
+let arcadeActivities = [];
 let gameSession = null;
 let gameBusy = false;
 
@@ -1073,10 +1082,11 @@ async function openArcade() {
   let hist = { sessions: [], stats: { total: { played: 0, won: 0 }, byGame: {} } };
   try {
     const [g, h] = await Promise.all([
-      arcadeGames ? { games: arcadeGames } : api('/api/arcade/games'),
+      arcadeGames ? { games: arcadeGames, activities: arcadeActivities } : api('/api/arcade/games'),
       api(`/api/arcade/sessions?buddyId=${encodeURIComponent(current.buddy.id)}`).catch(() => hist),
     ]);
     arcadeGames = g.games;
+    arcadeActivities = g.activities || [];
     hist = h;
   } catch (e) { return toast(e.message); }
   gameSession = null;
@@ -1139,6 +1149,11 @@ function startPaidGame(id) {
       <textarea id="letter-text" class="input" rows="5" maxlength="1000" placeholder="ถึง ${esc(current.buddy.name)}…"></textarea>
       <button class="btn btn-primary block" type="button" data-send-letter style="margin-top:8px">${ic('mail')}ส่งจดหมาย · ${g.price} เหรียญ</button></div>`);
   }
+  if (id === 'together') {
+    return gameArea(`<div class="game-box"><div class="game-title">${ic(GAME_ICON[g.id] || 'dice')}${esc(g.name)} <small>${coin(g.price)}</small></div>
+      <p class="hint">วันนี้อยากไปไหนกับ ${esc(current.buddy.name)} ดี</p>
+      <div class="pick-grid two">${arcadeActivities.map((a) => `<button class="pick" type="button" data-together="${esc(a.id)}">${esc(a.name)}</button>`).join('')}</div></div>`);
+  }
   runGame(() => api('/api/arcade/start', { method: 'POST', body: { buddyId: current.buddy.id, game: id } }));
 }
 
@@ -1166,7 +1181,7 @@ function playTurn(payload) {
   runGame(() => api(`/api/arcade/play/${gameSession.id}`, { method: 'POST', body: payload }));
 }
 
-const bubble = (text) => `<div class="game-line"><b>${esc(current.buddy.name)}:</b> ${esc(text)}</div>`;
+const bubble = (text) => `<div class="game-line"><b>${esc(current.buddy.name)}:</b> ${rich(text)}</div>`;
 
 function renderSession(s, locked = false) {
   const dis = locked || s.done ? 'disabled' : '';
@@ -1212,6 +1227,14 @@ function renderSession(s, locked = false) {
         <div class="pick-grid one">${s.current.choices.map((c, i) => `<button class="pick" type="button" data-gplay='{"choice":${i}}' ${dis}>${esc(c)}</button>`).join('')}</div>`;
     }
     if (s.done) html += `<div class="game-note">${ic('flag')}ตอนจบ</div>${bubble(s.ending)}` + endBox('จบการผจญภัย');
+  } else if (s.game === 'together') {
+    html = `<div class="game-note">${ic('moon')}${esc(s.activityName)}</div>` +
+      s.history.map((h, i) => `<div class="game-note">ช่วงที่ ${i + 1}</div>${bubble(h.scene)}<div class="game-note">→ คุณ: <b>${esc(h.pick)}</b></div>`).join('');
+    if (s.current) {
+      html += `<div class="game-note">ช่วงที่ ${s.step}/${s.total}</div>${bubble(s.current.scene)}
+        <div class="pick-grid one">${s.current.choices.map((c, i) => `<button class="pick" type="button" data-gplay='{"choice":${i}}' ${dis}>${esc(c)}</button>`).join('')}</div>`;
+    }
+    if (s.done) html += `<div class="game-note">${ic('heart')}ก่อนแยกกัน</div>${bubble(s.ending)}` + endBox('วันนี้ได้ใช้เวลาด้วยกันแล้ว');
   } else if (s.game === 'riddle') {
     html = bubble(s.riddle) +
       s.hints.map((h, i) => `<div class="game-note">${ic('bulb')}คำใบ้ ${i + 1}: ${esc(h)}</div>`).join('') +
@@ -1432,6 +1455,10 @@ function bindEvents() {
   });
   $('#editor-back').addEventListener('click', () => show('lab'));
   $('#lab-form').addEventListener('submit', saveBuddy);
+  $('#lab-form').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-status-preset]');
+    if (b) $('#f-statusLine').value = b.dataset.statusPreset;
+  });
   $('#lab-form').addEventListener('input', (e) => {
     if (e.target.dataset.caption !== undefined) labImages[Number(e.target.dataset.caption)].caption = e.target.value;
     else updateLabCounters();
@@ -1563,6 +1590,7 @@ function bindEvents() {
       if (!v) return toast('พิมพ์ก่อนนะ');
       playTurn({ [t.dataset.gsend]: v });
     } else if (t.dataset.start) startPaidGame(t.dataset.start);
+    else if (t.dataset.together) runGame(() => api('/api/arcade/start', { method: 'POST', body: { buddyId: current.buddy.id, game: 'together', activity: t.dataset.together } }));
     else if (t.dataset.gplay) playTurn(JSON.parse(t.dataset.gplay));
     else if (t.dataset.ask !== undefined) {
       const q = $('#mystery-q').value.trim();

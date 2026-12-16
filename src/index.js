@@ -16,7 +16,7 @@ import {
   playRps, quizQuestion,
 } from './economy.js';
 import { loadMemory, memorySection, updateMemory } from './memory.js';
-import { GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, listSessions, loadSession, playGame, sessionView, startGame } from './arcade.js';
+import { ACTIVITIES, GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, listSessions, loadSession, playGame, sessionView, startGame } from './arcade.js';
 import {
   BIO_MAX, REVIEW_MAX, deleteReview, getLikeCounts, getMyLikes, getProfile, getProfileRow, getRatings, leaderboard,
   listReportedReviews, listReviews, loadReview, reportReview, restoreReview, saveReview, toggleLike, updateProfile,
@@ -247,7 +247,7 @@ async function handleApi(request, env, url) {
 
   // ลานเกมบัดดี้: เกมเสียเหรียญ
   if (path === '/api/arcade/games' && method === 'GET') {
-    return json({ games: GAMES, perDay: GAMES_PER_DAY, letterMax: LETTER_MAX, mysteryQuestions: MYSTERY_QUESTIONS });
+    return json({ games: GAMES, activities: ACTIVITIES.map(({ id, name }) => ({ id, name })), perDay: GAMES_PER_DAY, letterMax: LETTER_MAX, mysteryQuestions: MYSTERY_QUESTIONS });
   }
   if (path === '/api/arcade/start' && method === 'POST') {
     const body = await readJson(request);

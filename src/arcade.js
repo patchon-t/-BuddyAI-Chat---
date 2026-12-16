@@ -15,7 +15,21 @@ export const GAMES = [
   { id: 'riddle', emoji: '🧩', name: 'ปริศนาคำทาย', price: 10, bond: 2, desc: 'บัดดี้ตั้งปริศนา ทายได้ 3 ครั้ง ผิดแล้วได้คำใบ้เพิ่ม' },
   { id: 'twenty', emoji: '🎭', name: 'ใบ้คำ 10 คำถาม', price: 20, bond: 3, desc: 'บัดดี้แอบคิดของไว้ 1 อย่าง ถามใช่/ไม่ใช่ได้ 10 ข้อ แล้วทาย' },
   { id: 'story', emoji: '📖', name: 'แต่งนิทานด้วยกัน', price: 20, bond: 2, desc: 'ผลัดกันแต่งเรื่องคนละท่อน 4 รอบ บัดดี้ปิดท้ายให้' },
+  { id: 'together', emoji: '🌙', name: 'ไปไหนด้วยกัน', price: 15, bond: 3, desc: 'เลือกกิจกรรม เดินเล่น กินข้าว กอดปลอบใจ แล้วใช้เวลาด้วยกัน 3 ช่วง' },
 ];
+
+// กิจกรรมของเกม "ไปไหนด้วยกัน" (โรแมนติกได้แค่ระดับ จับมือ กอด ซบไหล่)
+export const ACTIVITIES = [
+  { id: 'walk', name: 'เดินเล่นด้วยกัน', scene: 'เดินเล่นด้วยกันตอนเย็น ในสวนหรือริมถนนที่มีแสงไฟ' },
+  { id: 'eat', name: 'กินข้าวด้วยกัน', scene: 'ไปกินข้าวด้วยกันที่ร้านโปรดของบัดดี้' },
+  { id: 'cafe', name: 'นั่งคาเฟ่', scene: 'นั่งคาเฟ่เงียบๆ ด้วยกันตอนบ่าย' },
+  { id: 'cook', name: 'ทำอาหารด้วยกัน', scene: 'ช่วยกันทำอาหารในครัว' },
+  { id: 'hug', name: 'กอดปลอบใจ', scene: 'ผู้เล่นมีวันที่เหนื่อย บัดดี้อยู่ข้างๆ ปลอบใจและกอดให้กำลังใจ' },
+  { id: 'stars', name: 'นั่งดูดาว', scene: 'นั่งดูดาวด้วยกันบนดาดฟ้าหรือริมทะเล' },
+  { id: 'movie', name: 'ดูหนังด้วยกัน', scene: 'ดูหนังด้วยกัน แชร์ป๊อปคอร์นถังเดียวกัน' },
+  { id: 'rain', name: 'ติดฝนด้วยกัน', scene: 'ฝนตกหนักระหว่างทางกลับ ต้องหลบฝนหรือกางร่มคันเดียวกัน' },
+];
+export const TOGETHER_STEPS = 3;
 export const GAMES_PER_DAY = 30;      // เกมเสียเหรียญสูงสุดต่อวัน (กันโควตา AI หมด)
 export const MYSTERY_QUESTIONS = 5;
 export const ADVENTURE_STEPS = 4;
@@ -25,6 +39,8 @@ export const TWENTY_QUESTIONS = 10;
 export const TWENTY_GUESSES = 3;
 export const STORY_TURNS = 4;
 export const STORY_LINE_MAX = 300;
+
+const findActivity = (id) => ACTIVITIES.find((a) => a.id === id) || null;
 
 export function findGame(id) {
   return GAMES.find((g) => g.id === id) || null;
@@ -162,6 +178,36 @@ async function adventureStep(env, buddy, userName, state) {
     return { ending };
   }
   const choices = (Array.isArray(j.choices) ? j.choices : []).map((c) => str(c, 120)).filter(Boolean).slice(0, 3);
+  if (!str(j.scene) || choices.length < 2) throw new Error('ฉากไม่ครบ');
+  return { scene: str(j.scene, 1200), choices };
+}
+
+// เกม "ไปไหนด้วยกัน": ฉากละ 2-4 ประโยค ผู้เล่นเลือกว่าจะทำอะไร ครบ 3 ช่วงแล้วบัดดี้ปิดท้าย
+async function togetherStep(env, buddy, userName, st) {
+  const n = st.steps.length + 1;
+  const last = n > TOGETHER_STEPS;
+  const past = st.steps.map((x, i) => `ช่วงที่ ${i + 1}: ${x.scene}\n${userName} เลือก: ${x.choices[x.pick] ?? '-'}`).join('\n');
+  const j = await askJson(
+    env,
+    persona(buddy, userName),
+    `ตอนนี้คุณกับ ${userName} กำลัง "${st.name}" ด้วยกัน (${st.scene}) บรรยากาศอบอุ่น ใส่ใจกัน ` +
+      `ความใกล้ชิดทำได้แค่ จับมือ กอด ซบไหล่ ป้อนอาหาร หยอกกันเบาๆ\n` +
+      (past ? `ที่ผ่านมา:\n${past}\n` : '') +
+      (last
+        ? `เขียนช่วงปิดท้ายของวันนี้ 3-5 ประโยคด้วยน้ำเสียงของคุณ ใช้ *การกระทำ* และ "คำพูด" แล้วบอกความรู้สึกที่ได้ใช้เวลาด้วยกัน ตอบเป็น JSON เท่านั้น: {"ending":""}`
+        : `เขียนช่วงที่ ${n} (2-4 ประโยค ด้วยน้ำเสียงของคุณ ใช้ *การกระทำ* และ "คำพูด") ต่อจากที่ ${userName} เลือก ` +
+          `แล้วให้ ${userName} เลือกว่าจะทำอะไรต่อ 3 ทาง (สั้นๆ เป็นการกระทำของ ${userName} เช่น จับมือ ชวนคุย ซื้อขนมให้) ` +
+          `ตอบเป็น JSON เท่านั้น: {"scene":"","choices":["","",""]}`),
+    () => (last
+      ? { ending: `*${buddy.name}ยิ้มกว้างตอนต้องแยกกัน* "วันนี้สนุกมากเลยนะ ไว้มาด้วยกันอีกนะ"` }
+      : { scene: `*${buddy.name}หันมายิ้มให้ระหว่าง${st.name}* "ดีใจจังที่วันนี้ได้มาด้วยกัน"`, choices: ['ยิ้มตอบแล้วเดินเข้าไปใกล้ๆ', 'ชวนคุยเรื่องวันนี้', 'ยื่นมือไปจับมือ'] }),
+  );
+  if (last) {
+    const ending = str(j.ending, 1200);
+    if (!ending) throw new Error('ไม่มีตอนจบ');
+    return { ending };
+  }
+  const choices = list(j.choices, 3, 120);
   if (!str(j.scene) || choices.length < 2) throw new Error('ฉากไม่ครบ');
   return { scene: str(j.scene, 1200), choices };
 }
@@ -317,6 +363,12 @@ export function sessionView(s) {
       questionsLeft: TWENTY_QUESTIONS - st.qa.length, guessesLeft: TWENTY_GUESSES - st.guesses.length,
       ...(done ? { answer: st.secret, line: s.status === 'won' ? st.win : st.lose } : {}) };
   }
+  if (s.game === 'together') {
+    const cur = st.steps[st.steps.length - 1];
+    return { ...base, activity: st.activity, activityName: st.name, step: st.steps.length, total: TOGETHER_STEPS,
+      history: st.steps.filter((x) => x.pick != null).map((x) => ({ scene: x.scene, pick: x.choices[x.pick] })),
+      current: done ? null : { scene: cur.scene, choices: cur.choices }, ending: st.ending || null };
+  }
   if (s.game === 'story') {
     return { ...base, theme: st.theme, opening: st.opening, turns: st.turns, turn: st.turns.length + 1, total: STORY_TURNS,
       ending: st.ending || null, lineMax: STORY_LINE_MAX };
@@ -333,6 +385,8 @@ export async function startGame(db, env, user, buddy, gameId, body = {}) {
     letter = String(body.letter || '').trim().slice(0, LETTER_MAX);
     if (letter.length < 5) throw httpError(400, 'เขียนจดหมายอย่างน้อยสักหน่อยนะ');
   }
+  const activity = game.id === 'together' ? findActivity(body.activity) : null;
+  if (game.id === 'together' && !activity) throw httpError(400, 'เลือกกิจกรรมก่อน');
   await chargeGame(db, user.id, game);
   let state;
   try {
@@ -350,6 +404,9 @@ export async function startGame(db, env, user, buddy, gameId, body = {}) {
         () => `กาลครั้งหนึ่ง ในคืนที่ฝนตกพรำๆ มีเรื่องแปลกเกิดขึ้นเกี่ยวกับ${state.theme}...`,
       )).slice(0, 1200);
       if (!state.opening) throw new Error('ไม่มีตอนเปิด');
+    } else if (game.id === 'together') {
+      state = { activity: activity.id, name: activity.name, scene: activity.scene, steps: [] };
+      state.steps.push(await togetherStep(env, buddy, userName, state));
     } else if (game.id === 'adventure') {
       state = { theme: THEMES[crypto.getRandomValues(new Uint32Array(1))[0] % THEMES.length], steps: [] };
       state.steps.push(await adventureStep(env, buddy, userName, state));
@@ -429,6 +486,19 @@ export async function playGame(db, env, user, buddy, s, body = {}) {
     } catch {
       cur.pick = undefined;
       throw httpError(503, 'บัดดี้เล่าเรื่องต่อไม่ทัน ลองเลือกใหม่อีกครั้งนะ');
+    }
+  } else if (s.game === 'together') {
+    const cur = st.steps[st.steps.length - 1];
+    const pick = Number(body.choice);
+    if (!(pick >= 0 && pick < cur.choices.length)) throw httpError(400, 'เลือกก่อนว่าจะทำอะไร');
+    cur.pick = pick;
+    try {
+      const next = await togetherStep(env, buddy, userName, st);
+      if (next.ending) { st.ending = next.ending; s.status = 'won'; finished = game.bond; }
+      else st.steps.push(next);
+    } catch {
+      cur.pick = undefined;
+      throw httpError(503, 'บัดดี้คิดต่อไม่ทัน ลองเลือกใหม่อีกครั้งนะ');
     }
   } else if (s.game === 'riddle') {
     const guess = String(body.guess || '').trim().slice(0, 100);
