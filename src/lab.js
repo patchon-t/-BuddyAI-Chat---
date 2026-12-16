@@ -65,7 +65,7 @@ export function validateBuddy(body) {
 /* ---------- แปลงแถวในฐานข้อมูลเป็นบัดดี้ ---------- */
 const imgUrl = (id) => (id ? `/api/images/${id}` : null);
 
-function rowToBuddy(row, creatorName) {
+function rowToBuddy(row, creatorName, creatorDisplay = '') {
   const d = JSON.parse(row.data);
   const colors = COLORS[parseInt(row.id.slice(-2), 16) % COLORS.length];
   return {
@@ -73,6 +73,7 @@ function rowToBuddy(row, creatorName) {
     userMade: true,
     creatorId: row.creator_id,
     creator: creatorName || 'ผู้ปั้นบัดดี้',
+    creatorName: creatorDisplay || '',
     visibility: row.visibility,
     status: row.status,
     name: d.name,
@@ -109,7 +110,8 @@ export function publicBuddy(b, viewer) {
   return { ...rest, mine: !!(viewer && creatorId && viewer.id === creatorId) };
 }
 
-const SELECT = `SELECT b.*, u.username AS creator_name FROM buddies b LEFT JOIN users u ON u.id = b.creator_id`;
+const SELECT = `SELECT b.*, u.username AS creator_name, pr.public_name AS creator_display FROM buddies b
+  LEFT JOIN users u ON u.id = b.creator_id LEFT JOIN profiles pr ON pr.user_id = b.creator_id`;
 
 // หาบัดดี้ตาม id พร้อมตรวจสิทธิ์ดู: บัดดี้ส่วนตัวหรือถูกระงับ เห็นได้เฉพาะผู้ปั้นและผู้พัฒนา
 export async function getBuddy(db, env, user, id) {
@@ -120,7 +122,7 @@ export async function getBuddy(db, env, user, id) {
   if (!row) return null;
   const owner = user && row.creator_id === user.id;
   if (!owner && !isAdmin(env, user) && (row.visibility !== 'public' || row.status !== 'active')) return null;
-  return rowToBuddy(row, row.creator_name);
+  return rowToBuddy(row, row.creator_name, row.creator_display);
 }
 
 export async function listBuddies(db, env, user) {
@@ -128,7 +130,7 @@ export async function listBuddies(db, env, user) {
     .prepare(`${SELECT} WHERE (b.visibility = 'public' AND b.status = 'active') OR b.creator_id = ? ORDER BY b.updated_at DESC LIMIT 300`)
     .bind(user?.id || '')
     .all();
-  const made = results.map((r) => publicBuddy(rowToBuddy(r, r.creator_name), user));
+  const made = results.map((r) => publicBuddy(rowToBuddy(r, r.creator_name, r.creator_display), user));
   return [...BUDDIES.map((b) => publicBuddy({ ...b, gallery: b.gallery.map((c) => ({ caption: c })) }, user)), ...made];
 }
 

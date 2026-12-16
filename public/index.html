@@ -110,8 +110,9 @@
       </div>
       <div class="search">
         <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
-        <input id="search" type="search" placeholder="ค้นหาบัดดี้ ชื่อ แท็ก หรืออาชีพ…" autocomplete="off">
+        <input id="search" type="search" placeholder="ค้นหาบัดดี้ หรือชื่อผู้ใช้…" autocomplete="off">
       </div>
+      <div id="user-results" hidden></div>
       <h2 class="section-title">ลานบัดดี้<span class="sub">เลือกคนที่อยากคุยด้วยวันนี้</span></h2>
       <div class="sort-tabs" id="sort-tabs" role="tablist">
         <button type="button" class="active" data-sort="all">ทั้งหมด</button>
@@ -248,7 +249,10 @@
           <p class="muted" style="margin:0">@<span id="acc-username"></span> <span id="acc-google" hidden>· เชื่อมกับ Google</span></p>
         </div>
         <div class="panel" id="profile-panel">
-          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>โปรไฟล์สาธารณะ <small>(คนอื่นเห็นแค่ @ชื่อผู้ใช้ ไอคอน และคำแนะนำตัว ไม่เห็นชื่อในเรื่อง)</small></div>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>โปรไฟล์สาธารณะ <small>(คนอื่นเห็นชื่อที่แสดง @ชื่อผู้ใช้ ไอคอน และคำแนะนำตัว ไม่เห็นชื่อในเรื่อง)</small></div>
+          <label class="field-label" for="pf-name">ชื่อที่แสดง <small>(ภาษาอะไรก็ได้ คนอื่นค้นหาคุณจากชื่อนี้ได้)</small></label>
+          <input id="pf-name" class="input" maxlength="30" placeholder="เช่น มิวมิว นักปั้นสายหวาน">
+          <label class="field-label" for="pf-username">ชื่อผู้ใช้ <small>(@ไอดี สำหรับลิงก์โปรไฟล์ ใช้อังกฤษ/ตัวเลข/_)</small></label>
           <div class="profile-edit">
             <input id="pf-emoji" class="input emoji-input" maxlength="4" aria-label="ไอคอนโปรไฟล์ (อีโมจิ)">
             <input id="pf-username" class="input" maxlength="20" aria-label="ชื่อผู้ใช้" placeholder="ชื่อผู้ใช้ (อังกฤษ/ตัวเลข/_)">
@@ -262,8 +266,12 @@
           </div>
         </div>
         <div class="panel">
-          <label class="field-label" for="user-name">ชื่อของคุณในเรื่อง <small>(ใช้แทน {{user}})</small></label>
+          <label class="field-label" for="user-name">ชื่อของคุณในเรื่อง <small>(ใช้แทน {{user}} เมื่อไม่ได้เลือกตัวตน)</small></label>
           <input id="user-name" class="input" maxlength="40" placeholder="เช่น มิว">
+        </div>
+        <div class="panel" id="persona-panel">
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>ตัวตนของฉัน <small>(สร้างได้ 3 ตัว เลือกใช้ทีละตัว บัดดี้จะรู้จักคุณตามตัวตนที่เลือก)</small></div>
+          <div id="persona-list"></div>
         </div>
         <div class="panel">
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>ระดับการคุย <small>(ใช้กับบัดดี้ทุกตัว)</small></div>
@@ -361,6 +369,7 @@
       <div class="chat-scroll" id="chat-scroll">
         <div id="chat-messages" class="messages"></div>
       </div>
+      <div class="persona-bar"><button type="button" class="persona-chip" id="persona-chip"></button></div>
       <form class="composer" id="composer">
         <button class="icon-btn star-btn" id="insert-action" type="button" title="แทรก *การกระทำ*" aria-label="แทรกการกระทำ"><svg class="ico" aria-hidden="true"><use href="#i-asterisk"/></svg></button>
         <textarea id="input" rows="1" placeholder="พิมพ์คำพูด หรือ *การกระทำ*" maxlength="2000"></textarea>
@@ -381,8 +390,8 @@
     <div class="modal-backdrop" data-close></div>
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="bm-name">
       <button class="icon-btn sheet-close" data-close type="button" aria-label="ปิด"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
-      <div class="sheet-hero" id="bm-hero"></div>
       <div class="sheet-body">
+        <div class="sheet-hero" id="bm-hero"></div>
         <h2><span id="bm-name"></span> <span class="badge" id="bm-badge" hidden></span></h2>
         <p class="meta" id="bm-meta"></p>
         <p class="tagline" id="bm-tagline"></p>

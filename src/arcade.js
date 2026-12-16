@@ -1,6 +1,7 @@
 // ลานเกมบัดดี้ (Buddy Arcade): เกมเสียเหรียญที่บัดดี้เป็นคนคุมเกมตามบุคลิกของตัวเอง
 // สถานะเกม (รวมคำตอบที่ซ่อนไว้) เก็บที่เซิร์ฟเวอร์ในตาราง arcade_sessions หน้าเว็บเห็นเฉพาะส่วนที่เปิดเผยได้
 import { now, newId } from './db.js';
+import { playerName } from './personas.js';
 import { chatWithFallback, configuredProviders } from './providers.js';
 import { addCoins, thaiDay } from './economy.js';
 
@@ -379,7 +380,7 @@ export function sessionView(s) {
 export async function startGame(db, env, user, buddy, gameId, body = {}) {
   const game = findGame(gameId);
   if (!game) throw httpError(400, 'ไม่พบเกมนี้');
-  const userName = user.display_name;
+  const userName = await playerName(db, user);
   let letter = '';
   if (game.id === 'letter') {
     letter = String(body.letter || '').trim().slice(0, LETTER_MAX);
@@ -438,7 +439,7 @@ export async function playGame(db, env, user, buddy, s, body = {}) {
   if (s.status !== 'playing') throw httpError(400, 'เกมนี้จบไปแล้ว');
   const game = findGame(s.game);
   const st = s.state;
-  const userName = user.display_name;
+  const userName = await playerName(db, user);
   let finished = 0;
 
   if (s.game === 'mind') {

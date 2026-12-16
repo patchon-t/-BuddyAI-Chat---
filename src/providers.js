@@ -40,33 +40,76 @@ export function configuredProviders(env) {
 }
 
 // ลองทีละเจ้า ถ้าเจ้าแรกล่ม/เกินโควตา ข้ามไปเจ้าถัดไปอัตโนมัติ
+// ถ้าข้อความยาวเกินที่เจ้านั้นรับได้ (เช่น Groq ฟรีจำกัด 8,000 token/นาที) จะตัดประวัติเก่าออกแล้วลองเจ้าเดิมใหม่
 export async function chatWithFallback(env, system, messages, opts = {}) {
   const providers = configuredProviders(env);
   const errors = [];
   for (const p of providers) {
     let model = discovered.get(p.id) || p.model;
-    try {
-      let text;
+    let msgs = messages;
+    let o = opts;
+    for (let attempt = 0; attempt < 4; attempt++) {
       try {
-        text = await callProvider(p, model, system, messages, opts);
+        let text;
+        try {
+          text = await callProvider(p, model, system, msgs, o);
+        } catch (e) {
+          if (!e.modelMissing) throw e;
+          // โมเดลเดิมถูกยกเลิกแล้ว: ถามรายชื่อโมเดลจากเจ้านั้น แล้วเลือกตัวที่ยังใช้ได้
+          const next = await discoverModel(p, model);
+          if (!next) throw e;
+          discovered.set(p.id, next);
+          model = next;
+          text = await callProvider(p, model, system, msgs, o);
+        }
+        if (text && text.trim()) return { text: text.trim(), provider: p.id, model, trimmed: messages.length - msgs.length };
+        errors.push(`${p.name}: ตอบกลับว่างเปล่า`);
+        break;
       } catch (e) {
-        if (!e.modelMissing) throw e;
-        // โมเดลเดิมถูกยกเลิกแล้ว: ถามรายชื่อโมเดลจากเจ้านั้น แล้วเลือกตัวที่ยังใช้ได้
-        const next = await discoverModel(p, model);
-        if (!next) throw e;
-        discovered.set(p.id, next);
-        model = next;
-        text = await callProvider(p, model, system, messages, opts);
+        const smaller = e.tooLarge ? shrink(msgs, o, e) : null;
+        if (smaller) { msgs = smaller.messages; o = smaller.opts; continue; }
+        errors.push(`${p.name}: ${e.message}`);
+        break;
       }
-      if (text && text.trim()) return { text: text.trim(), provider: p.id, model };
-      errors.push(`${p.name}: ตอบกลับว่างเปล่า`);
-    } catch (e) {
-      errors.push(`${p.name}: ${e.message}`);
     }
   }
-  const err = new Error('AI ทุกเจ้าตอบไม่ได้ตอนนี้ — ' + errors.join(' | '));
+  // รายละเอียด (อาจมีไอดีบัญชีของเจ้า AI) เก็บใน log ฝั่งเซิร์ฟเวอร์เท่านั้น ไม่ส่งให้ผู้ใช้เห็น
+  console.error('AI providers failed:', errors.join(' | '));
+  const err = new Error(providers.length
+    ? 'บัดดี้ตอบไม่ได้ชั่วคราว (AI ไม่ว่างหรือเกินโควตา) รอสักครู่แล้วลองใหม่อีกครั้งนะ'
+    : 'ยังไม่ได้ตั้งค่า AI');
   err.status = 502;
+  err.details = errors;
   throw err;
+}
+
+// ประมาณจำนวน token แบบเผื่อไว้ (ภาษาไทยกิน token เยอะ ราว 1 token ต่อ 1–2 ตัวอักษร)
+export function estimateTokens(text) {
+  const s = String(text || '');
+  const thai = (s.match(/[\u0E00-\u0E7F]/g) || []).length;
+  return Math.ceil(thai / 1.5 + (s.length - thai) / 3.5) + 4;
+}
+
+// ตัดข้อความเก่าออก (เก็บข้อความล่าสุดไว้เสมอ) และลดที่เผื่อคำตอบลง
+function shrink(messages, opts, e) {
+  const maxTokens = opts.maxTokens ?? 2048;
+  const nextMax = Math.max(700, Math.round(maxTokens * 0.6));
+  // ถ้าเจ้าบอกตัวเลขมา ("Limit 8000, Requested 8137") ตัดให้พอดีเลย ไม่งั้นตัดครึ่งหนึ่ง
+  let cut;
+  if (e.limit && e.requested) {
+    let over = e.requested - e.limit + 300 - (maxTokens - nextMax);
+    cut = 0;
+    while (over > 0 && cut < messages.length - 1) over -= estimateTokens(messages[cut++].content);
+  } else {
+    cut = Math.ceil((messages.length - 1) / 2);
+  }
+  if (cut <= 0 && nextMax === maxTokens) return null;
+  if (cut >= messages.length) cut = messages.length - 1;
+  let rest = messages.slice(Math.max(0, cut));
+  // บางเจ้าต้องให้ข้อความแรก (หลัง system) เป็นของผู้ใช้
+  while (rest.length > 1 && rest[0].role !== 'user') rest = rest.slice(1);
+  if (rest.length === messages.length && nextMax === maxTokens) return null;
+  return { messages: rest, opts: { ...opts, maxTokens: nextMax } };
 }
 
 export function activeModel(p) {
@@ -177,6 +220,11 @@ async function httpFailure(res) {
   else if (res.status === 401 || res.status === 403) msg = `key ไม่ถูกต้องหรือไม่มีสิทธิ์ (${res.status})`;
   const err = new Error(msg);
   err.status = res.status;
+  // ข้อความยาวเกินที่เจ้านั้นรับได้: 413, หรือ 400/429 ที่บอกว่า context/request ใหญ่เกิน
+  err.tooLarge = res.status === 413 ||
+    ((res.status === 400 || res.status === 429) && /too large|context.length|maximum context|reduce (the length|your message)|too many tokens|token limit/i.test(detail));
+  const lr = /Limit\s*(\d+),\s*Requested\s*(\d+)/i.exec(detail);
+  if (lr) { err.limit = +lr[1]; err.requested = +lr[2]; }
   err.modelMissing =
     (res.status === 404 || res.status === 400) &&
     /model_not_found|does not exist|not found|decommissioned|deprecated|no longer supported|is not supported for generateContent/i.test(detail);

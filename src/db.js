@@ -130,6 +130,7 @@ const SCHEMA = [
     bio TEXT NOT NULL DEFAULT '',
     emoji TEXT NOT NULL DEFAULT '🙂',
     show_bonds INTEGER NOT NULL DEFAULT 0,
+    public_name TEXT NOT NULL DEFAULT '',
     updated_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS buddy_likes (
@@ -167,6 +168,20 @@ const SCHEMA = [
     PRIMARY KEY (week, buddy_id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_weekly_week ON buddy_weekly(week, chats DESC)`,
+  `CREATE TABLE IF NOT EXISTS personas (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    gender TEXT NOT NULL DEFAULT '',
+    age INTEGER,
+    appearance TEXT NOT NULL DEFAULT '',
+    personality TEXT NOT NULL DEFAULT '',
+    about TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_personas_user ON personas(user_id)`,
   `CREATE TABLE IF NOT EXISTS announcements (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -201,6 +216,8 @@ export function ensureSchema(db) {
       await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
       // ฐานข้อมูลที่สร้างก่อนมีการล็อกอินด้วย Google: เพิ่มคอลัมน์ (ถ้ามีอยู่แล้วจะ error ซึ่งไม่เป็นไร)
       try { await db.prepare('ALTER TABLE users ADD COLUMN google_sub TEXT').run(); } catch {}
+      // ชื่อที่แสดงในโปรไฟล์สาธารณะ (แยกจาก @username)
+      try { await db.prepare("ALTER TABLE profiles ADD COLUMN public_name TEXT NOT NULL DEFAULT ''").run(); } catch {}
       await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
     })().catch((err) => {
       ready = null;

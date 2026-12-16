@@ -17,10 +17,8 @@ import {
 } from './economy.js';
 import { loadMemory, memorySection, updateMemory } from './memory.js';
 import { ACTIVITIES, GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, listSessions, loadSession, playGame, sessionView, startGame } from './arcade.js';
-import {
-  BIO_MAX, REVIEW_MAX, deleteReview, getLikeCounts, getMyLikes, getProfile, getProfileRow, getRatings, leaderboard,
-  listReportedReviews, listReviews, loadReview, reportReview, restoreReview, saveReview, toggleLike, updateProfile,
-} from './community.js';
+import { BIO_MAX, REVIEW_MAX, deleteReview, getLikeCounts, getMyLikes, getProfile, getProfileRow, getRatings, leaderboard, listReportedReviews, listReviews, loadReview, reportReview, restoreReview, saveReview, searchUsers, toggleLike, updateProfile } from './community.js';
+import { PERSONA_LIMITS, PERSONA_MAX, activatePersona, createPersona, deletePersona, getActivePersona, listPersonas, personaSection, playerName, updatePersona } from './personas.js';
 import { ANN_LIMITS, createAnnouncement, deleteAnnouncement, listActive, listAll, setAnnouncementActive } from './announce.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
@@ -122,6 +120,7 @@ async function handleApi(request, env, url) {
 
   // ---------- เฟส 8: ชุมชน (ดูได้โดยไม่ต้องล็อกอิน) ----------
   const loader = (id) => getBuddy(db, env, user, id);
+  if (path === '/api/users/search' && method === 'GET') return json({ users: await searchUsers(db, url.searchParams.get('q')) });
   const profileMatch = path.match(/^\/api\/users\/([a-zA-Z0-9_]{3,20})$/);
   if (profileMatch && method === 'GET') {
     const profile = await getProfile(db, user, profileMatch[1], loader);
@@ -302,6 +301,27 @@ async function handleApi(request, env, url) {
     return json({ ...out, bond, wallet: await getWallet(db, user.id) });
   }
 
+  // ---------- ตัวตนของผู้เล่น ----------
+  if (path === '/api/personas') {
+    if (method === 'GET') return json({ personas: await listPersonas(db, user.id), max: PERSONA_MAX, limits: PERSONA_LIMITS });
+    if (method === 'POST') {
+      await createPersona(db, user.id, await readJson(request));
+      return json({ personas: await listPersonas(db, user.id) }, 201);
+    }
+  }
+  if (path === '/api/personas/active' && method === 'POST') {
+    const body = await readJson(request);
+    await activatePersona(db, user.id, body.id || null);
+    return json({ personas: await listPersonas(db, user.id) });
+  }
+  const personaMatch = path.match(/^\/api\/personas\/([a-f0-9]{24})$/);
+  if (personaMatch) {
+    if (method === 'PUT') await updatePersona(db, user.id, personaMatch[1], await readJson(request));
+    else if (method === 'DELETE') await deletePersona(db, user.id, personaMatch[1]);
+    else throw httpError(405, 'ไม่รองรับ');
+    return json({ personas: await listPersonas(db, user.id) });
+  }
+
   // ---------- แผงแอดมิน ----------
   if (path === '/api/admin/announcements') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
@@ -390,7 +410,9 @@ async function handleApi(request, env, url) {
     if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
     if (!canEditBuddy(env, user, buddy)) throw httpError(403, 'เฉพาะผู้พัฒนาหรือผู้สร้างบัดดี้เท่านั้น');
     const custom = await customPrompts(db, buddy);
-    return json({ prompt: buildSystemPrompt(buddy, user.display_name, user.level, custom) });
+    const persona = await getActivePersona(db, user.id);
+    custom.persona = personaSection(persona);
+    return json({ prompt: buildSystemPrompt(buddy, persona?.name || user.display_name, user.level, custom) });
   }
 
   // ---------- แชท ----------
@@ -410,7 +432,7 @@ async function handleApi(request, env, url) {
     const t = now();
     await db.batch([
       db.prepare('INSERT INTO chats (id, user_id, buddy_id, preview, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(id, user.id, buddy.id, preview(fillVars(buddy.firstMessage, user.display_name, buddy.name)), t, t),
+        .bind(id, user.id, buddy.id, preview(fillVars(buddy.firstMessage, await playerName(db, user), buddy.name)), t, t),
       db.prepare('INSERT INTO messages (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)')
         .bind(id, 'assistant', buddy.firstMessage, t),
     ]);
@@ -500,8 +522,10 @@ async function replyAndSave(db, env, user, buddy, chatId, opts = {}) {
     .bind(chatId, MAX_HISTORY)
     .all();
   const history = results.reverse();
-  const userName = user.display_name;
+  const persona = await getActivePersona(db, user.id);
+  const userName = persona?.name || user.display_name;
   const custom = await customPrompts(db, buddy);
+  custom.persona = personaSection(persona);
   custom.bond = bondPromptSection(await getBond(db, user.id, buddy.id), userName);
   custom.memory = memorySection((await loadMemory(db, chatId)).summary, buddy.name, userName);
   const reply = await generateReply(env, buddy, userName, user.level, history, results.length === MAX_HISTORY, custom);
