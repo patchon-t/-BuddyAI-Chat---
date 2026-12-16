@@ -5,7 +5,7 @@
 import { newId, now } from './db.js';
 import { getWallet, logCoins } from './economy.js';
 import { promptPayTarget, qrSvg } from './donate.js';
-import { getPerks, grantPerksStmt } from './perks.js';
+import { getPerks, grantModelStmt, grantPerksStmt } from './perks.js';
 import { premiumProviders } from './providers.js';
 
 const httpError = (status, message, code) => Object.assign(new Error(message), { status, code });
@@ -13,7 +13,7 @@ const HOUR = 60 * 60 * 1000;
 
 export const TOPUP_PACKS = [
   { id: 'p100', coins: 100, price: 49 },
-  { id: 'p200', coins: 200, price: 99 },
+  { id: 'p200', coins: 200, price: 99, modelDays: 7 },   // แถมโมเดลที่ดีขึ้น 7 วัน
   { id: 'p400', coins: 400, price: 199, perkDays: 14 },
   { id: 'p800', coins: 800, price: 349, perkDays: 28 },
 ];
@@ -37,7 +37,7 @@ export function premiumConfigured(env) {
 
 function packView(p, first) {
   const amount = Math.round(p.price * 100 * (first ? 1 - FIRST_DISCOUNT : 1));
-  return { id: p.id, coins: p.coins, price: p.price, pay: amount / 100, perkDays: p.perkDays || 0 };
+  return { id: p.id, coins: p.coins, price: p.price, pay: amount / 100, perkDays: p.perkDays || 0, modelDays: p.modelDays || 0 };
 }
 
 function orderView(o) {
@@ -288,6 +288,7 @@ async function creditOrder(db, o, transRef, by) {
                 ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`).bind(o.user_id, o.coins),
   ];
   if (pack?.perkDays) stmts.push(grantPerksStmt(db, o.user_id, pack.perkDays));
+  if (pack?.modelDays) stmts.push(grantModelStmt(db, o.user_id, pack.modelDays));
   try {
     await db.batch(stmts);
   } catch (e) {

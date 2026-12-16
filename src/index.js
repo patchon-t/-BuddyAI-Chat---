@@ -20,7 +20,7 @@ import { answerQuizRound, newQuizRound } from './quiz.js';
 import { adjustCoins, coinLog, listWallets } from './admin-coins.js';
 import { peekStatus, peekWallet, suggestReplies, suggestStatus, walletHistory } from './buddy-extras.js';
 import { adminDecide, adminTopups, cancelOrder, createOrder, orderQr, submitSlip, testPayOrder, testSlip, topupConfig, topupInfo } from './topup.js';
-import { PERK_DAILY, PERK_THEMES, adminSetPerks, getPerks, hasPerks, setPerkTheme } from './perks.js';
+import { PERK_DAILY, PERK_THEMES, adminSetPerks, getPerks, hasPremiumModel, setPerkTheme } from './perks.js';
 import { SHORTCUT_EXAMPLES, SHORTCUT_MAX, createBug, createShortcut, deleteBug, deleteShortcut, listBugs, listShortcuts, setBugStatus, updateShortcut } from './extras.js';
 import { donateConfig, donateQrSvg } from './donate.js';
 import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
@@ -499,7 +499,7 @@ async function handleApi(request, env, url) {
   if (path === '/api/admin/perks' && method === 'POST') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
     const body = await readJson(request);
-    return json(await adminSetPerks(db, body.username, body.days));
+    return json(await adminSetPerks(db, body.username, body.days, body.kind === 'model' ? 'model' : 'amazing'));
   }
   if (path === '/api/admin/slip-test' && method === 'POST') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
@@ -783,7 +783,7 @@ async function replyAndSave(db, env, user, buddy, chatId, opts = {}) {
   custom.bond = bondPromptSection(await getBond(db, user.id, buddy.id), userName);
   custom.memory = memorySection((await loadMemory(db, chatId)).summary, buddy.name, userName);
   custom.hint = opts.hint || '';
-  custom.premium = await hasPerks(db, user.id);
+  custom.premium = await hasPremiumModel(db, user.id);
   const reply = await generateReply(env, buddy, userName, await levelFor(db, user, buddy.id), history, results.length === MAX_HISTORY, custom);
   // ค่าความสัมพันธ์: เก็บเป็นแท็กบรรทัดแรกของข้อความ หน้าเว็บแสดงเป็นป้ายเหนือคำตอบ
   let bond;

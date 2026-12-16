@@ -434,12 +434,14 @@
           <form id="perk-admin-form" class="coin-admin" autocomplete="off">
             <input id="perk-admin-user" type="text" placeholder="@ชื่อผู้ใช้ (ว่าง = ตัวเอง)" maxlength="41">
             <select id="perk-admin-days" aria-label="จำนวนวัน">
-              <option value="14">Amazing 14 วัน (เหมือนแพ็ก 199)</option>
-              <option value="28">Amazing 28 วัน (เหมือนแพ็ก 349)</option>
-              <option value="1">Amazing 1 วัน</option>
-              <option value="0">ยกเลิกสิทธิ์ Amazing</option>
+              <option value="amazing:14">Amazing 14 วัน (เหมือนแพ็ก 199)</option>
+              <option value="amazing:28">Amazing 28 วัน (เหมือนแพ็ก 349)</option>
+              <option value="amazing:1">Amazing 1 วัน</option>
+              <option value="model:7">โมเดลที่ดีขึ้น 7 วัน (เหมือนแพ็ก 99)</option>
+              <option value="amazing:0">ยกเลิกสิทธิ์ Amazing</option>
+              <option value="model:0">ยกเลิกโมเดลที่ดีขึ้น</option>
             </select>
-            <button class="btn btn-primary block" type="submit"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg>ตั้งสิทธิ์ Amazing</button>
+            <button class="btn btn-primary block" type="submit"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg>ตั้งสิทธิ์</button>
           </form>
           <p class="hint" style="margin-top:10px">ทดสอบตรวจสลิป: เลือกรูปสลิปโอนเงินจริงใบไหนก็ได้ ระบบจะส่งไปตรวจแล้วแสดงผล โดยไม่เติมเหรียญและไม่บันทึกสลิป</p>
           <label class="btn btn-ghost block" id="slip-test-label"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>ทดสอบตรวจสลิป<input type="file" id="slip-test-file" accept="image/*" hidden></label>
