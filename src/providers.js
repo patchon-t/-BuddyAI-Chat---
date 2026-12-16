@@ -22,15 +22,25 @@ const NOT_CHAT = /whisper|tts|speech|audio|guard|safeguard|embed|moderation|imag
 const CHAT_PREFS = [/gpt-oss-120b/, /llama-4-maverick/, /kimi-k2/, /qwen3?.*-(235|72|32)b/, /llama-3\.3-70b/, /deepseek/, /70b/, /gpt-oss/, /mistral-(medium|small)/, /gpt-4o-mini|gpt-4\.1-mini|gpt-5-mini/];
 
 // คืนรายชื่อเจ้าที่ตั้ง key ไว้แล้ว เรียงตาม PROVIDER_ORDER (ถ้ามี)
+// key สำรองของเจ้าเดียวกัน: GROQ_API_KEY_2, GROQ_API_KEY_3 … (สูงสุด 5 อัน)
+export const MAX_KEYS = 5;
 export function configuredProviders(env) {
-  const list = PROVIDERS.map((p) => {
+  const list = PROVIDERS.flatMap((p) => {
     const upper = p.id.toUpperCase();
-    return {
+    const keys = [];
+    for (let n = 1; n <= MAX_KEYS; n++) {
+      const k = String(env[n === 1 ? p.key : `${p.key}_${n}`] || '').trim();
+      if (k && !keys.some((x) => x.k === k)) keys.push({ k, n });
+    }
+    return keys.map(({ k, n }) => ({
       ...p,
-      apiKey: env[p.key],
+      name: n === 1 ? p.name : `${p.name} #${n}`,
+      keyNo: n,
+      slot: `${p.id}#${n}`,
+      apiKey: k,
       base: env[`${upper}_BASE_URL`] || p.base,
       model: env[`${upper}_MODEL`] || p.model,
-    };
+    }));
   }).filter((p) => p.apiKey && p.model && (p.type === 'gemini' || p.base));
 
   const order = (env.PROVIDER_ORDER || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -45,11 +55,11 @@ export function premiumProviders(env) {
   const base = configuredProviders(env);
   return String(env.PREMIUM_MODELS || '').split(',').map((x) => x.trim()).filter(Boolean).map((entry) => {
     const i = entry.indexOf(':');
-    if (i < 1) return null;
-    const p = base.find((b) => b.id === entry.slice(0, i).trim());
+    if (i < 1) return [];
+    const id = entry.slice(0, i).trim();
     const model = entry.slice(i + 1).trim();
-    return p && model ? { ...p, model, premium: true } : null;
-  }).filter(Boolean);
+    return model ? base.filter((b) => b.id === id).map((p) => ({ ...p, model, premium: true })) : [];
+  }).flat();
 }
 
 // ลองทีละเจ้า ถ้าเจ้าแรกล่ม/เกินโควตา ข้ามไปเจ้าถัดไปอัตโนมัติ
@@ -75,18 +85,36 @@ function retryAfterMs(e) {
   return 60 * 1000;
 }
 
+// จัดกลุ่มเจ้าเดียวกันที่มีหลาย key ไว้ด้วยกัน (เรียงติดกันอยู่แล้วจาก configuredProviders)
+function groupByProvider(list) {
+  const groups = [];
+  for (const p of list) {
+    const tag = (p.premium ? `premium:${p.model}:` : '') + p.id;
+    const last = groups[groups.length - 1];
+    if (last && last.tag === tag) last.items.push(p);
+    else groups.push({ tag, items: [p] });
+  }
+  return groups.map((g) => g.items);
+}
+
 export async function chatWithFallback(env, system, messages, opts = {}) {
   const providers = opts.premium ? [...premiumProviders(env), ...configuredProviders(env)] : configuredProviders(env);
   const errors = [];
-  for (const p of providers) {
-    const chain = modelChain(env, p);
-    const live = chain.filter((m) => !(cooldown.get(`${p.id}:${m}`) > Date.now()));
-    if (!live.length) { errors.push(`${p.name}: ทุกโมเดลเต็มโควตาชั่วคราว`); continue; }
-    for (const model of live) {
-      const r = await tryModel(p, model, system, messages, opts, errors);
-      if (r) return r;
-      if (r === null) break; // ปัญหาที่ไม่เกี่ยวกับโควตา เช่น key ผิด: ข้ามไปเจ้าถัดไปเลย
+  for (const group of groupByProvider(providers)) {
+    // โมเดลเดียวกันลองครบทุก key ก่อน แล้วค่อยลดไปโมเดลถัดไป คำตอบจะได้คุณภาพเท่าเดิมนานที่สุด
+    const dead = new Set();
+    let tried = false;
+    for (const model of modelChain(env, group[0])) {
+      for (const p of group) {
+        if (dead.has(p.slot) || cooldown.get(`${p.slot}:${model}`) > Date.now()) continue;
+        tried = true;
+        const r = await tryModel(p, model, system, messages, opts, errors);
+        if (r) return r;
+        if (r === null) dead.add(p.slot); // key ผิดหรือใช้ไม่ได้: ไม่ต้องลองโมเดลอื่นกับ key นี้
+      }
+      if (dead.size === group.length) break;
     }
+    if (!tried) errors.push(`${group[0].name}: ทุกโมเดลเต็มโควตาชั่วคราว`);
   }
   // รายละเอียด (อาจมีไอดีบัญชีของเจ้า AI) เก็บใน log ฝั่งเซิร์ฟเวอร์เท่านั้น ไม่ส่งให้ผู้ใช้เห็น
   console.error('AI providers failed:', errors.join(' | '));
@@ -123,7 +151,7 @@ async function tryModel(p, model, system, messages, opts, errors) {
       const smaller = e.tooLarge ? shrink(msgs, o, e) : null;
       if (smaller) { msgs = smaller.messages; o = smaller.opts; continue; }
       errors.push(`${p.name} ${model}: ${e.message}`);
-      if (e.status === 429) { cooldown.set(`${p.id}:${model}`, Date.now() + retryAfterMs(e)); return false; }
+      if (e.status === 429) { cooldown.set(`${p.slot}:${model}`, Date.now() + retryAfterMs(e)); return false; }
       if (e.modelMissing) return false;
       return null;
     }

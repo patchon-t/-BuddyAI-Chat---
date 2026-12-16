@@ -160,6 +160,10 @@ npm run dev                      # เปิด http://localhost:8787
 ค่าเริ่มต้นของ Groq: `llama-3.3-70b-versatile, openai/gpt-oss-20b, meta-llama/llama-4-scout-17b-16e-instruct, llama-3.1-8b-instant`
 ตั้งเองได้ด้วย `<เจ้า>_FALLBACK_MODELS` เช่น `GROQ_FALLBACK_MODELS=llama-3.3-70b-versatile,llama-3.1-8b-instant` (ตั้งเป็นค่าว่าง = ใช้แค่โมเดลหลัก)
 
+**หลาย key ของเจ้าเดียวกัน:** ใส่ key สำรองเป็น Secret ชื่อ `<KEY>_2` ถึง `<KEY>_5` เช่น `GROQ_API_KEY_2`
+ระบบใช้ key แรกก่อน ถ้าโมเดลนั้นเต็ม (429) จะลองโมเดลเดิมกับ key ถัดไปก่อน แล้วจึงลดไปโมเดลถัดไป · key ที่ผิด (401/403) ถูกข้าม
+ตรวจเงื่อนไขของผู้ให้บริการก่อนใช้หลายบัญชี (บางเจ้าห้ามใช้หลายบัญชีเพื่อเลี่ยงลิมิต)
+
 ## 🚀 ขึ้นเว็บจริงบน Cloudflare (ฟรี)
 1. สมัครบัญชีที่ dash.cloudflare.com
 2. ติดตั้งและล็อกอิน
