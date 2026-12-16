@@ -1953,18 +1953,28 @@ async function init() {
   bindEvents();
   setMe(null);
   if (!local.seenGate) $('#gate').hidden = false;
-  try {
-    const [b, s, m] = await Promise.all([api('/api/buddies'), api('/api/status'), api('/api/me').catch(() => ({ user: null }))]);
-    buddies = b.buddies || [];
-    buddiesLoaded = true;
-    $('#demo-banner').hidden = !s.demo;
-    googleLogin = !!s.googleLogin;
-    googleMissing = s.googleMissing || [];
-    setMe(m.user);
-  } catch {
-    $('#buddy-grid').innerHTML = '<p class="empty">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองรีเฟรชอีกครั้ง</p>';
+  // โหลดข้อมูลเริ่มต้น: ลองใหม่เองถ้าเน็ตสะดุดหรือเซิร์ฟเวอร์กำลัง deploy อยู่
+  // มีแค่รายชื่อบัดดี้ที่ขาดไม่ได้ ส่วนสถานะกับข้อมูลผู้ใช้ถ้าพลาดก็ใช้ค่าเริ่มต้นไปก่อน
+  let b = null;
+  for (let i = 0; i < 4 && !b; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1200 * i));
+    b = await api('/api/buddies').catch((e) => { console.error('load buddies', e); return null; });
+  }
+  if (!b) {
+    $('#buddy-grid').innerHTML = '<div class="empty">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่<br><button class="btn" type="button" id="boot-retry">ลองใหม่</button></div>';
+    $('#boot-retry').addEventListener('click', () => location.reload());
     return;
   }
+  const [s, m] = await Promise.all([
+    api('/api/status').catch(() => ({})),
+    api('/api/me').catch(() => ({ user: null })),
+  ]);
+  buddies = b.buddies || [];
+  buddiesLoaded = true;
+  $('#demo-banner').hidden = !s.demo;
+  googleLogin = !!s.googleLogin;
+  googleMissing = s.googleMissing || [];
+  setMe(m.user);
   renderGrid();
   await refreshChats();
   handleGoogleReturn();
