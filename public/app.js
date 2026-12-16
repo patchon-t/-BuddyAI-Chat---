@@ -34,6 +34,7 @@ let afterLogin = null;  // งานที่รอทำหลังล็อ�
 let authMode = 'login';
 let googleLogin = false;
 let googleMissing = [];
+let adsCfg = null;          // ค่าโฆษณาแลกเหรียญจาก /api/status (null = ปิด)
 
 /* ---------- ข้อมูลในเครื่อง (แค่สถานะหน้าแจ้งเตือน) ---------- */
 function loadLocal() {
@@ -1249,8 +1250,10 @@ function renderWallet() {
 
 async function openCheckin() {
   if (!me) return openAuth('login', openCheckin);
-  let s;
-  try { s = await getShop(); } catch (e) { return toast(e.message); }
+  let s, ad = null;
+  try {
+    [s, ad] = await Promise.all([getShop(), adsCfg ? api('/api/ads/status').catch(() => null) : null]);
+  } catch (e) { return toast(e.message); }
   const w = me.wallet;
   // วันในรอบ 7 วันที่ได้เช็กอินไปแล้ว
   const doneInCycle = w.streak === 0 ? 0 : ((w.streak - 1) % 7) + 1;
@@ -1266,8 +1269,99 @@ async function openCheckin() {
      <div class="streak">${days}</div>
      <p class="muted" style="text-align:center;margin:0 0 10px">สตรีคตอนนี้ <b class="num">${w.streak}</b> วัน</p>
      <button class="btn btn-primary block" id="do-checkin" type="button" ${w.checkedIn ? 'disabled' : ''}>
-       ${w.checkedIn ? 'วันนี้เช็กอินแล้ว พรุ่งนี้มาใหม่นะ' : 'เช็กอินวันนี้'}</button>`,
+       ${w.checkedIn ? 'วันนี้เช็กอินแล้ว พรุ่งนี้มาใหม่นะ' : 'เช็กอินวันนี้'}</button>
+     ${adsCfg && ad ? adOfferHtml(ad) : ''}`,
   );
+}
+
+/* ---------- ดูโฆษณาแลกเหรียญ (Google Ad Manager · Rewarded) ---------- */
+
+function adOfferHtml(ad) {
+  const left = ad.left;
+  return `<div class="ad-offer">
+    <div><b>${ic('play')}ดูโฆษณารับ ${adsCfg.reward} เหรียญ</b>
+      <small>เหลือ <span class="num">${left}/${adsCfg.perDay}</span> ครั้งวันนี้ · ดูให้จบจึงได้เหรียญ</small></div>
+    <button class="btn" id="watch-ad" type="button" ${left > 0 && !adBusy ? '' : 'disabled'}>${left > 0 ? 'ดูเลย' : 'ครบแล้ว'}</button>
+  </div>`;
+}
+
+let adBusy = false;
+let gptReady = null;
+function loadGpt() {
+  if (gptReady) return gptReady;
+  gptReady = new Promise((resolve, reject) => {
+    window.googletag = window.googletag || { cmd: [] };
+    const sc = document.createElement('script');
+    sc.src = 'https://securepubads.g.doubleclick.net/tag/js/gpt.js';
+    sc.async = true;
+    sc.crossOrigin = 'anonymous';
+    sc.onload = () => resolve(window.googletag);
+    sc.onerror = () => { gptReady = null; reject(new Error('โหลดโฆษณาไม่ได้ (อาจถูกตัวบล็อกโฆษณากันไว้)')); };
+    document.head.appendChild(sc);
+  });
+  return gptReady;
+}
+
+// ฟังเหตุการณ์ของ GPT ครั้งเดียว แล้วส่งต่อให้โฆษณาที่กำลังเล่นอยู่
+let adCurrent = null;
+let gptHooked = false;
+function hookGpt(gt) {
+  if (gptHooked) return;
+  gptHooked = true;
+  const pub = gt.pubads();
+  const mine = (e) => adCurrent && e.slot === adCurrent.slot;
+  pub.addEventListener('rewardedSlotReady', (e) => { if (mine(e)) { adCurrent.ready = true; e.makeRewardedVisible(); } });
+  pub.addEventListener('rewardedSlotGranted', (e) => { if (mine(e)) adCurrent.granted = true; });
+  pub.addEventListener('rewardedSlotClosed', (e) => { if (mine(e)) finishAd(); });
+  pub.addEventListener('slotRenderEnded', (e) => { if (mine(e) && e.isEmpty) finishAd('ตอนนี้ยังไม่มีโฆษณา ลองใหม่ทีหลังนะ'); });
+  gt.enableServices();
+}
+
+async function watchAd() {
+  if (adBusy || !adsCfg) return;
+  adBusy = true;
+  const btn = $('#watch-ad');
+  if (btn) { btn.disabled = true; btn.textContent = 'กำลังโหลด…'; }
+  try {
+    const start = await api('/api/ads/start', { method: 'POST' });
+    const gt = await loadGpt();
+    gt.cmd.push(() => {
+      hookGpt(gt);
+      const slot = gt.defineOutOfPageSlot(adsCfg.unit, gt.enums.OutOfPageFormat.REWARDED);
+      if (!slot) return finishAd('อุปกรณ์หรือเบราว์เซอร์นี้ยังดูโฆษณาแลกเหรียญไม่ได้');
+      slot.addService(gt.pubads());
+      adCurrent = { slot, token: start.token, startedAt: Date.now(), granted: false, ready: false };
+      // ถ้าโหลดนานเกินไปให้ยกเลิก
+      adCurrent.timer = setTimeout(() => { if (adCurrent && !adCurrent.ready) finishAd('ตอนนี้ยังไม่มีโฆษณา ลองใหม่ทีหลังนะ'); }, 15000);
+      gt.display(slot);
+    });
+  } catch (e) {
+    adBusy = false;
+    toast(e.message);
+    if ($('#watch-ad')) openCheckin();
+  }
+}
+
+async function finishAd(msg) {
+  const cur = adCurrent;
+  adCurrent = null;
+  if (!cur) return;
+  clearTimeout(cur.timer);
+  try { window.googletag.destroySlots([cur.slot]); } catch {}
+  if (cur.granted) {
+    // เซิร์ฟเวอร์ให้เหรียญหลังเริ่มไปแล้วอย่างน้อย 15 วิ
+    const wait = 15500 - (Date.now() - cur.startedAt);
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    try {
+      const out = await api('/api/ads/claim', { method: 'POST', body: { token: cur.token } });
+      setWallet(out.wallet);
+      toast(`ขอบคุณที่ดูโฆษณา +${out.reward} เหรียญ`);
+    } catch (e) { toast(e.message); }
+  } else {
+    toast(msg || 'ต้องดูโฆษณาให้จบถึงจะได้เหรียญนะ');
+  }
+  adBusy = false;
+  if ($('#watch-ad')) openCheckin();
 }
 
 async function doCheckin() {
@@ -1997,6 +2091,7 @@ function bindEvents() {
     const t = e.target.closest('button');
     if (!t) return;
     if (t.id === 'do-checkin') doCheckin();
+    else if (t.id === 'watch-ad') watchAd();
     else if (t.dataset.gift) sendGift(t.dataset.gift);
     else if (t.dataset.profile) openProfile(t.dataset.profile);
     else if (t.dataset.threadOpen) {
@@ -2188,6 +2283,7 @@ async function init() {
   $('#demo-banner').hidden = !s.demo;
   googleLogin = !!s.googleLogin;
   googleMissing = s.googleMissing || [];
+  adsCfg = s.ads || null;
   setMe(m.user);
   renderGrid();
   await refreshChats();

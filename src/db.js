@@ -99,6 +99,14 @@ const SCHEMA = [
     checkin_day TEXT NOT NULL DEFAULT '',
     streak INTEGER NOT NULL DEFAULT 0
   )`,
+  `CREATE TABLE IF NOT EXISTS ad_rewards (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    claimed_at INTEGER
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_ad_rewards_user_day ON ad_rewards(user_id, day)`,
   `CREATE TABLE IF NOT EXISTS gift_log (
     user_id TEXT NOT NULL,
     buddy_id TEXT NOT NULL,
