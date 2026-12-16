@@ -6,6 +6,11 @@ import { badgeFor, bondView, getChatCounts } from './progress.js';
 export const BIO_MAX = 160;
 export const NAME_MAX = 30;
 export const REVIEW_MAX = 300;
+// ตัวเลือกตกแต่งโปรไฟล์ (หน้าเว็บใช้ id เดียวกัน)
+export const PROFILE_COLORS = ['coral', 'rose', 'violet', 'sky', 'mint', 'lime', 'sun', 'ink'];
+export const PROFILE_BANNERS = ['plain', 'dots', 'waves', 'stars', 'grid', 'sunset', 'hearts', 'aurora'];
+export const PROFILE_FRAMES = ['none', 'ring', 'glow', 'petal', 'double'];
+export const PROFILE_LIMITS = { pronouns: 20, status: 60, interest: 20, interests: 6 };
 export const HIDE_REVIEW_AFTER = 3;
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 const REVIEW_ID_RE = /^[a-f0-9]{24}$/;
@@ -220,10 +225,31 @@ export async function restoreReview(db, id) {
 }
 
 /* ---------- โปรไฟล์ ---------- */
-export async function getProfileRow(db, userId) {
-  const p = await db.prepare('SELECT bio, emoji, show_bonds, public_name FROM profiles WHERE user_id = ?').bind(userId).first();
-  return { bio: p?.bio || '', emoji: p?.emoji || '🙂', showBonds: !!p?.show_bonds, name: p?.public_name || '' };
+function parseExtra(raw) {
+  let x = {};
+  try { x = JSON.parse(raw || '{}') || {}; } catch {}
+  return {
+    color: PROFILE_COLORS.includes(x.color) ? x.color : 'coral',
+    banner: PROFILE_BANNERS.includes(x.banner) ? x.banner : 'plain',
+    frame: PROFILE_FRAMES.includes(x.frame) ? x.frame : 'none',
+    pronouns: String(x.pronouns || ''),
+    status: String(x.status || ''),
+    interests: Array.isArray(x.interests) ? x.interests.map(String).slice(0, PROFILE_LIMITS.interests) : [],
+    favBuddy: typeof x.favBuddy === 'string' ? x.favBuddy : '',
+    showChars: x.showChars !== false,
+  };
 }
+
+export async function getProfileRow(db, userId) {
+  const p = await db.prepare('SELECT bio, emoji, show_bonds, public_name, avatar_id, extra FROM profiles WHERE user_id = ?').bind(userId).first();
+  return {
+    bio: p?.bio || '', emoji: p?.emoji || '🙂', showBonds: !!p?.show_bonds, name: p?.public_name || '',
+    avatarId: p?.avatar_id || '', avatarUrl: p?.avatar_id ? `/api/images/${p.avatar_id}` : null,
+    ...parseExtra(p?.extra),
+  };
+}
+
+const IMG_ID_RE = /^[a-f0-9]{24}$/;
 
 export async function updateProfile(db, env, user, body) {
   const cur = await getProfileRow(db, user.id);
@@ -237,13 +263,62 @@ export async function updateProfile(db, env, user, body) {
   const name = body.name !== undefined ? clean(body.name).replace(/\s+/g, ' ') : cur.name;
   if (name.length > NAME_MAX) throw httpError(400, `ชื่อที่แสดงยาวได้ไม่เกิน ${NAME_MAX} ตัวอักษร`);
   if (body.name !== undefined && name !== cur.name) await checkPublicText(env, name, 'ชื่อที่แสดง');
+
+  // รูปโปรไฟล์: ต้องเป็นรูปที่ผู้ใช้อัปโหลดเอง (ว่าง = ใช้อีโมจิ)
+  let avatarId = cur.avatarId;
+  if (body.avatar !== undefined) {
+    avatarId = String(body.avatar || '');
+    if (avatarId) {
+      if (!IMG_ID_RE.test(avatarId)) throw httpError(400, 'รูปโปรไฟล์ไม่ถูกต้อง');
+      const own = await db.prepare('SELECT 1 FROM images WHERE id = ? AND owner_id = ?').bind(avatarId, user.id).first();
+      if (!own) throw httpError(400, 'ใช้ได้เฉพาะรูปที่คุณอัปโหลดเอง');
+    }
+  }
+  const pick = (key, list) => {
+    if (body[key] === undefined) return cur[key];
+    if (!list.includes(body[key])) throw httpError(400, 'ตัวเลือกตกแต่งไม่ถูกต้อง');
+    return body[key];
+  };
+  const color = pick('color', PROFILE_COLORS);
+  const banner = pick('banner', PROFILE_BANNERS);
+  const frame = pick('frame', PROFILE_FRAMES);
+  const short = (key, label) => {
+    if (body[key] === undefined) return cur[key];
+    const v = clean(body[key]).replace(/\s+/g, ' ');
+    if (v.length > PROFILE_LIMITS[key]) throw httpError(400, `${label}ยาวได้ไม่เกิน ${PROFILE_LIMITS[key]} ตัวอักษร`);
+    return v;
+  };
+  const pronouns = short('pronouns', 'สรรพนาม');
+  const status = short('status', 'สเตตัส');
+  let interests = cur.interests;
+  if (body.interests !== undefined) {
+    const raw = Array.isArray(body.interests) ? body.interests : String(body.interests).split(/[,\n]/);
+    interests = [...new Set(raw.map((t) => clean(t).replace(/\s+/g, ' ').replace(/^#/, '')).filter(Boolean))];
+    if (interests.length > PROFILE_LIMITS.interests) throw httpError(400, `ใส่สิ่งที่ชอบได้สูงสุด ${PROFILE_LIMITS.interests} อย่าง`);
+    if (interests.some((t) => t.length > PROFILE_LIMITS.interest)) throw httpError(400, `สิ่งที่ชอบแต่ละอย่างยาวได้ไม่เกิน ${PROFILE_LIMITS.interest} ตัวอักษร`);
+  }
+  // ข้อความใหม่ที่คนอื่นเห็น ต้องผ่านการตรวจเหมือนคำแนะนำตัว
+  const changed = [
+    pronouns !== cur.pronouns && pronouns, status !== cur.status && status,
+    interests.join(',') !== cur.interests.join(',') && interests.join(', '),
+  ].filter(Boolean).join('\n');
+  if (changed) await checkPublicText(env, changed, 'ข้อมูลโปรไฟล์');
+  let favBuddy = cur.favBuddy;
+  if (body.favBuddy !== undefined) {
+    favBuddy = String(body.favBuddy || '');
+    if (favBuddy && !/^[a-z0-9_]{2,40}$/.test(favBuddy)) throw httpError(400, 'บัดดี้ตัวโปรดไม่ถูกต้อง');
+  }
+  const showChars = body.showChars !== undefined ? !!body.showChars : cur.showChars;
+  const extra = JSON.stringify({ color, banner, frame, pronouns, status, interests, favBuddy, showChars });
+
   await db
-    .prepare(`INSERT INTO profiles (user_id, bio, emoji, show_bonds, public_name, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+    .prepare(`INSERT INTO profiles (user_id, bio, emoji, show_bonds, public_name, avatar_id, extra, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(user_id) DO UPDATE SET bio = excluded.bio, emoji = excluded.emoji,
-                show_bonds = excluded.show_bonds, public_name = excluded.public_name, updated_at = excluded.updated_at`)
-    .bind(user.id, bio, emoji, showBonds ? 1 : 0, name, now())
+                show_bonds = excluded.show_bonds, public_name = excluded.public_name, avatar_id = excluded.avatar_id,
+                extra = excluded.extra, updated_at = excluded.updated_at`)
+    .bind(user.id, bio, emoji, showBonds ? 1 : 0, name, avatarId, extra, now())
     .run();
-  return { bio, emoji, showBonds, name };
+  return getProfileRow(db, user.id);
 }
 
 // โปรไฟล์สาธารณะ: แสดงเฉพาะชื่อผู้ใช้ (@username) ไม่แสดงชื่อในเรื่องซึ่งอาจเป็นชื่อจริง
@@ -283,10 +358,23 @@ export async function getProfile(db, viewer, username, loadBuddy) {
     }
   }
   const publicOnes = buddies.filter((b) => b.visibility === 'public');
+  let fav = null;
+  if (prof.favBuddy) {
+    const b = await loadBuddy(prof.favBuddy);
+    if (b && (b.visibility === 'public' || isMe)) fav = { id: b.id, name: b.name, emoji: b.emoji, job: b.job, avatarUrl: b.avatarUrl, colors: b.colors };
+  }
   return {
     username: u.username,
     name: prof.name,
     emoji: prof.emoji,
+    avatarUrl: prof.avatarUrl,
+    color: prof.color,
+    banner: prof.banner,
+    frame: prof.frame,
+    pronouns: prof.pronouns,
+    status: prof.status,
+    interests: prof.interests,
+    favBuddy: fav,
     bio: prof.bio,
     joinedAt: u.created_at,
     isMe,
@@ -309,11 +397,11 @@ export async function searchUsers(db, q) {
   if (!s) return [];
   const like = `%${s.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
   const { results } = await db.prepare(
-    `SELECT u.username, p.public_name, p.emoji FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+    `SELECT u.username, p.public_name, p.emoji, p.avatar_id FROM users u LEFT JOIN profiles p ON p.user_id = u.id
      WHERE LOWER(COALESCE(p.public_name, '')) LIKE ? ESCAPE '\\' OR LOWER(u.username) LIKE ? ESCAPE '\\'
      ORDER BY (LOWER(COALESCE(p.public_name, '')) = ? OR LOWER(u.username) = ?) DESC, u.created_at DESC LIMIT 20`,
   ).bind(like, like, s, s).all();
-  return results.map((r) => ({ username: r.username, name: r.public_name || '', emoji: r.emoji || '🙂' }));
+  return results.map((r) => ({ username: r.username, name: r.public_name || '', emoji: r.emoji || '🙂', avatarUrl: r.avatar_id ? `/api/images/${r.avatar_id}` : null }));
 }
 
 /* ---------- อันดับ ---------- */

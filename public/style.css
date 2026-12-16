@@ -1099,3 +1099,67 @@ mark.emph {
 .coin-log li.in .cl-amt { color: #2fae74; }
 .coin-log li.out .cl-amt { color: var(--accent); }
 .persona-bar[hidden] { display: none; }
+
+/* ---------- หลายบัญชี ---------- */
+.acc-list { display: grid; gap: 6px; margin-bottom: 10px; }
+.acc-list .divider { margin: 6px 0 2px; }
+.acc-row { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); padding: 2px 4px 2px 2px; }
+.acc-row.on { border-color: var(--accent); background: var(--accent-soft); }
+.acc-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 7px 8px; background: none; border: 0; color: inherit; text-align: start; }
+.acc-main:disabled { cursor: default; opacity: 1; }
+.acc-main b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-main small { display: block; color: var(--muted); font-size: 12px; }
+.acc-main > span:last-child { min-width: 0; }
+.acc-av { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--card); font-size: 18px; overflow: hidden; }
+.acc-av img, .user-result .ue img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.user-result .ue { overflow: hidden; }
+#auth-accounts { margin: 6px 0 4px; }
+
+/* ---------- โปรไฟล์ตกแต่ง ---------- */
+:where(.pf-hero) { background-image: linear-gradient(120deg, var(--pf-a), var(--pf-b)); }
+.pf-hero {
+  position: relative; height: 104px; border-radius: 18px; margin: 4px 0 44px;
+}
+.pf-hero .pf-av { position: absolute; left: 16px; bottom: -36px; width: 76px; height: 76px; font-size: 38px; }
+.pf-status {
+  position: absolute; left: 104px; bottom: -30px; right: 10px; font-size: 12.5px; color: var(--ink);
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px 12px 12px 4px; padding: 5px 10px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: var(--shadow-sm);
+}
+.pf-av { display: grid; place-items: center; border-radius: 50%; background: var(--card); border: 3px solid var(--card); overflow: hidden; }
+.pf-av img { width: 100%; height: 100%; object-fit: cover; }
+.pf-av.frame-ring { box-shadow: 0 0 0 3px var(--pf-a, var(--accent)); }
+.pf-av.frame-glow { box-shadow: 0 0 0 2px var(--pf-b, var(--accent)), 0 0 18px 4px color-mix(in srgb, var(--pf-a, var(--accent)) 70%, transparent); }
+.pf-av.frame-petal { border-radius: 42% 58% 46% 54% / 55% 44% 56% 45%; box-shadow: 0 0 0 3px var(--pf-a, var(--accent)); }
+.pf-av.frame-double { box-shadow: 0 0 0 3px var(--pf-a, var(--accent)), 0 0 0 6px var(--card), 0 0 0 8px var(--pf-b, var(--accent)); }
+.pf-av.mini { width: 34px; height: 34px; font-size: 17px; border-width: 2px; }
+/* ลายปก */
+.banner-dots { background-image: radial-gradient(rgba(255,255,255,.35) 2px, transparent 2.5px), linear-gradient(120deg, var(--pf-a), var(--pf-b)); background-size: 16px 16px, auto; }
+.banner-grid { background-image: linear-gradient(rgba(255,255,255,.18) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.18) 1px, transparent 1px), linear-gradient(120deg, var(--pf-a), var(--pf-b)); background-size: 18px 18px, 18px 18px, auto; }
+.banner-waves { background-image: radial-gradient(circle at 50% 120%, transparent 38%, rgba(255,255,255,.22) 39%, rgba(255,255,255,.22) 44%, transparent 45%), linear-gradient(120deg, var(--pf-a), var(--pf-b)); background-size: 44px 22px, auto; }
+.banner-stars { background-image: radial-gradient(1.5px 1.5px at 20% 30%, #fff, transparent), radial-gradient(1px 1px at 70% 20%, #fff, transparent), radial-gradient(2px 2px at 45% 70%, #fff, transparent), radial-gradient(1px 1px at 85% 65%, #fff, transparent), linear-gradient(160deg, #141a3a, var(--pf-a)); background-size: 90px 60px, 70px 50px, 110px 80px, 60px 45px, auto; }
+.banner-sunset { background-image: radial-gradient(circle at 75% 110%, #ffe29a 0 18%, transparent 19%), linear-gradient(180deg, var(--pf-b), var(--pf-a) 70%, #3b2a5a); }
+.banner-hearts { background-image: radial-gradient(circle at 35% 40%, rgba(255,255,255,.3) 3px, transparent 3.5px), radial-gradient(circle at 65% 40%, rgba(255,255,255,.3) 3px, transparent 3.5px), linear-gradient(120deg, var(--pf-a), var(--pf-b)); background-size: 26px 26px, 26px 26px, auto; }
+.banner-aurora { background-image: radial-gradient(ellipse at 20% 0%, color-mix(in srgb, var(--pf-b) 90%, #fff) 0, transparent 55%), radial-gradient(ellipse at 80% 100%, #5ee7c4 0, transparent 50%), linear-gradient(160deg, #1b2148, var(--pf-a)); }
+.pf-id { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 6px; }
+.pf-id b { font-size: 17px; }
+.pf-id small { color: var(--muted); }
+.pf-pron { font-size: 12px; font-weight: 500; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 8px; vertical-align: middle; }
+.pf-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+.pf-tags span { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; background: var(--field); border: 1px solid var(--line); }
+.pf-preview { margin-bottom: 12px; padding: 10px; border: 1px dashed var(--line); border-radius: 18px; }
+.pf-avatar-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.swatches button { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--card); background: linear-gradient(135deg, var(--a), var(--b)); box-shadow: 0 0 0 1px var(--line); }
+.swatches button[aria-checked="true"] { box-shadow: 0 0 0 3px var(--ink); }
+.banner-opts, .frame-opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 6px; }
+.frame-opts { grid-template-columns: repeat(5, 1fr); }
+.banner-opts button, .frame-opts button {
+  display: grid; justify-items: center; gap: 4px; font-size: 11.5px; color: var(--ink-2); padding: 6px 2px 5px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--field);
+}
+.banner-opts button[aria-checked="true"], .frame-opts button[aria-checked="true"] { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }
+.banner-opts .bn { width: 100%; height: 26px; border-radius: 8px; }
+:where(.bn) { background-image: linear-gradient(120deg, var(--pf-a), var(--pf-b)); }
+.pf-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pf-two label { min-width: 0; }

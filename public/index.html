@@ -266,15 +266,30 @@
       <header class="topbar"><h1 class="page-title">การตั้งค่า</h1></header>
       <div id="settings-guest" class="panel">
         <p class="muted" style="margin:0 0 12px">เข้าสู่ระบบเพื่อตั้งชื่อ ระดับการคุย และเก็บแชทไว้ทุกเครื่อง</p>
+        <div id="guest-accounts" class="acc-list" hidden></div>
         <button class="btn btn-primary block" type="button" data-open-auth>เข้าสู่ระบบ / สมัครสมาชิก</button>
       </div>
       <div id="settings-user" hidden>
-        <div class="panel">
-          <div class="field-label">บัญชี</div>
-          <p class="muted" style="margin:0">@<span id="acc-username"></span> <span id="acc-google" hidden>· เชื่อมกับ Google</span></p>
+        <div class="panel" id="accounts-panel">
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>บัญชีในเครื่องนี้ <small>(สลับได้ทันทีโดยไม่ต้องใส่รหัสใหม่ สูงสุด 5 บัญชี)</small></div>
+          <p class="muted" style="margin:0 0 10px">ตอนนี้ใช้ @<span id="acc-username"></span> <span id="acc-google" hidden>· เชื่อมกับ Google</span></p>
+          <div id="acc-list" class="acc-list"></div>
+          <button class="btn btn-ghost block" id="acc-add" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>เพิ่มบัญชี</button>
         </div>
         <div class="panel" id="profile-panel">
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>โปรไฟล์สาธารณะ <small>(คนอื่นเห็นชื่อที่แสดง @ชื่อผู้ใช้ ไอคอน และคำแนะนำตัว ไม่เห็นชื่อในเรื่อง)</small></div>
+          <div class="pf-preview" id="pf-preview" aria-hidden="true"></div>
+          <div class="pf-avatar-row">
+            <button class="btn btn-ghost" id="pf-avatar-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>เปลี่ยนรูปโปรไฟล์</button>
+            <button class="btn btn-ghost danger-text" id="pf-avatar-clear" type="button" hidden>ใช้อีโมจิแทน</button>
+            <input type="file" id="pf-avatar-file" accept="image/*" hidden>
+          </div>
+          <div class="field-label">สีธีม</div>
+          <div class="swatches" id="pf-colors" role="radiogroup" aria-label="สีธีมโปรไฟล์"></div>
+          <div class="field-label">ลายปก</div>
+          <div class="banner-opts" id="pf-banners" role="radiogroup" aria-label="ลายปกโปรไฟล์"></div>
+          <div class="field-label">กรอบรูป</div>
+          <div class="frame-opts" id="pf-frames" role="radiogroup" aria-label="กรอบรูปโปรไฟล์"></div>
           <label class="field-label" for="pf-name">ชื่อที่แสดง <small>(ภาษาอะไรก็ได้ คนอื่นค้นหาคุณจากชื่อนี้ได้)</small></label>
           <input id="pf-name" class="input" maxlength="30" placeholder="เช่น มิวมิว นักปั้นสายหวาน">
           <label class="field-label" for="pf-username">ชื่อผู้ใช้ <small>(@ไอดี สำหรับลิงก์โปรไฟล์ ใช้อังกฤษ/ตัวเลข/_)</small></label>
@@ -283,6 +298,14 @@
             <input id="pf-username" class="input" maxlength="20" aria-label="ชื่อผู้ใช้" placeholder="ชื่อผู้ใช้ (อังกฤษ/ตัวเลข/_)">
           </div>
           <textarea id="pf-bio" class="input" rows="3" maxlength="160" placeholder="แนะนำตัวสั้นๆ เช่น ชอบบัดดี้สายลึกลับ (ห้ามใส่เบอร์โทร ลิงก์ หรือไอดีโซเชียล)"></textarea>
+          <div class="pf-two">
+            <label><span class="field-label">สรรพนาม <small>(ไม่บังคับ)</small></span><input id="pf-pronouns" class="input" maxlength="20" placeholder="เช่น เค้า/ตัวเอง"></label>
+            <label><span class="field-label">บัดดี้ตัวโปรด</span><select id="pf-fav" class="input"></select></label>
+          </div>
+          <label class="field-label" for="pf-status">สเตตัส <small>(ข้อความสั้นๆ ตอนนี้)</small></label>
+          <input id="pf-status" class="input" maxlength="60" placeholder="เช่น กำลังปั้นบัดดี้สายลึกลับอยู่นะ">
+          <label class="field-label" for="pf-interests">สิ่งที่ชอบ <small>(คั่นด้วยจุลภาค สูงสุด 6 อย่าง)</small></label>
+          <input id="pf-interests" class="input" maxlength="140" placeholder="เช่น แมว, อนิเมะ, ชาไทย, นิยายสืบสวน">
           <label class="check"><input type="checkbox" id="pf-bonds"> โชว์บัดดี้ที่สนิทที่สุด 3 ตัวในโปรไฟล์</label>
           <p class="muted small-note">ชื่อผู้ใช้ของบัญชี Google สร้างจากชื่อจริง เปลี่ยนเป็นชื่ออื่นได้ที่นี่</p>
           <div class="row-btns">
@@ -407,7 +430,8 @@
           <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>รีวิวที่ถูกรายงาน <small>(ครบ 3 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
           <div id="review-reports-list"></div>
         </div>
-        <button id="logout" class="btn btn-ghost block danger-text" type="button"><svg class="ico" aria-hidden="true"><use href="#i-logout"/></svg>ออกจากระบบ</button>
+        <button id="logout" class="btn btn-ghost block danger-text" type="button"><svg class="ico" aria-hidden="true"><use href="#i-logout"/></svg>ออกจากระบบบัญชีนี้</button>
+        <button id="logout-all" class="btn btn-ghost block danger-text" type="button" hidden>ออกจากระบบทุกบัญชีในเครื่องนี้</button>
       </div>
       <div class="panel donate-panel" id="donate-panel" hidden>
         <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-heart"/></svg>สนับสนุนค่า AI <small>(ผ่านพร้อมเพย์)</small></div>
@@ -539,6 +563,7 @@
     <div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <button class="icon-btn sheet-close" data-close-auth type="button" aria-label="ปิด"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
       <h2 id="auth-title">เข้าสู่ Buddy AI</h2>
+      <div id="auth-accounts" class="acc-list" hidden></div>
       <div class="tabs" role="tablist">
         <button type="button" role="tab" data-tab="login" aria-selected="true">เข้าสู่ระบบ</button>
         <button type="button" role="tab" data-tab="register" aria-selected="false">สมัครสมาชิก</button>

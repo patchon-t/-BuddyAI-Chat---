@@ -24,11 +24,12 @@ import { donateConfig, donateQrSvg } from './donate.js';
 import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
 import { loadMemory, memorySection, updateMemory } from './memory.js';
 import { ACTIVITIES, GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, listSessions, loadSession, playGame, sessionView, startGame } from './arcade.js';
-import { BIO_MAX, REVIEW_MAX, deleteReview, getLikeCounts, getMyLikes, getProfile, getProfileRow, getRatings, leaderboard, listReportedReviews, listReviews, loadReview, reportReview, restoreReview, saveReview, searchUsers, toggleLike, updateProfile } from './community.js';
+import { BIO_MAX, PROFILE_BANNERS, PROFILE_COLORS, PROFILE_FRAMES, PROFILE_LIMITS, REVIEW_MAX, deleteReview, getLikeCounts, getMyLikes, getProfile, getProfileRow, getRatings, leaderboard, listReportedReviews, listReviews, loadReview, reportReview, restoreReview, saveReview, searchUsers, toggleLike, updateProfile } from './community.js';
 import { PERSONA_LIMITS, PERSONA_MAX, activatePersona, createPersona, deletePersona, getActivePersona, listPersonas, personaSection, playerName, updatePersona } from './personas.js';
 import { ANN_LIMITS, createAnnouncement, deleteAnnouncement, listActive, listAll, setAnnouncementActive } from './announce.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
+import { addAccount, cookiesForLogin, jsonWithCookies, listAccounts, logoutCookies, removeAccount, switchAccount } from './accounts.js';
 import {
   changePassword, clearCookie, createSession, currentUser, login, logout, register, sessionCookie,
 } from './auth.js';
@@ -94,17 +95,36 @@ async function handleApi(request, env, url) {
     const body = await readJson(request);
     const userId = await register(db, body);
     const token = await createSession(db, userId);
-    return json({ user: await userView(db, userId) }, 201, { 'Set-Cookie': sessionCookie(token, request) });
+    return jsonWithCookies({ user: await userView(db, userId) }, await cookiesForLogin(db, request, token, userId), 201);
   }
   if (path === '/api/auth/login' && method === 'POST') {
     const body = await readJson(request);
     const userId = await login(db, body);
     const token = await createSession(db, userId);
-    return json({ user: await userView(db, userId) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
+    return jsonWithCookies({ user: await userView(db, userId) }, await cookiesForLogin(db, request, token, userId));
   }
   if (path === '/api/auth/logout' && method === 'POST') {
-    await logout(db, request);
-    return json({ ok: true }, 200, { 'Set-Cookie': clearCookie(request) });
+    const body = await readJson(request).catch(() => ({}));
+    const { next, cookies } = await logoutCookies(db, request, !!body?.all);
+    return jsonWithCookies({ ok: true, user: next ? await userView(db, next) : null }, cookies);
+  }
+
+  // ---------- หลายบัญชีในเครื่องเดียว ----------
+  if (path === '/api/accounts' && method === 'GET') {
+    const { accounts, max, cookies } = await listAccounts(db, request);
+    return jsonWithCookies({ accounts, max }, cookies);
+  }
+  if (path === '/api/accounts/switch' && method === 'POST') {
+    const body = await readJson(request);
+    const { userId, cookies } = await switchAccount(db, request, body.username);
+    return jsonWithCookies({ user: await userView(db, userId) }, cookies);
+  }
+  if (path === '/api/accounts/add' && method === 'POST') {
+    return jsonWithCookies({ ok: true }, await addAccount(db, request));
+  }
+  if (path === '/api/accounts/remove' && method === 'POST') {
+    const body = await readJson(request);
+    return jsonWithCookies({ ok: true }, await removeAccount(db, request, body.username));
   }
 
   const user = await currentUser(db, request);
@@ -188,7 +208,7 @@ async function handleApi(request, env, url) {
   }
 
   if (path === '/api/me/profile' && method === 'GET') {
-    return json({ profile: await getProfileRow(db, user.id), bioMax: BIO_MAX });
+    return json({ profile: await getProfileRow(db, user.id), bioMax: BIO_MAX, options: { colors: PROFILE_COLORS, banners: PROFILE_BANNERS, frames: PROFILE_FRAMES, limits: PROFILE_LIMITS } });
   }
   if (path === '/api/me/profile' && method === 'PATCH') {
     return json({ profile: await updateProfile(db, env, user, await readJson(request)) });

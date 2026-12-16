@@ -110,7 +110,7 @@ export function clearCookie(request) {
   return `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }
 
-function readToken(request) {
+export function readToken(request) {
   const m = (request.headers.get('Cookie') || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
   return m ? m[1] : null;
 }
@@ -126,6 +126,22 @@ export async function currentUser(db, request) {
     .bind(await sha256(token), now())
     .first();
   return row || null;
+}
+
+// ผู้ใช้ของ token (ใช้กับระบบหลายบัญชี)
+export async function tokenUser(db, token) {
+  if (!token) return null;
+  return db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, p.public_name, p.emoji, p.avatar_id AS avatar FROM sessions s
+       JOIN users u ON u.id = s.user_id LEFT JOIN profiles p ON p.user_id = u.id WHERE s.token_hash = ? AND s.expires_at > ?`,
+    )
+    .bind(await sha256(token), now())
+    .first();
+}
+
+export async function dropSession(db, token) {
+  if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(token)).run();
 }
 
 export async function logout(db, request) {
