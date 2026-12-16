@@ -282,6 +282,29 @@ const SCHEMA = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_quiz_rounds ON quiz_rounds(user_id, buddy_id, created_at DESC)`,
+  // เติมเหรียญผ่านพร้อมเพย์: 1 แถว = 1 รายการสั่งซื้อ (trans_ref = เลขอ้างอิงในสลิป ใช้ซ้ำไม่ได้)
+  `CREATE TABLE IF NOT EXISTS topup_orders (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    pack TEXT NOT NULL,
+    coins INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    first_discount INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    trans_ref TEXT UNIQUE,
+    slip TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    paid_at INTEGER
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_topup_user ON topup_orders(user_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_topup_status ON topup_orders(status, created_at DESC)`,
+  // สิทธิพิเศษจากแพ็กเติมเงิน (Amazing): ใช้ได้ถึงเวลา until
+  `CREATE TABLE IF NOT EXISTS perks (
+    user_id TEXT PRIMARY KEY,
+    until INTEGER NOT NULL,
+    theme TEXT NOT NULL DEFAULT ''
+  )`,
   `CREATE TABLE IF NOT EXISTS chat_memory (
     chat_id TEXT PRIMARY KEY,
     summary TEXT NOT NULL,
@@ -333,6 +356,8 @@ export function ensureSchema(db) {
       // โปรไฟล์แบบปรับแต่งได้: รูปโปรไฟล์ + ค่าตกแต่งอื่นๆ (JSON)
       try { await db.prepare("ALTER TABLE profiles ADD COLUMN avatar_id TEXT NOT NULL DEFAULT ''").run(); } catch {}
       try { await db.prepare("ALTER TABLE profiles ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'").run(); } catch {}
+      // ส่องกระเป๋าฟรี (สิทธิ์ Amazing) ไม่หักเหรียญ
+      try { await db.prepare('ALTER TABLE wallet_peeks ADD COLUMN free INTEGER NOT NULL DEFAULT 0').run(); } catch {}
       await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
       await removeDemoBuddies(db);
     })().catch((err) => {

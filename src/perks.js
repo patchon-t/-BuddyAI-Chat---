@@ -1,0 +1,52 @@
+// สิทธิพิเศษ Amazing จากแพ็กเติมเหรียญ 199 / 349 บาท
+// ระหว่างที่ยังไม่หมดอายุ: โมเดลที่ดีขึ้น, ช่วยคิดคำตอบฟรี, ส่องกระเป๋าตังค์ฟรี, แท็ก Amazing บนชื่อ, ธีมพิเศษ
+import { now } from './db.js';
+
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+const DAY = 24 * 60 * 60 * 1000;
+
+export const PERK_THEMES = ['galaxy', 'sakura', 'gold', 'ocean'];
+// ใช้ฟรีได้ไม่จำกัดในความรู้สึกผู้ใช้ แต่มีเพดานต่อวันกันโควตา AI หมด
+export const PERK_DAILY = { suggest: 30, peek: 20 };
+
+export async function getPerks(db, userId) {
+  const r = await db.prepare('SELECT until, theme FROM perks WHERE user_id = ?').bind(userId).first();
+  const until = r?.until || 0;
+  const active = until > now();
+  return { active, until: active ? until : 0, daysLeft: active ? Math.ceil((until - now()) / DAY) : 0, theme: active ? (r.theme || '') : '' };
+}
+
+export async function hasPerks(db, userId) {
+  if (!userId) return false;
+  const r = await db.prepare('SELECT until FROM perks WHERE user_id = ?').bind(userId).first();
+  return (r?.until || 0) > now();
+}
+
+// ต่ออายุสิทธิ์: ถ้ายังไม่หมดจะบวกต่อจากวันหมดอายุเดิม
+export function grantPerksStmt(db, userId, days) {
+  const t = now();
+  const add = days * DAY;
+  return db
+    .prepare(`INSERT INTO perks (user_id, until, theme) VALUES (?, ?, '')
+              ON CONFLICT(user_id) DO UPDATE SET until = MAX(perks.until, ?) + ?`)
+    .bind(userId, t + add, t, add);
+}
+
+export async function setPerkTheme(db, userId, theme) {
+  const t = String(theme || '');
+  if (t && !PERK_THEMES.includes(t)) throw httpError(400, 'ไม่มีธีมนี้');
+  if (!(await hasPerks(db, userId))) throw httpError(403, 'ธีมพิเศษใช้ได้เฉพาะตอนที่มีสิทธิ์ Amazing');
+  await db.prepare('UPDATE perks SET theme = ? WHERE user_id = ?').bind(t, userId).run();
+  return getPerks(db, userId);
+}
+
+// ผู้ใช้ที่มีสิทธิ์ Amazing ในรายชื่อที่ให้มา (ไว้ติดแท็กบนชื่อ)
+export async function amazingSet(db, userIds) {
+  const ids = [...new Set(userIds.filter(Boolean))].slice(0, 100);
+  if (!ids.length) return new Set();
+  const { results } = await db
+    .prepare(`SELECT user_id FROM perks WHERE until > ? AND user_id IN (${ids.map(() => '?').join(',')})`)
+    .bind(now(), ...ids)
+    .all();
+  return new Set(results.map((r) => r.user_id));
+}

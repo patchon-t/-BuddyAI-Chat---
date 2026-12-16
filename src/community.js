@@ -110,7 +110,7 @@ function reviewView(r, viewer, canModerate) {
   const mine = !!viewer && r.user_id === viewer.id;
   return {
     id: r.id,
-    user: { username: r.username, name: r.public_name || '', emoji: r.emoji || '🙂' },
+    user: { username: r.username, name: r.public_name || '', emoji: r.emoji || '🙂', amazing: !!r.amazing },
     rating: r.rating,
     text: r.text,
     createdAt: r.created_at,
@@ -122,11 +122,11 @@ function reviewView(r, viewer, canModerate) {
 
 export async function listReviews(db, viewer, buddy, canModerate) {
   const { results } = await db
-    .prepare(`SELECT r.*, u.username, p.emoji, p.public_name FROM buddy_reviews r
+    .prepare(`SELECT r.*, u.username, p.emoji, p.public_name, EXISTS(SELECT 1 FROM perks pk WHERE pk.user_id = u.id AND pk.until > ?) AS amazing FROM buddy_reviews r
               JOIN users u ON u.id = r.user_id LEFT JOIN profiles p ON p.user_id = r.user_id
               WHERE r.buddy_id = ? AND (r.status = 'active' OR r.user_id = ?)
               ORDER BY r.updated_at DESC LIMIT 50`)
-    .bind(buddy.id, viewer?.id || '')
+    .bind(now(), buddy.id, viewer?.id || '')
     .all();
   const rating = (await getRatings(db, [buddy.id]))[buddy.id] || { count: 0, avg: 0 };
   const likes = (await getLikeCounts(db, [buddy.id]))[buddy.id] || 0;
@@ -236,17 +236,20 @@ function parseExtra(raw) {
     status: String(x.status || ''),
     interests: Array.isArray(x.interests) ? x.interests.map(String).slice(0, PROFILE_LIMITS.interests) : [],
     favBuddy: typeof x.favBuddy === 'string' ? x.favBuddy : '',
+    coverId: typeof x.coverId === 'string' && /^[a-f0-9]{24}$/.test(x.coverId) ? x.coverId : '',
     showChars: x.showChars !== false,
   };
 }
 
 export async function getProfileRow(db, userId) {
   const p = await db.prepare('SELECT bio, emoji, show_bonds, public_name, avatar_id, extra FROM profiles WHERE user_id = ?').bind(userId).first();
-  return {
+  const out = {
     bio: p?.bio || '', emoji: p?.emoji || '🙂', showBonds: !!p?.show_bonds, name: p?.public_name || '',
     avatarId: p?.avatar_id || '', avatarUrl: p?.avatar_id ? `/api/images/${p.avatar_id}` : null,
     ...parseExtra(p?.extra),
   };
+  out.coverUrl = out.coverId ? `/api/images/${out.coverId}` : null;
+  return out;
 }
 
 const IMG_ID_RE = /^[a-f0-9]{24}$/;
@@ -271,6 +274,16 @@ export async function updateProfile(db, env, user, body) {
     if (avatarId) {
       if (!IMG_ID_RE.test(avatarId)) throw httpError(400, 'รูปโปรไฟล์ไม่ถูกต้อง');
       const own = await db.prepare('SELECT 1 FROM images WHERE id = ? AND owner_id = ?').bind(avatarId, user.id).first();
+      if (!own) throw httpError(400, 'ใช้ได้เฉพาะรูปที่คุณอัปโหลดเอง');
+    }
+  }
+  // รูปปกโปรไฟล์ของตัวเอง (แทนลายแบนเนอร์) ต้องเป็นรูปที่อัปโหลดเอง
+  let coverId = cur.coverId;
+  if (body.cover !== undefined) {
+    coverId = String(body.cover || '');
+    if (coverId) {
+      if (!IMG_ID_RE.test(coverId)) throw httpError(400, 'รูปปกไม่ถูกต้อง');
+      const own = await db.prepare('SELECT 1 FROM images WHERE id = ? AND owner_id = ?').bind(coverId, user.id).first();
       if (!own) throw httpError(400, 'ใช้ได้เฉพาะรูปที่คุณอัปโหลดเอง');
     }
   }
@@ -309,7 +322,7 @@ export async function updateProfile(db, env, user, body) {
     if (favBuddy && !/^[a-z0-9_]{2,40}$/.test(favBuddy)) throw httpError(400, 'บัดดี้ตัวโปรดไม่ถูกต้อง');
   }
   const showChars = body.showChars !== undefined ? !!body.showChars : cur.showChars;
-  const extra = JSON.stringify({ color, banner, frame, pronouns, status, interests, favBuddy, showChars });
+  const extra = JSON.stringify({ color, banner, frame, pronouns, status, interests, favBuddy, showChars, coverId });
 
   await db
     .prepare(`INSERT INTO profiles (user_id, bio, emoji, show_bonds, public_name, avatar_id, extra, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -368,6 +381,8 @@ export async function getProfile(db, viewer, username, loadBuddy) {
     name: prof.name,
     emoji: prof.emoji,
     avatarUrl: prof.avatarUrl,
+    coverUrl: prof.coverUrl,
+    amazing: !!(await db.prepare('SELECT 1 FROM perks WHERE user_id = ? AND until > ?').bind(u.id, now()).first()),
     color: prof.color,
     banner: prof.banner,
     frame: prof.frame,
@@ -397,11 +412,11 @@ export async function searchUsers(db, q) {
   if (!s) return [];
   const like = `%${s.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
   const { results } = await db.prepare(
-    `SELECT u.username, p.public_name, p.emoji, p.avatar_id FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+    `SELECT u.username, p.public_name, p.emoji, p.avatar_id, EXISTS(SELECT 1 FROM perks pk WHERE pk.user_id = u.id AND pk.until > ?) AS amazing FROM users u LEFT JOIN profiles p ON p.user_id = u.id
      WHERE LOWER(COALESCE(p.public_name, '')) LIKE ? ESCAPE '\\' OR LOWER(u.username) LIKE ? ESCAPE '\\'
      ORDER BY (LOWER(COALESCE(p.public_name, '')) = ? OR LOWER(u.username) = ?) DESC, u.created_at DESC LIMIT 20`,
-  ).bind(like, like, s, s).all();
-  return results.map((r) => ({ username: r.username, name: r.public_name || '', emoji: r.emoji || '🙂', avatarUrl: r.avatar_id ? `/api/images/${r.avatar_id}` : null }));
+  ).bind(now(), like, like, s, s).all();
+  return results.map((r) => ({ username: r.username, name: r.public_name || '', emoji: r.emoji || '🙂', avatarUrl: r.avatar_id ? `/api/images/${r.avatar_id}` : null, amazing: !!r.amazing }));
 }
 
 /* ---------- อันดับ ---------- */
@@ -409,11 +424,11 @@ export async function leaderboard(db, loadBuddy) {
   const week = thaiWeek();
   const [weekly, creators, liked] = await Promise.all([
     db.prepare('SELECT buddy_id, chats FROM buddy_weekly WHERE week = ? ORDER BY chats DESC LIMIT 20').bind(week).all(),
-    db.prepare(`SELECT u.username, p.emoji, p.public_name, SUM(w.chats) AS chats, COUNT(*) AS buddies
+    db.prepare(`SELECT u.username, p.emoji, p.public_name, SUM(w.chats) AS chats, COUNT(*) AS buddies, EXISTS(SELECT 1 FROM perks pk WHERE pk.user_id = u.id AND pk.until > ?) AS amazing
                 FROM buddy_weekly w JOIN buddies b ON b.id = w.buddy_id JOIN users u ON u.id = b.creator_id
                 LEFT JOIN profiles p ON p.user_id = u.id
                 WHERE w.week = ? AND b.visibility = 'public' AND b.status = 'active'
-                GROUP BY b.creator_id ORDER BY chats DESC LIMIT 10`).bind(week).all(),
+                GROUP BY b.creator_id ORDER BY chats DESC LIMIT 10`).bind(now(), week).all(),
     db.prepare('SELECT buddy_id, COUNT(*) AS n FROM buddy_likes GROUP BY buddy_id ORDER BY n DESC LIMIT 20').all(),
   ]);
   const pick = async (rows, key) => {
@@ -429,7 +444,7 @@ export async function leaderboard(db, loadBuddy) {
   return {
     week,
     buddies: await pick(weekly.results, 'chats'),
-    creators: creators.results.map((r) => ({ username: r.username, name: r.public_name || '', emoji: r.emoji || '🙂', chats: r.chats, buddies: r.buddies })),
+    creators: creators.results.map((r) => ({ username: r.username, name: r.public_name || '', emoji: r.emoji || '🙂', chats: r.chats, buddies: r.buddies, amazing: !!r.amazing })),
     liked: await pick(liked.results, 'likes'),
   };
 }

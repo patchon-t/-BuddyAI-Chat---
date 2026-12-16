@@ -48,10 +48,7 @@ export function parseAmount(v) {
 }
 
 // คืนรูป QR เป็น SVG (สีดำบนพื้นขาว เพื่อให้แอปธนาคารสแกนได้แน่นอน)
-export function donateQrSvg(env, amountParam) {
-  const target = promptPayTarget(env);
-  if (!target) throw httpError(404, 'ยังไม่เปิดรับบริจาค');
-  const amount = parseAmount(amountParam);
+export function qrSvg(target, amount) {
   const qr = qrcode(0, 'M');
   qr.addData(promptPayPayload(target, amount));
   qr.make();
@@ -61,4 +58,10 @@ export function donateQrSvg(env, amountParam) {
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x + pad} ${y + pad}h1v1h-1z`;
   const size = n + pad * 2;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+
+export function donateQrSvg(env, amountParam) {
+  const target = promptPayTarget(env);
+  if (!target) throw httpError(404, 'ยังไม่เปิดรับบริจาค');
+  return qrSvg(target, parseAmount(amountParam));
 }

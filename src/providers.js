@@ -39,13 +39,26 @@ export function configuredProviders(env) {
   return list.sort((a, b) => rank(a.id) - rank(b.id));
 }
 
+// โมเดลที่ดีขึ้นสำหรับผู้ที่มีสิทธิ์ Amazing: PREMIUM_MODELS="groq:openai/gpt-oss-120b,gemini:gemini-2.5-pro"
+// ลองตามลำดับนี้ก่อน ถ้าใช้ไม่ได้ค่อยกลับไปใช้โมเดลปกติ
+export function premiumProviders(env) {
+  const base = configuredProviders(env);
+  return String(env.PREMIUM_MODELS || '').split(',').map((x) => x.trim()).filter(Boolean).map((entry) => {
+    const i = entry.indexOf(':');
+    if (i < 1) return null;
+    const p = base.find((b) => b.id === entry.slice(0, i).trim());
+    const model = entry.slice(i + 1).trim();
+    return p && model ? { ...p, model, premium: true } : null;
+  }).filter(Boolean);
+}
+
 // ลองทีละเจ้า ถ้าเจ้าแรกล่ม/เกินโควตา ข้ามไปเจ้าถัดไปอัตโนมัติ
 // ถ้าข้อความยาวเกินที่เจ้านั้นรับได้ (เช่น Groq ฟรีจำกัด 8,000 token/นาที) จะตัดประวัติเก่าออกแล้วลองเจ้าเดิมใหม่
 export async function chatWithFallback(env, system, messages, opts = {}) {
-  const providers = configuredProviders(env);
+  const providers = opts.premium ? [...premiumProviders(env), ...configuredProviders(env)] : configuredProviders(env);
   const errors = [];
   for (const p of providers) {
-    let model = discovered.get(p.id) || p.model;
+    let model = (!p.premium && discovered.get(p.id)) || p.model;
     let msgs = messages;
     let o = opts;
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -54,7 +67,7 @@ export async function chatWithFallback(env, system, messages, opts = {}) {
         try {
           text = await callProvider(p, model, system, msgs, o);
         } catch (e) {
-          if (!e.modelMissing) throw e;
+          if (!e.modelMissing || p.premium) throw e;
           // โมเดลเดิมถูกยกเลิกแล้ว: ถามรายชื่อโมเดลจากเจ้านั้น แล้วเลือกตัวที่ยังใช้ได้
           const next = await discoverModel(p, model);
           if (!next) throw e;

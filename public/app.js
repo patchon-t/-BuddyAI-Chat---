@@ -40,7 +40,8 @@ let authMode = 'login';
 let googleLogin = false;
 let googleMissing = [];
 let adsCfg = null;          // ค่าโฆษณาแลกเหรียญจาก /api/status (null = ปิด)
-let donateCfg = null;       // ค่าสนับสนุนค่า AI ผ่านพร้อมเพย์จาก /api/status (null = ปิด)
+let donateCfg = null;
+let topupCfg = null;        // ระบบเติมเหรียญผ่านพร้อมเพย์ (null = ยังไม่ตั้ง PROMPTPAY_ID)       // ค่าสนับสนุนค่า AI ผ่านพร้อมเพย์จาก /api/status (null = ปิด)
 
 /* ---------- ข้อมูลในเครื่อง (แค่สถานะหน้าแจ้งเตือน) ---------- */
 function loadLocal() {
@@ -264,6 +265,8 @@ let buddiesLoaded = false;
 function setMe(user) {
   me = user;
   $('#user-chip').textContent = me ? `@${me.username}` : 'เข้าสู่ระบบ';
+  $('#user-chip').classList.toggle('amazing', !!me?.perks?.active);
+  applyTheme();
   renderWallet();
   applyLevel();
   renderSettings();
@@ -621,7 +624,19 @@ function miniBuddy(b, extra = '') {
 
 // ชื่อที่แสดง (ถ้ามี) ตามด้วย @username ตัวเล็ก
 function whoName(u) {
-  return u.name ? `${esc(u.name)} <small class="handle">@${esc(u.username)}</small>` : `@${esc(u.username)}`;
+  return (u.name ? `${esc(u.name)} <small class="handle">@${esc(u.username)}</small>` : `@${esc(u.username)}`) + amazingTag(u);
+}
+
+// แท็กพิเศษบนชื่อของคนที่มีสิทธิ์ Amazing (จากแพ็กเติมเหรียญ 199 บาทขึ้นไป)
+function amazingTag(u) {
+  return u?.amazing ? `<span class="amz-tag" title="สมาชิก Amazing">${ic('spark')}Amazing</span>` : '';
+}
+
+const THEME_NAMES = { galaxy: 'กาแล็กซี', sakura: 'ซากุระ', gold: 'ทองคำ', ocean: 'มหาสมุทร' };
+function applyTheme() {
+  const t = me?.perks?.active ? me.perks.theme || '' : '';
+  if (t) document.body.dataset.theme = t;
+  else delete document.body.dataset.theme;
 }
 
 // ค้นหาผู้ใช้จากชื่อที่แสดง หรือ @username (ไปพร้อมกับค้นหาบัดดี้ในหน้าแรก)
@@ -640,7 +655,7 @@ function searchUsersSoon() {
       box.hidden = !users.length;
       box.innerHTML = users.length ? `<div class="field-label">${ic('user')}ผู้ใช้</div>
         <div class="user-chips">${users.map((u) => `<button class="user-result" type="button" data-profile="${esc(u.username)}">
-          <span class="ue">${u.avatarUrl ? `<img src="${esc(u.avatarUrl)}" alt="">` : esc(u.emoji)}</span><span><b>${esc(u.name || '@' + u.username)}</b>${u.name ? `<small>@${esc(u.username)}</small>` : ''}</span></button>`).join('')}</div>` : '';
+          <span class="ue">${u.avatarUrl ? `<img src="${esc(u.avatarUrl)}" alt="">` : esc(u.emoji)}</span><span><b>${esc(u.name || '@' + u.username)}${amazingTag(u)}</b>${u.name ? `<small>@${esc(u.username)}</small>` : ''}</span></button>`).join('')}</div>` : '';
     } catch { box.hidden = true; }
   }, 300);
 }
@@ -650,7 +665,7 @@ async function openProfile(username) {
     const { profile: p } = await api(`/api/users/${encodeURIComponent(username)}`);
     const s = p.stats;
     openInfoSheet(
-      `${esc(p.name || '@' + p.username)}${p.pronouns ? ` <span class="pf-pron">${esc(p.pronouns)}</span>` : ''}`,
+      `${esc(p.name || '@' + p.username)}${amazingTag(p)}${p.pronouns ? ` <span class="pf-pron">${esc(p.pronouns)}</span>` : ''}`,
       `${profileHero(p)}
        <p class="muted small-note">${p.name ? `@${esc(p.username)} · ` : ''}เข้าร่วมเมื่อ ${thaiDate(p.joinedAt)}</p>
        ${p.bio ? `<p class="prose">${esc(p.bio)}</p>` : ''}
@@ -734,7 +749,8 @@ function profileAvatar(p, cls = '') {
 }
 
 function profileHero(p) {
-  return `<div class="pf-hero banner-${esc(p.banner || 'plain')}" style="${profileBannerStyle(p.color)}">
+  const cover = p.coverUrl ? `;--pf-cover:url('${esc(p.coverUrl)}')` : '';
+  return `<div class="pf-hero banner-${esc(p.banner || 'plain')}${p.coverUrl ? ' has-cover' : ''}" style="${profileBannerStyle(p.color)}${cover}">
     ${profileAvatar(p)}
     ${p.status ? `<span class="pf-status">${esc(p.status)}</span>` : ''}
   </div>`;
@@ -759,6 +775,7 @@ function renderPfEditor() {
   $('#pf-frames').innerHTML = Object.entries(PF_FRAMES).map(([k, n]) =>
     `<button type="button" role="radio" aria-checked="${pfDraft.frame === k}" data-pf="${k}" style="${profileBannerStyle(pfDraft.color)}">${profileAvatar({ ...pfDraft, frame: k, emoji: $('#pf-emoji').value || '🙂' }, 'mini')}${n}</button>`).join('');
   $('#pf-avatar-clear').hidden = !pfDraft.avatarUrl;
+  $('#pf-cover-clear').hidden = !pfDraft.coverUrl;
   renderPfPreview();
 }
 
@@ -782,6 +799,20 @@ async function uploadAvatar(e) {
   } catch (err) { toast(err.message); }
 }
 
+async function uploadCover(e) {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    toast('กำลังอัปโหลดรูปปก…');
+    const { image, url } = await uploadImage(file, 1280);
+    pfDraft.cover = image;
+    pfDraft.coverUrl = url;
+    renderPfEditor();
+    toast('ได้รูปปกแล้ว กดบันทึกโปรไฟล์เพื่อใช้รูปนี้');
+  } catch (err) { toast(err.message); }
+}
+
 async function loadMyProfile() {
   if (!me) return;
   $('#pf-username').value = me.username;
@@ -794,7 +825,8 @@ async function loadMyProfile() {
     $('#pf-pronouns').value = profile.pronouns || '';
     $('#pf-status').value = profile.status || '';
     $('#pf-interests').value = (profile.interests || []).join(', ');
-    pfDraft = { avatar: profile.avatarId || '', avatarUrl: profile.avatarUrl, color: profile.color, banner: profile.banner, frame: profile.frame };
+    pfDraft = { avatar: profile.avatarId || '', avatarUrl: profile.avatarUrl, cover: profile.coverId || '', coverUrl: profile.coverUrl,
+      color: profile.color, banner: profile.banner, frame: profile.frame };
     renderPfFav(profile.favBuddy);
     renderPfEditor();
   } catch {}
@@ -811,7 +843,7 @@ async function saveMyProfile() {
     }
     await api('/api/me/profile', { method: 'PATCH', body: {
       name: $('#pf-name').value, emoji: $('#pf-emoji').value, bio: $('#pf-bio').value, showBonds: $('#pf-bonds').checked,
-      avatar: pfDraft.avatar || '', color: pfDraft.color, banner: pfDraft.banner, frame: pfDraft.frame,
+      avatar: pfDraft.avatar || '', cover: pfDraft.cover || '', color: pfDraft.color, banner: pfDraft.banner, frame: pfDraft.frame,
       pronouns: $('#pf-pronouns').value, status: $('#pf-status').value, interests: $('#pf-interests').value, favBuddy: $('#pf-fav').value,
     } });
     loadAccounts();
@@ -1695,6 +1727,7 @@ async function openCheckin() {
      <button class="btn btn-primary block" id="do-checkin" type="button" ${w.checkedIn ? 'disabled' : ''}>
        ${w.checkedIn ? 'วันนี้เช็กอินแล้ว พรุ่งนี้มาใหม่นะ' : 'เช็กอินวันนี้'}</button>
      ${adsCfg && ad ? adOfferHtml(ad) : ''}
+     ${topupCfg ? `<button class="btn topup-cta block" type="button" data-topup style="margin-top:10px">${ic('coin')}เติมเหรียญผ่านพร้อมเพย์${me.perks?.active ? ` <span class="amz-tag">${ic('spark')}Amazing ${me.perks.daysLeft} วัน</span>` : ''}</button>` : ''}
      <button class="btn btn-ghost block" type="button" data-coin-history style="margin-top:10px">${ic('history')}ประวัติเหรียญ (ได้รับ / ใช้ไป)</button>`,
   );
 }
@@ -2338,6 +2371,7 @@ async function loadAdminStats() {
   if (!me?.isAdmin) { panel.hidden = true; return; }
   panel.hidden = false;
   loadCoinAdmin();
+  loadTopupAdmin();
   try {
     const s = await api('/api/admin/stats');
     $('#admin-stats').innerHTML = `
@@ -2791,6 +2825,9 @@ function bindEvents() {
   $('#pf-avatar-btn').addEventListener('click', () => $('#pf-avatar-file').click());
   $('#pf-avatar-file').addEventListener('change', uploadAvatar);
   $('#pf-avatar-clear').addEventListener('click', () => { pfDraft.avatar = ''; pfDraft.avatarUrl = null; renderPfEditor(); });
+  $('#pf-cover-btn').addEventListener('click', () => $('#pf-cover-file').click());
+  $('#pf-cover-file').addEventListener('change', uploadCover);
+  $('#pf-cover-clear').addEventListener('click', () => { pfDraft.cover = ''; pfDraft.coverUrl = null; renderPfEditor(); });
   for (const [box, key] of [['#pf-colors', 'color'], ['#pf-banners', 'banner'], ['#pf-frames', 'frame']]) {
     $(box).addEventListener('click', (e) => {
       const o = e.target.closest('[data-pf]');
@@ -3104,7 +3141,7 @@ function closeIdCard() { $('#idcard-modal').hidden = true; }
 
 /* ---------- ช่วยคิดคำตอบ (3 แบบ) ---------- */
 let suggestInfo = null;
-const suggestLabel = (s) => (s && s.freeLeft > 0 ? `ฟรี ${s.freeLeft}/${s.freePerDay}` : `${s?.cost ?? 10} เหรียญ`);
+const suggestLabel = (s) => (s && s.freeLeft > 0 ? `${s.amazing ? 'Amazing · ' : ''}ฟรี ${s.freeLeft}/${s.freePerDay}` : `${s?.cost ?? 10} เหรียญ`);
 
 async function loadSuggestStatus() {
   if (!current || !me) return;
@@ -3167,18 +3204,20 @@ function walletCard(p) {
   </div>`;
 }
 
+const peekLabel = () => (walletData.freeLeft > 0 ? `Amazing ฟรี เหลือ ${walletData.freeLeft} ครั้งวันนี้` : `${walletData.cost} เหรียญ`);
+
 function renderWalletSheet(showId) {
   const name = esc(current.buddy.name);
   const h = walletData.history;
   const shown = h.find((x) => x.id === showId) || h[0];
   const body = shown
     ? `${walletCard(shown)}
-       <button class="btn btn-primary block" type="button" data-wallet-peek style="margin-top:12px">${ic('eye')}ส่องใหม่ (${walletData.cost} เหรียญ)</button>
+       <button class="btn btn-primary block" type="button" data-wallet-peek style="margin-top:12px">${ic('eye')}ส่องใหม่ (${peekLabel()})</button>
        ${h.length > 1 ? `<div class="field-label" style="margin-top:14px">${ic('history')}ประวัติการส่อง <small>(ดูย้อนหลังฟรี)</small></div>
          <div class="whist">${h.map((x) => `<button type="button" data-wallet-show="${x.id}" class="${x.id === shown.id ? 'on' : ''}">
            <span>${new Date(x.createdAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}</span><b>${baht(x.balance)}</b></button>`).join('')}</div>` : ''}`
     : `<p class="hint">อยากรู้ไหมว่า ${name} มีเงินเก็บเท่าไหร่ โอนให้ใครบ้าง? ส่องได้เลย ทุกครั้งที่ส่องจะเก็บไว้ให้ดูย้อนหลังฟรี</p>
-       <button class="btn btn-primary block" type="button" data-wallet-peek>${ic('eye')}ส่องกระเป๋า (${walletData.cost} เหรียญ)</button>`;
+       <button class="btn btn-primary block" type="button" data-wallet-peek>${ic('eye')}ส่องกระเป๋า (${peekLabel()})</button>`;
   openInfoSheet(`${ic('wallet')}กระเป๋าตังค์ของ ${name}`, `${body}<p class="wfine" style="margin-top:10px">ข้อมูลทั้งหมดเป็นเรื่องแต่งของตัวละคร ไม่ใช่เงินจริง</p>`);
 }
 
@@ -3196,13 +3235,14 @@ async function openBuddyWallet() {
 }
 
 async function peekBuddyWallet(btn) {
-  if (!confirm(`ใช้ ${walletData.cost} เหรียญ ส่องกระเป๋าตังค์ของ ${current.buddy.name}?`)) return;
+  if (!(walletData.freeLeft > 0) && !confirm(`ใช้ ${walletData.cost} เหรียญ ส่องกระเป๋าตังค์ของ ${current.buddy.name}?`)) return;
   btn.disabled = true;
   btn.innerHTML = `${ic('eye')}กำลังส่อง…`;
   try {
     const r = await api(`/api/chats/${current.chat.id}/wallet`, { method: 'POST' });
     if (r.wallet) setWallet(r.wallet);
     walletData.history.unshift(r.peek);
+    if (r.status) Object.assign(walletData, r.status);
     renderWalletSheet(r.peek.id);
   } catch (e) {
     toast(e.message);
@@ -3211,7 +3251,255 @@ async function peekBuddyWallet(btn) {
   }
 }
 
+/* ---------- เติมเหรียญผ่านพร้อมเพย์ + สิทธิ์ Amazing ---------- */
+let topupData = null;
+let topupPick = '';
+const thb = (n) => Number(n).toLocaleString('th-TH', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+const TOPUP_STATUS = { pending: 'รอโอน', review: 'รอแอดมินตรวจ', paid: 'เติมแล้ว', rejected: 'ไม่ผ่าน', expired: 'ยกเลิก/หมดอายุ' };
+
+function perkList(p, cfg) {
+  const items = [
+    cfg.premiumModel ? 'บัดดี้ตอบด้วยโมเดล AI ที่ดีขึ้น' : null,
+    `ตัวช่วยหาคำตอบฟรี (วันละ ${cfg.perkDaily?.suggest ?? 30} ครั้ง)`,
+    `ส่องกระเป๋าตังค์บัดดี้ฟรี (วันละ ${cfg.perkDaily?.peek ?? 20} ครั้ง)`,
+    'แท็ก Amazing บนชื่อ',
+    'ธีมพิเศษ 4 แบบ',
+  ].filter(Boolean);
+  return `<div class="perk-box"><b>${ic('spark')}แถมสิทธิ์ Amazing ${p.perkDays} วัน${p.perkDays >= 28 ? ' (2 เท่า)' : ''}</b>
+    <ul>${items.map((t) => `<li>${ic('check')}${t}</li>`).join('')}</ul></div>`;
+}
+
+async function openTopup() {
+  if (!me) return openAuth('login', openTopup);
+  if (!topupCfg) return toast('ยังไม่เปิดระบบเติมเหรียญ');
+  openInfoSheet(`${ic('coin')}เติมเหรียญบัดดี้`, '<div class="reply-skel"></div><div class="reply-skel" style="margin-top:8px"></div>');
+  try {
+    topupData = await api('/api/topup');
+  } catch (e) {
+    $('#info-modal').hidden = true;
+    return toast(e.message);
+  }
+  if (!topupData.enabled) { $('#info-modal').hidden = true; return toast('ยังไม่เปิดระบบเติมเหรียญ'); }
+  if (topupData.wallet) { me.wallet = topupData.wallet; renderWallet(); }
+  if (topupData.perks) { me.perks = topupData.perks; applyTheme(); }
+  if (topupData.pending) return renderTopupOrder(topupData.pending);
+  renderTopupPacks();
+}
+
+function renderTopupPacks() {
+  const d = topupData;
+  const perk = d.perks?.active
+    ? `<div class="amz-status">${ic('spark')}<div><b>คุณเป็น Amazing</b><small>เหลืออีก ${d.perks.daysLeft} วัน · ซื้อแพ็ก 199 / 349 บาทเพิ่มเพื่อต่ออายุ</small></div></div>
+       <div class="field-label">${ic('drop')}ธีมพิเศษ</div>
+       <div class="theme-pick" role="radiogroup">${['', ...d.themes].map((t) => `<button type="button" role="radio" aria-checked="${(d.perks.theme || '') === t}" data-theme-pick="${t}" class="tp-${t || 'none'}"><span></span>${t ? THEME_NAMES[t] : 'ปกติ'}</button>`).join('')}</div>`
+    : '';
+  const cards = d.packs.map((p) => `
+    <button type="button" class="pack ${p.perkDays ? 'has-perk' : ''} ${topupPick === p.id ? 'on' : ''}" data-topup-pack="${p.id}" aria-pressed="${topupPick === p.id}">
+      <span class="pack-coins">${ic('coin')}<b>${p.coins.toLocaleString()}</b> เหรียญ</span>
+      <span class="pack-price">${p.pay !== p.price ? `<s>${thb(p.price)} บาท</s>` : ''}<b>${thb(p.pay)}</b> บาท</span>
+      ${p.perkDays ? `<span class="pack-perk">${ic('spark')}Amazing ${p.perkDays} วัน</span>` : ''}
+    </button>`).join('');
+  const picked = d.packs.find((p) => p.id === topupPick);
+  openInfoSheet(`${ic('coin')}เติมเหรียญบัดดี้ <span class="num">${(me.wallet?.coins ?? 0).toLocaleString()}</span>`, `
+    ${perk}
+    ${d.firstDiscount ? `<div class="first-deal">${ic('gift')}<b>ซื้อครั้งแรกลด ${d.discountPercent}%</b> ทุกแพ็ก</div>` : ''}
+    <div class="pack-grid">${cards}</div>
+    ${picked?.perkDays ? perkList(picked, { ...d, perkDaily: d.perkDaily }) : ''}
+    <label class="check-row guardian"><input type="checkbox" id="topup-guardian"> <span>ฉันอายุ 18 ปีขึ้นไป หรือ<b>ได้รับอนุญาตจากผู้ปกครอง</b>ให้ซื้อแล้ว</span></label>
+    <button class="btn btn-primary block" type="button" data-topup-go ${picked ? '' : 'disabled'}>${ic('arrow-up')}${picked ? `จ่าย ${thb(picked.pay)} บาท ผ่านพร้อมเพย์` : 'เลือกแพ็กก่อน'}</button>
+    <p class="wfine">${d.mode === 'auto' ? 'ระบบตรวจสลิปอัตโนมัติ เหรียญเข้าทันทีหลังอัปโหลดสลิป' : 'แอดมินตรวจสลิปแล้วเติมเหรียญให้ (ปกติภายใน 24 ชม.)'}
+      · เหรียญใช้ได้ในเว็บนี้เท่านั้น แลกคืนเป็นเงินไม่ได้ · มีปัญหาแจ้งได้ที่ "รายงานปัญหา"</p>
+    ${topupHistory()}`);
+}
+
+function topupHistory() {
+  const list = (topupData.orders || []).filter((o) => o.status !== 'pending');
+  if (!list.length) return '';
+  return `<div class="field-label" style="margin-top:14px">${ic('history')}ประวัติการเติม</div>
+    <div class="topup-hist">${list.map((o) => `<div class="th-row st-${o.status}">
+      <span><b>${o.coins.toLocaleString()} เหรียญ</b><small>${new Date(o.createdAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}${o.note && o.status !== 'paid' ? ` · ${esc(o.note)}` : ''}</small></span>
+      <span class="th-amt">${thb(o.amount)} บาท<em>${TOPUP_STATUS[o.status] || o.status}</em></span></div>`).join('')}</div>`;
+}
+
+function renderTopupOrder(o) {
+  const review = o.status === 'review';
+  openInfoSheet(`${ic('coin')}จ่ายผ่านพร้อมเพย์`, review ? `
+    <div class="topup-wait">${ic('clock')}<b>ได้รับสลิปแล้ว กำลังรอแอดมินตรวจ</b><small>${esc(o.note || '')}</small></div>
+    <button class="btn btn-ghost block" type="button" data-topup-back>${ic('back')}กลับไปหน้าแพ็ก</button>` : `
+    <div class="pay-amt"><small>โอนยอดนี้ (ต้องตรงทุกสตางค์)</small><b>${thb(o.amount)} <span>บาท</span></b>
+      <em>${o.coins.toLocaleString()} เหรียญ${o.firstDiscount ? ' · ลดครั้งแรก 50%' : ''}</em></div>
+    <div class="pay-qr"><img src="/api/topup/orders/${o.id}/qr" alt="QR พร้อมเพย์ ${thb(o.amount)} บาท" width="220" height="220"></div>
+    <ol class="pay-steps">
+      <li>สแกน QR ด้วยแอปธนาคาร (หรือกด "บันทึก QR" แล้วเลือกรูปในแอปธนาคาร)</li>
+      <li>โอนเสร็จแล้ว อัปโหลดรูปสลิปที่นี่ ${topupData?.mode === 'auto' ? 'เหรียญเข้าทันที' : 'แอดมินจะตรวจแล้วเติมให้'}</li>
+    </ol>
+    <div class="row-btns">
+      <button class="btn btn-ghost" type="button" data-qr-save="${o.id}">${ic('save')}บันทึก QR</button>
+      <label class="btn btn-primary" id="slip-label">${ic('image')}อัปโหลดสลิป<input type="file" id="slip-file" accept="image/*" hidden></label>
+    </div>
+    <p class="wfine">ใช้ได้ถึง ${new Date(o.expiresAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })} · สลิป 1 ใบใช้ได้ครั้งเดียว</p>
+    <button class="btn btn-ghost block danger-text" type="button" data-topup-cancel="${o.id}">ยกเลิกรายการนี้ / เปลี่ยนแพ็ก</button>`);
+  $('#info-body').dataset.order = o.id;
+}
+
+function renderTopupDone(r) {
+  me.wallet = r.wallet || me.wallet;
+  if (r.perks) me.perks = r.perks;
+  setMe(me);
+  const pk = r.perks?.active ? `<p class="hint">${ic('spark')}สิทธิ์ Amazing ใช้ได้อีก ${r.perks.daysLeft} วัน เลือกธีมพิเศษได้ที่หน้าเติมเหรียญ</p>` : '';
+  openInfoSheet(`${ic('check')}เติมเหรียญสำเร็จ`, `
+    <div class="topup-done">${ic('coin')}<b>+${r.order.coins.toLocaleString()}</b><small>ยอดเหรียญตอนนี้ ${(me.wallet?.coins ?? 0).toLocaleString()} เหรียญ</small></div>
+    ${pk}
+    <button class="btn btn-primary block" type="button" data-topup-back>ตกลง</button>`);
+}
+
+// รูปสลิป: ย่อให้ไม่ใหญ่เกินแต่ยังอ่าน QR บนสลิปได้
+async function slipDataUrl(file) {
+  if (!file.type.startsWith('image/')) throw new Error('เลือกได้เฉพาะรูปสลิป');
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * scale);
+  c.height = Math.round(bmp.height * scale);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  for (const q of [0.92, 0.85, 0.75]) {
+    const url = c.toDataURL('image/jpeg', q);
+    if (url.length * 0.75 < 1.4 * 1024 * 1024) return url;
+  }
+  throw new Error('รูปสลิปใหญ่เกินไป');
+}
+
+async function uploadSlip(input) {
+  const file = input.files?.[0];
+  input.value = '';
+  const id = $('#info-body').dataset.order;
+  if (!file || !id) return;
+  const label = $('#slip-label');
+  label.classList.add('busy');
+  toast(topupData?.mode === 'auto' ? 'กำลังตรวจสลิป…' : 'กำลังส่งสลิป…');
+  try {
+    const r = await api(`/api/topup/orders/${id}/slip`, { method: 'POST', body: { dataUrl: await slipDataUrl(file) }, timeout: 40000 });
+    if (r.result === 'paid') return renderTopupDone(r);
+    topupData = await api('/api/topup');
+    renderTopupOrder(r.order);
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    label?.classList.remove('busy');
+  }
+}
+
+async function saveQr(id) {
+  try {
+    const img = new Image();
+    img.src = `/api/topup/orders/${id}/qr`;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = c.height = 720;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 720, 720);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(img, 0, 0, 720, 720);
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = `buddyai-promptpay-${id.slice(0, 6)}.png`;
+    a.click();
+    toast('บันทึกรูป QR แล้ว เปิดแอปธนาคารแล้วเลือก "สแกนจากรูป"');
+  } catch { toast('บันทึก QR ไม่สำเร็จ ลองแคปหน้าจอแทนนะ'); }
+}
+
+async function pickTheme(t) {
+  try {
+    const r = await api('/api/perks/theme', { method: 'POST', body: { theme: t } });
+    me.perks = r.perks;
+    topupData.perks = r.perks;
+    applyTheme();
+    renderTopupPacks();
+  } catch (e) { toast(e.message); }
+}
+
+function handleTopupClick(e) {
+  const t = e.target;
+  if (t.closest('[data-topup]')) { openTopup(); return true; }
+  const pk = t.closest('[data-topup-pack]');
+  if (pk) { topupPick = pk.dataset.topupPack; const g = $('#topup-guardian')?.checked; renderTopupPacks(); if (g) $('#topup-guardian').checked = true; return true; }
+  if (t.closest('[data-topup-go]')) {
+    if (!$('#topup-guardian')?.checked) { toast('ติ๊กยืนยันเรื่องอายุ / ผู้ปกครองก่อนนะ'); return true; }
+    const btn = t.closest('[data-topup-go]');
+    btn.disabled = true;
+    api('/api/topup/orders', { method: 'POST', body: { pack: topupPick, guardian: true } })
+      .then((r) => renderTopupOrder(r.order))
+      .catch((err) => { toast(err.message); btn.disabled = false; });
+    return true;
+  }
+  const cancel = t.closest('[data-topup-cancel]');
+  if (cancel) {
+    api(`/api/topup/orders/${cancel.dataset.topupCancel}/cancel`, { method: 'POST' }).catch(() => {}).finally(openTopup);
+    return true;
+  }
+  if (t.closest('[data-topup-back]')) { openTopup(); return true; }
+  const q = t.closest('[data-qr-save]');
+  if (q) { saveQr(q.dataset.qrSave); return true; }
+  const th = t.closest('[data-theme-pick]');
+  if (th) { pickTheme(th.dataset.themePick); return true; }
+  return false;
+}
+
+/* แอดมิน: ตรวจสลิปที่ระบบยืนยันเองไม่ได้ */
+let topupAdminTab = 'review';
+async function loadTopupAdmin(tab = topupAdminTab) {
+  topupAdminTab = tab;
+  const box = $('#topup-admin-list');
+  if (!box || !me?.isAdmin) return;
+  document.querySelectorAll('[data-tadm]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tadm === tab)));
+  try {
+    const { orders } = await api(`/api/admin/topups?status=${tab}`);
+    if (tab === 'review') $('#topup-admin-count').textContent = orders.length ? `(${orders.length})` : '';
+    box.innerHTML = orders.length ? orders.map((o) => `<div class="report-row topup-adm">
+      <div><b>@${esc(o.username)}</b> · ${o.coins.toLocaleString()} เหรียญ · <b>${thb(o.amount)} บาท</b>${o.firstDiscount ? ' (ลดครั้งแรก)' : ''}
+        <small class="muted">${new Date(o.createdAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}${o.transRef ? ` · อ้างอิง ${esc(o.transRef)}` : ''}${o.note ? ` · ${esc(o.note)}` : ''}</small></div>
+      ${o.slip ? `<img class="slip-thumb" src="${esc(o.slip)}" alt="สลิป (แตะเพื่อขยาย)" data-slip-zoom>` : ''}
+      ${tab === 'review' ? `<div class="row-btns"><button class="btn btn-primary" type="button" data-tadm-ok="${o.id}">${ic('check')}ยืนยัน เติมเหรียญ</button>
+        <button class="btn danger-text" type="button" data-tadm-no="${o.id}">${ic('x-circle')}ปฏิเสธ</button></div>` : ''}
+    </div>`).join('') : '<p class="muted small-note">ไม่มีรายการ</p>';
+  } catch (e) { box.innerHTML = `<p class="muted small-note">${esc(e.message)}</p>`; }
+}
+
+async function decideTopup(id, action) {
+  let note = '';
+  if (action === 'approve' && !confirm('เช็กในแอปธนาคารแล้วว่าเงินเข้าจริงและยอดตรง?')) return;
+  if (action === 'reject') { note = prompt('เหตุผลที่ไม่ผ่าน (ผู้ใช้จะเห็น)', 'สลิปไม่ถูกต้อง'); if (note === null) return; }
+  try {
+    await api(`/api/admin/topups/${id}`, { method: 'POST', body: { action, note } });
+    toast(action === 'approve' ? 'เติมเหรียญให้แล้ว' : 'ปฏิเสธแล้ว');
+    loadTopupAdmin();
+  } catch (e) { toast(e.message); }
+}
+
+function bindTopup() {
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#info-modal')) return;     // ในชีตจัดการโดย info-modal handler
+    if (e.target.closest('[data-topup]')) openTopup();
+    const tab = e.target.closest('[data-tadm]');
+    if (tab) loadTopupAdmin(tab.dataset.tadm);
+    const ok = e.target.closest('[data-tadm-ok]');
+    if (ok) decideTopup(ok.dataset.tadmOk, 'approve');
+    const z = e.target.closest('[data-slip-zoom]');
+    if (z) z.classList.toggle('big');
+    const no = e.target.closest('[data-tadm-no]');
+    if (no) decideTopup(no.dataset.tadmNo, 'reject');
+  });
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'slip-file') uploadSlip(e.target);
+  });
+}
+
 function bindUiPack() {
+  bindTopup();
   $('#tool-suggest').addEventListener('click', askSuggest);
   $('#tool-wallet').addEventListener('click', openBuddyWallet);
   $('#reply-opts').addEventListener('click', (e) => {
@@ -3253,6 +3541,7 @@ function bindUiPack() {
     const lv = e.target.closest('[data-buddy-level]');
     if (lv) return setBuddyLevel(lv.dataset.buddyLevel);
     if (e.target.closest('[data-coin-history]')) return openCoinHistory('all');
+    if (handleTopupClick(e)) return;
     const tab = e.target.closest('[data-coin-tab]');
     if (tab) return openCoinHistory(tab.dataset.coinTab);
     if (e.target.closest('[data-coin-more]')) return openCoinHistory(coinTab, true);
@@ -3447,6 +3736,8 @@ async function init() {
   googleMissing = s.googleMissing || [];
   adsCfg = s.ads || null;
   donateCfg = s.donate || null;
+  topupCfg = s.topup || null;
+  $('#topup-panel').hidden = !topupCfg;
   setupDonate();
   setMe(m.user);
   loadAccounts();

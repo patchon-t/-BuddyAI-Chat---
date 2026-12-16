@@ -18,7 +18,9 @@ import {
 } from './economy.js';
 import { answerQuizRound, newQuizRound } from './quiz.js';
 import { adjustCoins, coinLog, listWallets } from './admin-coins.js';
-import { WALLET_PEEK_COST, peekWallet, suggestReplies, suggestStatus, walletHistory } from './buddy-extras.js';
+import { peekStatus, peekWallet, suggestReplies, suggestStatus, walletHistory } from './buddy-extras.js';
+import { adminDecide, adminTopups, cancelOrder, createOrder, orderQr, submitSlip, topupConfig, topupInfo } from './topup.js';
+import { PERK_DAILY, PERK_THEMES, getPerks, hasPerks, setPerkTheme } from './perks.js';
 import { SHORTCUT_EXAMPLES, SHORTCUT_MAX, createBug, createShortcut, deleteBug, deleteShortcut, listBugs, listShortcuts, setBugStatus, updateShortcut } from './extras.js';
 import { donateConfig, donateQrSvg } from './donate.js';
 import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
@@ -71,7 +73,7 @@ async function handleApi(request, env, url) {
   // ---------- ไม่ต้องใช้ฐานข้อมูล ----------
   if (path === '/api/status' && method === 'GET') {
     const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: activeModel(p) }));
-    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env), ads: adsConfig(env), donate: donateConfig(env) });
+    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env), ads: adsConfig(env), donate: donateConfig(env), topup: topupConfig(env) });
   }
 
   // QR พร้อมเพย์สำหรับบริจาค (ไม่ต้องล็อกอิน)
@@ -135,7 +137,7 @@ async function handleApi(request, env, url) {
   }
 
   if (path === '/api/me' && method === 'GET') {
-    return json({ user: user ? { ...toUserView(user), isAdmin: isAdmin(env, user), wallet: await getWallet(db, user.id) } : null });
+    return json({ user: user ? { ...toUserView(user), isAdmin: isAdmin(env, user), wallet: await getWallet(db, user.id), perks: await getPerks(db, user.id) } : null });
   }
 
   // บัดดี้ของระบบ + บัดดี้สาธารณะที่ผู้ใช้ปั้น + บัดดี้ของฉัน (ดูได้โดยไม่ต้องล็อกอิน)
@@ -295,6 +297,35 @@ async function handleApi(request, env, url) {
       return json({ ...out, ...(await adStatus(db, user.id)), wallet: await getWallet(db, user.id) });
     }
   }
+  // ---------- เติมเหรียญผ่านพร้อมเพย์ + สิทธิ์ Amazing ----------
+  if (path === '/api/topup' && method === 'GET') {
+    return json({ ...(await topupInfo(db, env, user.id)), themes: PERK_THEMES, perkDaily: PERK_DAILY, wallet: await getWallet(db, user.id) });
+  }
+  if (path === '/api/topup/orders' && method === 'POST') {
+    return json({ order: await createOrder(db, env, user, await readJson(request)) }, 201);
+  }
+  const orderMatch = path.match(/^\/api\/topup\/orders\/([a-f0-9]{24})(\/qr|\/slip|\/cancel)$/);
+  if (orderMatch) {
+    const [, id, act] = orderMatch;
+    if (act === '/qr' && method === 'GET') {
+      return new Response(await orderQr(db, env, user, id), {
+        headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' },
+      });
+    }
+    if (act === '/slip' && method === 'POST') {
+      const body = await readJson(request);
+      return json(await submitSlip(db, env, user, id, body.dataUrl));
+    }
+    if (act === '/cancel' && method === 'POST') {
+      await cancelOrder(db, user, id);
+      return json({ ok: true });
+    }
+  }
+  if (path === '/api/perks/theme' && method === 'POST') {
+    const body = await readJson(request);
+    return json({ perks: await setPerkTheme(db, user.id, body.theme) });
+  }
+
   if (path === '/api/checkin' && method === 'POST') {
     const out = await checkIn(db, user.id);
     return json({ ...out, wallet: await getWallet(db, user.id) });
@@ -455,6 +486,18 @@ async function handleApi(request, env, url) {
     return json({ ...out, log: await coinLog(db) });
   }
 
+  // แอดมินตรวจสลิปเติมเหรียญที่ระบบอัตโนมัติยืนยันไม่ได้
+  if (path === '/api/admin/topups' && method === 'GET') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    return json({ orders: await adminTopups(db, url.searchParams.get('status')) });
+  }
+  const topAdm = path.match(/^\/api\/admin\/topups\/([a-f0-9]{24})$/);
+  if (topAdm && method === 'POST') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    const body = await readJson(request);
+    return json({ order: await adminDecide(db, topAdm[1], body.action, body.note) });
+  }
+
   // ---------- คำสั่งลัด ----------
   if (path === '/api/shortcuts' && method === 'GET') {
     return json({ shortcuts: await listShortcuts(db, user.id), max: SHORTCUT_MAX, examples: SHORTCUT_EXAMPLES });
@@ -605,7 +648,7 @@ async function handleApi(request, env, url) {
 
     // ส่องกระเป๋าตังค์บัดดี้: ดูประวัติฟรี ส่องใหม่เสียเหรียญ
     if (action === '/wallet' && method === 'GET') {
-      return json({ history: await walletHistory(db, user.id, buddy.id), cost: WALLET_PEEK_COST });
+      return json({ history: await walletHistory(db, user.id, buddy.id), ...(await peekStatus(db, user)) });
     }
     if (action === '/wallet' && method === 'POST') {
       const out = await peekWallet(db, env, user, buddy, chatId);
@@ -725,6 +768,7 @@ async function replyAndSave(db, env, user, buddy, chatId, opts = {}) {
   custom.bond = bondPromptSection(await getBond(db, user.id, buddy.id), userName);
   custom.memory = memorySection((await loadMemory(db, chatId)).summary, buddy.name, userName);
   custom.hint = opts.hint || '';
+  custom.premium = await hasPerks(db, user.id);
   const reply = await generateReply(env, buddy, userName, await levelFor(db, user, buddy.id), history, results.length === MAX_HISTORY, custom);
   // ค่าความสัมพันธ์: เก็บเป็นแท็กบรรทัดแรกของข้อความ หน้าเว็บแสดงเป็นป้ายเหนือคำตอบ
   let bond;
@@ -768,7 +812,8 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   if (last.role === 'user') last.content += formatReminder(buddy, userName) + (custom.hint || '');
 
   const system = buildSystemPrompt(buddy, userName, level, custom);
-  let result = await chatWithFallback(env, system, messages);
+  const ai = custom.premium ? { premium: true } : {};
+  let result = await chatWithFallback(env, system, messages, ai);
   let text = pull(result.text);
 
   // หลุดบท ข้ามเวลาเอง หรือสั้นเกินไป: ขอคำตอบใหม่ 1 ครั้ง
@@ -783,7 +828,7 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   if (reason) {
     try {
       const retryMessages = messages.slice(0, -1).concat({ ...last, content: last.content + retryNote(buddy, userName, reason) });
-      const again = await chatWithFallback(env, system, retryMessages);
+      const again = await chatWithFallback(env, system, retryMessages, ai);
       const candidate = pull(again.text);
       const left = problem(candidate);
       const better = !left || (reason !== 'short' && left === 'short');
