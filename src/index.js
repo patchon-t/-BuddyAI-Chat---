@@ -19,8 +19,8 @@ import {
 import { answerQuizRound, newQuizRound } from './quiz.js';
 import { adjustCoins, coinLog, listWallets } from './admin-coins.js';
 import { peekStatus, peekWallet, suggestReplies, suggestStatus, walletHistory } from './buddy-extras.js';
-import { adminDecide, adminTopups, cancelOrder, createOrder, orderQr, submitSlip, topupConfig, topupInfo } from './topup.js';
-import { PERK_DAILY, PERK_THEMES, getPerks, hasPerks, setPerkTheme } from './perks.js';
+import { adminDecide, adminTopups, cancelOrder, createOrder, orderQr, submitSlip, testPayOrder, testSlip, topupConfig, topupInfo } from './topup.js';
+import { PERK_DAILY, PERK_THEMES, adminSetPerks, getPerks, hasPerks, setPerkTheme } from './perks.js';
 import { SHORTCUT_EXAMPLES, SHORTCUT_MAX, createBug, createShortcut, deleteBug, deleteShortcut, listBugs, listShortcuts, setBugStatus, updateShortcut } from './extras.js';
 import { donateConfig, donateQrSvg } from './donate.js';
 import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
@@ -304,7 +304,7 @@ async function handleApi(request, env, url) {
   if (path === '/api/topup/orders' && method === 'POST') {
     return json({ order: await createOrder(db, env, user, await readJson(request)) }, 201);
   }
-  const orderMatch = path.match(/^\/api\/topup\/orders\/([a-f0-9]{24})(\/qr|\/slip|\/cancel)$/);
+  const orderMatch = path.match(/^\/api\/topup\/orders\/([a-f0-9]{24})(\/qr|\/slip|\/cancel|\/test-pay)$/);
   if (orderMatch) {
     const [, id, act] = orderMatch;
     if (act === '/qr' && method === 'GET') {
@@ -315,6 +315,10 @@ async function handleApi(request, env, url) {
     if (act === '/slip' && method === 'POST') {
       const body = await readJson(request);
       return json(await submitSlip(db, env, user, id, body.dataUrl));
+    }
+    if (act === '/test-pay' && method === 'POST') {
+      if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+      return json(await testPayOrder(db, user, id));
     }
     if (act === '/cancel' && method === 'POST') {
       await cancelOrder(db, user, id);
@@ -490,6 +494,17 @@ async function handleApi(request, env, url) {
   if (path === '/api/admin/topups' && method === 'GET') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
     return json({ orders: await adminTopups(db, url.searchParams.get('status')) });
+  }
+  // เครื่องมือทดสอบ: ตั้งสิทธิ์ Amazing / ลองส่งสลิปให้บริการตรวจสลิปโดยไม่เติมเหรียญ
+  if (path === '/api/admin/perks' && method === 'POST') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    const body = await readJson(request);
+    return json(await adminSetPerks(db, body.username, body.days));
+  }
+  if (path === '/api/admin/slip-test' && method === 'POST') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    const body = await readJson(request);
+    return json(await testSlip(db, env, body.dataUrl));
   }
   const topAdm = path.match(/^\/api\/admin\/topups\/([a-f0-9]{24})$/);
   if (topAdm && method === 'POST') {

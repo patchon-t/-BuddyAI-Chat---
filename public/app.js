@@ -3338,6 +3338,7 @@ function renderTopupOrder(o) {
       <label class="btn btn-primary" id="slip-label">${ic('image')}อัปโหลดสลิป<input type="file" id="slip-file" accept="image/*" hidden></label>
     </div>
     <p class="wfine">ใช้ได้ถึง ${new Date(o.expiresAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })} · สลิป 1 ใบใช้ได้ครั้งเดียว</p>
+    ${me?.isAdmin ? `<button class="btn btn-ghost block" type="button" data-topup-testpay="${o.id}">${ic('spark')}ทดสอบจ่าย (แอดมิน · ไม่ใช้เงินจริง)</button>` : ''}
     <button class="btn btn-ghost block danger-text" type="button" data-topup-cancel="${o.id}">ยกเลิกรายการนี้ / เปลี่ยนแพ็ก</button>`);
   $('#info-body').dataset.order = o.id;
 }
@@ -3442,6 +3443,15 @@ function handleTopupClick(e) {
     return true;
   }
   if (t.closest('[data-topup-back]')) { openTopup(); return true; }
+  const tp = t.closest('[data-topup-testpay]');
+  if (tp) {
+    if (!confirm('ทดสอบจ่ายรายการนี้โดยไม่ใช้เงินจริง? (เหรียญและสิทธิ์จะเข้าเหมือนจ่ายจริง ประวัติจะมีป้าย [ทดสอบ])')) return true;
+    tp.disabled = true;
+    api(`/api/topup/orders/${tp.dataset.topupTestpay}/test-pay`, { method: 'POST' })
+      .then(renderTopupDone)
+      .catch((err) => { toast(err.message); tp.disabled = false; });
+    return true;
+  }
   const q = t.closest('[data-qr-save]');
   if (q) { saveQr(q.dataset.qrSave); return true; }
   const th = t.closest('[data-theme-pick]');
@@ -3480,7 +3490,45 @@ async function decideTopup(id, action) {
   } catch (e) { toast(e.message); }
 }
 
+async function adminSetPerks(e) {
+  e.preventDefault();
+  const username = $('#perk-admin-user').value.trim().replace(/^@/, '') || me.username;
+  const days = Number($('#perk-admin-days').value);
+  try {
+    const r = await api('/api/admin/perks', { method: 'POST', body: { username, days } });
+    toast(r.perks.active ? `@${r.username} เป็น Amazing แล้ว (เหลือ ${r.perks.daysLeft} วัน)` : `ยกเลิกสิทธิ์ Amazing ของ @${r.username} แล้ว`);
+    if (r.username === me.username) {
+      const { user } = await api('/api/me');
+      setMe(user);
+    }
+  } catch (err) { toast(err.message); }
+}
+
+async function adminSlipTest(input) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  const box = $('#slip-test-result');
+  box.innerHTML = '<div class="reply-skel"></div>';
+  try {
+    const r = await api('/api/admin/slip-test', { method: 'POST', body: { dataUrl: await slipDataUrl(file) }, timeout: 40000 });
+    const row = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`;
+    const yes = (b) => (b ? 'ตั้งแล้ว' : '<span class="muted">ยังไม่ตั้ง</span>');
+    const rc = { ok: '✓ ตรง', no: '✗ ไม่ตรง', unknown: '? ยืนยันไม่ได้' };
+    box.innerHTML = `<div class="slip-test ${r.ok && r.receiver === 'ok' ? 'good' : 'warn'}"><b>${esc(r.verdict || '')}</b>
+      <table>${row('SLIP_VERIFY_KEY', yes(r.configured))}${row('PROMPTPAY_ID', yes(r.promptpay))}${row('TOPUP_RECEIVER_NAME', yes(r.receiverName))}
+      ${r.configured ? row('endpoint', esc(r.url)) + row('HTTP', esc(String(r.httpStatus ?? '-'))) + (r.message ? row('ข้อความ', esc(r.message)) : '') : ''}
+      ${r.slip ? row('เลขอ้างอิง', esc(r.slip.transRef || '-')) + row('ยอด', `${esc(String(r.slip.amount))} บาท`)
+        + row('เวลาโอน', r.slip.date ? new Date(r.slip.date).toLocaleString('th-TH') : '-')
+        + row('ผู้รับ', esc([...r.slip.receiverNames, ...r.slip.receiverAccounts].join(' · ') || '-'))
+        + row('ผู้รับตรงไหม', rc[r.receiver] || '-') + row('สลิปเคยใช้แล้ว', r.used ? 'ใช่' : 'ยัง') : ''}</table></div>`;
+  } catch (err) {
+    box.innerHTML = `<p class="muted small-note">${esc(err.message)}</p>`;
+  }
+}
+
 function bindTopup() {
+  $('#perk-admin-form')?.addEventListener('submit', adminSetPerks);
   document.addEventListener('click', (e) => {
     if (e.target.closest('#info-modal')) return;     // ในชีตจัดการโดย info-modal handler
     if (e.target.closest('[data-topup]')) openTopup();
@@ -3495,6 +3543,7 @@ function bindTopup() {
   });
   document.addEventListener('change', (e) => {
     if (e.target.id === 'slip-file') uploadSlip(e.target);
+    if (e.target.id === 'slip-test-file') adminSlipTest(e.target);
   });
 }
 
