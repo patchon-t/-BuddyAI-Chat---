@@ -109,6 +109,25 @@ const SCHEMA = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_shortcuts_user ON shortcuts(user_id)`,
+  // ส่องกระเป๋าตังค์บัดดี้ (เก็บทุกครั้งไว้ดูย้อนหลังฟรี)
+  `CREATE TABLE IF NOT EXISTS wallet_peeks (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    buddy_id TEXT NOT NULL,
+    chat_id TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_wallet_peeks ON wallet_peeks(user_id, buddy_id, created_at DESC)`,
+  // การใช้ "ช่วยคิดคำตอบ" (นับสิทธิ์ฟรีต่อวัน)
+  `CREATE TABLE IF NOT EXISTS suggest_uses (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    free INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_suggest_uses ON suggest_uses(user_id, day)`,
   // รายงานปัญหาจากผู้ใช้
   `CREATE TABLE IF NOT EXISTS bug_reports (
     id TEXT PRIMARY KEY,
