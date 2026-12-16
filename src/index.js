@@ -548,6 +548,18 @@ async function handleApi(request, env, url) {
       return json({ chat: await chatWithMessages(db, chatId) });
     }
 
+    // ลบข้อความทีละข้อความ (ของเราหรือของบัดดี้) — ค่าความสัมพันธ์ที่ได้ไปแล้วไม่เปลี่ยน
+    if (action === '/message' && method === 'DELETE') {
+      const msg = await db.prepare('SELECT id FROM messages WHERE id = ? AND chat_id = ?').bind(Number(msgId), chatId).first();
+      if (!msg) throw httpError(404, 'ไม่พบข้อความนี้');
+      const left = await db.prepare('SELECT COUNT(*) AS n FROM messages WHERE chat_id = ?').bind(chatId).first();
+      if ((left?.n || 0) <= 1) throw httpError(400, 'ลบข้อความสุดท้ายของแชทไม่ได้ ถ้าไม่อยากเก็บไว้ ลบทั้งแชทแทนได้');
+      await db.prepare('DELETE FROM messages WHERE id = ?').bind(msg.id).run();
+      const last = await db.prepare('SELECT content FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').bind(chatId).first();
+      if (last) await db.prepare('UPDATE chats SET preview = ? WHERE id = ?').bind(preview(extractRel(last.content).text), chatId).run();
+      return json({ chat: await chatWithMessages(db, chatId) });
+    }
+
     if (action === '/regenerate' && method === 'POST') {
       const body = await request.json().catch(() => ({}));
       const style = REGEN_STYLES.includes(body?.style) ? body.style : 'again';
