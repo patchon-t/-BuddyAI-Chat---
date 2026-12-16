@@ -3,8 +3,8 @@
   "short_name": "Buddy AI",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#141019",
-  "theme_color": "#141019",
+  "background_color": "#f2ece1",
+  "theme_color": "#f2ece1",
   "lang": "th",
   "icons": [
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
