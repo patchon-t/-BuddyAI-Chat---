@@ -1,7 +1,7 @@
 // ผู้ให้บริการ AI ทั้งหมด — API key อ่านจาก secrets ของ Cloudflare เท่านั้น ไม่เคยส่งไปหน้าเว็บ
 export const PROVIDERS = [
   { id: 'gemini',     name: 'Google Gemini', key: 'GEMINI_API_KEY',     type: 'gemini', model: 'gemini-2.5-flash' },
-  { id: 'groq',       name: 'Groq',          key: 'GROQ_API_KEY',       type: 'openai', base: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+  { id: 'groq',       name: 'Groq',          key: 'GROQ_API_KEY',       type: 'openai', base: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b' },
   { id: 'openrouter', name: 'OpenRouter',    key: 'OPENROUTER_API_KEY', type: 'openai', base: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.3-70b-instruct:free' },
   { id: 'cerebras',   name: 'Cerebras',      key: 'CEREBRAS_API_KEY',   type: 'openai', base: 'https://api.cerebras.ai/v1', model: 'llama-3.3-70b' },
   { id: 'mistral',    name: 'Mistral',       key: 'MISTRAL_API_KEY',    type: 'openai', base: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
@@ -19,7 +19,7 @@ const discovered = new Map();
 const NOT_CHAT = /whisper|tts|speech|audio|guard|safeguard|embed|moderation|image|vision-only|transcrib|orpheus|playai|compound|rerank|aqa|imagen|veo|live/i;
 
 // ลำดับโมเดลที่อยากได้ (บนสุดก่อน) สำหรับเจ้าแบบ OpenAI-compatible
-const CHAT_PREFS = [/gpt-oss-120b/, /llama-4-maverick/, /kimi-k2/, /qwen3?.*-(235|72|32)b/, /llama-3\.3-70b/, /deepseek/, /70b/, /gpt-oss/, /mistral-(medium|small)/, /gpt-4o-mini|gpt-4\.1-mini|gpt-5-mini/];
+const CHAT_PREFS = [/gpt-oss-120b/, /llama-4-maverick/, /kimi-k2/, /qwen3?.*-(235|72|32|27)b/, /llama-3\.3-70b/, /deepseek/, /70b/, /gpt-oss/, /mistral-(medium|small)/, /gpt-4o-mini|gpt-4\.1-mini|gpt-5-mini/];
 
 // คืนรายชื่อเจ้าที่ตั้ง key ไว้แล้ว เรียงตาม PROVIDER_ORDER (ถ้ามี)
 // key สำรองของเจ้าเดียวกัน: GROQ_API_KEY_2, GROQ_API_KEY_3 … (สูงสุด 5 อัน)
@@ -66,8 +66,10 @@ export function premiumProviders(env) {
 // ถ้าข้อความยาวเกินที่เจ้านั้นรับได้ (เช่น Groq ฟรีจำกัด 8,000 token/นาที) จะตัดประวัติเก่าออกแล้วลองเจ้าเดิมใหม่
 // โมเดลสำรองในเจ้าเดียวกัน: Groq แยกโควตาต่อวันตามโมเดล ถ้าตัวหนึ่งเต็มก็ยังใช้ตัวอื่นต่อได้
 // ตั้งเองได้ด้วย <เจ้า>_FALLBACK_MODELS="model-a,model-b"
+// Groq ปิด llama-3.3-70b, llama-4-scout และ llama-3.1-8b สำหรับบัญชีฟรีตั้งแต่ ส.ค. 2026
+// เรียงจากตัวที่เขียนไทยและเล่นบทได้ดีสุด ไปตัวที่เล็กสุด (gpt-oss-20b ตัวเล็ก ภาษาแข็งและหลุดบทง่าย จึงไว้ท้ายสุด)
 const DEFAULT_FALLBACKS = {
-  groq: ['llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'meta-llama/llama-4-scout-17b-16e-instruct', 'llama-3.1-8b-instant'],
+  groq: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'],
 };
 function modelChain(env, p) {
   const first = (!p.premium && discovered.get(p.id)) || p.model;

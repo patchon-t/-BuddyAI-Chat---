@@ -38,6 +38,7 @@ import {
 
 const MAX_HISTORY = 16;          // ส่งให้ AI เฉพาะข้อความล่าสุด ส่วนที่เก่ากว่านี้ระบบความจำสรุปไว้ให้แล้ว
 const HISTORY_TOKENS = 4000;     // งบ token ของประวัติแชทต่อครั้ง (ภาษาไทยกิน token เยอะ ส่งยาวเกินจะเปลืองโควตา)
+const CHAT_TEMPERATURE = 0.7;    // คำตอบในแชท: ต่ำกว่าเดิม (0.9) ภาษาเรียบร้อยขึ้นและหลุดบทน้อยลง ตั้งเองได้ด้วย CHAT_TEMPERATURE
 const MAX_MESSAGE_LEN = 2000;
 const MAX_EDIT_LEN = 6000;         // แก้คำตอบของบัดดี้ได้ยาวสุดเท่านี้
 const DEFAULT_DAILY_LIMIT = 300; // จำนวนข้อความต่อผู้ใช้ต่อ 24 ชม. (กันโควตา AI หมด)
@@ -854,7 +855,7 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   if (last.role === 'user') last.content += formatReminder(buddy, userName, lastStatus) + (custom.hint || '');
 
   const system = buildSystemPrompt(buddy, userName, level, custom);
-  const ai = custom.premium ? { premium: true } : {};
+  const ai = { temperature: chatTemperature(env), ...(custom.premium ? { premium: true } : {}) };
   let result = await chatWithFallback(env, system, messages, ai);
   let text = pull(result.text);
 
@@ -897,6 +898,12 @@ export async function generateReply(env, buddy, userName, level, history, trunca
     if (statusOn) text = ensureStatusLine(text, statusFallback);
   }
   return { text, rel, provider: result.provider, model: result.model };
+}
+
+function chatTemperature(env) {
+  const raw = String(env.CHAT_TEMPERATURE ?? '').trim();
+  const t = Number(raw);
+  return raw && t >= 0 && t <= 2 ? t : CHAT_TEMPERATURE;
 }
 
 // คำสั่งเพิ่มเติม: Prompt หลัก + Prompt ของบัดดี้ (จากฟอร์ม Buddy Lab และ/หรือจากหน้าตั้งค่าของผู้พัฒนา)
