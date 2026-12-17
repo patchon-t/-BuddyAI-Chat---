@@ -142,3 +142,32 @@ export function thirdPersonActions(text, charName, userName) {
     return a;
   });
 }
+
+// บรรทัดสถานะที่ผู้สร้างบัดดี้กำหนด เช่น [วัน | เวลา | สถานที่] ต้องอยู่บรรทัดแรกของทุกคำตอบ
+const STATUS_ONLY = /^\[[^\]\n]+\]$/;
+const isRelTag = (l) => /^\[\s*(?:rel|relationship|ความสัมพันธ์)\b/i.test(l);
+const isStatus = (l) => STATUS_ONLY.test(l) && !isRelTag(l);
+
+// บรรทัดสถานะของข้อความ (ถ้ามี) เช่นจากคำตอบก่อนหน้า
+export function statusLineOf(text) {
+  const first = String(text || '').trim().split('\n')[0]?.trim() || '';
+  return isStatus(first) ? first : '';
+}
+
+// แบบที่ผู้สร้างกรอก ทำให้เป็น [ ... ] บรรทัดเดียวเสมอ
+export function statusTemplate(raw) {
+  const t = String(raw || '').replace(/\s*\n\s*/g, ' ').trim().replace(/^\[+|\]+$/g, '').trim();
+  return t ? `[${t}]` : '';
+}
+
+// โมเดลลืมบรรทัดสถานะ: ย้ายขึ้นบรรทัดแรกถ้าอยู่ผิดที่ ไม่งั้นใช้สถานะล่าสุดของเรื่อง (หรือแบบที่ผู้สร้างกำหนด)
+export function ensureStatusLine(text, fallback) {
+  const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length && isStatus(lines[0])) return lines.join('\n');
+  // สถานะติดอยู่หน้าบรรทัดแรก เช่น "[เช้า | บ้าน] *ยิ้ม*"
+  const inline = /^(\[[^\]\n]+\])\s*(\S.*)$/.exec(lines[0] || '');
+  if (inline && isStatus(inline[1])) return [inline[1], inline[2], ...lines.slice(1)].join('\n');
+  const at = lines.findIndex(isStatus);
+  if (at > 0) return [lines[at], ...lines.filter((_, i) => i !== at)].join('\n');
+  return fallback ? [fallback, ...lines].join('\n') : lines.join('\n');
+}

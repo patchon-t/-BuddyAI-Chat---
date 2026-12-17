@@ -6,7 +6,7 @@ import {
 } from './lab.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, REGEN_STYLES } from './prompt.js';
 import { activeModel, chatWithFallback, configuredProviders, estimateTokens } from './providers.js';
-import { REL_MAX, check, extractRel, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, stripTimeSkip, thirdPersonActions } from './format.js';
+import { REL_MAX, check, extractRel, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, statusLineOf, statusTemplate, ensureStatusLine, stripTimeSkip, thirdPersonActions } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
 import {
   BOND_LEVELS, BADGES, COUNT_PER_WINDOW, addBond, badgeFor, bondPromptSection, bondView, countChat, getBond, getBonds,
@@ -843,8 +843,15 @@ export async function generateReply(env, buddy, userName, level, history, trunca
     return { text: demoReply(buddy, userName, level), provider: 'demo', model: 'demo' };
   }
 
+  // บรรทัดสถานะล่าสุดของเรื่อง: เตือน AI ทุกข้อความ และใช้เติมถ้า AI ลืม
+  const statusOn = Boolean(buddy.speech?.status);
+  const lastStatus = statusOn
+    ? [...messages].reverse().map((m) => (m.role === 'assistant' ? statusLineOf(m.content) : '')).find(Boolean) || ''
+    : '';
+  const statusFallback = statusOn ? lastStatus || statusTemplate(fill(buddy.speech.status)) : '';
+
   const last = messages[messages.length - 1];
-  if (last.role === 'user') last.content += formatReminder(buddy, userName) + (custom.hint || '');
+  if (last.role === 'user') last.content += formatReminder(buddy, userName, lastStatus) + (custom.hint || '');
 
   const system = buildSystemPrompt(buddy, userName, level, custom);
   const ai = custom.premium ? { premium: true } : {};
@@ -885,7 +892,10 @@ export async function generateReply(env, buddy, userName, level, history, trunca
     }
     if (!check(text).ok) text = forceFormat(text, buddy.name);
   }
-  if (!isSafetyMessage(text)) text = thirdPersonActions(text, buddy.name, userName);
+  if (!isSafetyMessage(text)) {
+    text = thirdPersonActions(text, buddy.name, userName);
+    if (statusOn) text = ensureStatusLine(text, statusFallback);
+  }
   return { text, rel, provider: result.provider, model: result.model };
 }
 
