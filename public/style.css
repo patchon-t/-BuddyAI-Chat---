@@ -1383,7 +1383,15 @@ body[data-theme="ocean"] {
 .pfp-coin-num small { font-size: 13px; font-weight: 400; color: var(--muted); }
 .pfp-coin-side { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .pfp-coin-btns { margin-top: 12px; }
-.pfp-buddies .mini-list { max-height: 360px; overflow-y: auto; }
+.pfp-buddies-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 22px 4px 12px; }
+.pfp-buddies-head .field-label { margin: 0; }
+.btn-sm { padding: 7px 14px; font-size: 13px; }
+.pfp-grid .empty { grid-column: 1 / -1; }
+/* ป๊อปอัพแก้ไขโปรไฟล์ */
+.pf-edit-sheet .sheet-body h2 { font-size: 24px; margin: 0 44px 14px 0; }
+.pf-edit-sheet .sheet-body h3:first-of-type { margin-top: 4px; }
+.pf-edit-preview { border-style: solid; }
+.pf-edit-preview .pf-hero { height: 110px; }
 .pfp-info { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
 .pfp-info summary { cursor: pointer; list-style: none; }
 .pfp-info summary::-webkit-details-marker { display: none; }
