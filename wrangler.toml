@@ -11,6 +11,12 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = ["/api/*", "/ads.txt"]
 
+# AI ของ Cloudflare เอง: ตัวสำรองสุดท้ายเมื่อเจ้าอื่นเต็มโควตาหมด ไม่ต้องมี API key
+# แผนฟรีได้ 10,000 neuron/วัน ใช้ครบแล้วแค่ใช้ไม่ได้จนเที่ยงคืน UTC ไม่มีค่าใช้จ่ายเพิ่ม
+# (ถ้าเปลี่ยนเป็นแผนเสียเงิน ส่วนที่เกินคิด $0.011 ต่อ 1,000 neuron) ปิดได้ด้วยตัวแปร WORKERS_AI = "off"
+[ai]
+binding = "AI"
+
 [vars]
 # ลำดับเจ้าที่ใช้ก่อนหลัง (ถ้าเจ้าแรกล่มจะข้ามไปเจ้าถัดไป)
 PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"

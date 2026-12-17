@@ -5,7 +5,7 @@ import {
   listPendingBuddies, discardDraft, loadBuddyRow, MAX_SIDE_CHARACTERS,
 } from './lab.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, continueNote, REGEN_STYLES } from './prompt.js';
-import { activeModel, chatWithFallback, configuredProviders, estimateTokens } from './providers.js';
+import { activeModel, aiFailureReport, chatWithFallback, configuredProviders, estimateTokens } from './providers.js';
 import { REL_MAX, check, extractRel, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, statusLineOf, statusTemplate, ensureStatusLine, stripTimeSkip, thirdPersonActions } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
 import {
@@ -56,7 +56,11 @@ export default {
         return await handleApi(request, env, url);
       } catch (e) {
         if (!e.status) console.error(e);
-        return json({ error: e.status ? e.message : 'เซิร์ฟเวอร์ผิดพลาด ลองใหม่อีกครั้ง', ...(e.status && e.code ? { code: e.code } : {}) }, e.status || 500);
+        return json({
+          error: e.status ? e.message : 'เซิร์ฟเวอร์ผิดพลาด ลองใหม่อีกครั้ง',
+          ...(e.status && e.code ? { code: e.code } : {}),
+          ...(e.status && e.retryAfter ? { retryAfter: e.retryAfter } : {}),
+        }, e.status || 500);
       }
     }
     if (url.pathname === '/ads.txt') {
@@ -514,6 +518,12 @@ async function handleApi(request, env, url) {
   }
 
   // แอดมินจัดการเหรียญ: ดูยอดทุกคน ให้ ยึด ตั้งยอด และดูบันทึก
+  // log ว่าโมเดล AI ตัวไหนล้มเพราะอะไร (?hours=24)
+  if (path === '/api/admin/ai-log' && method === 'GET') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: activeModel(p) }));
+    return json({ ...(await aiFailureReport(db, url.searchParams.get('hours'))), providers });
+  }
   if (path === '/api/admin/wallets' && method === 'GET') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
     return json({ users: await listWallets(db, url.searchParams.get('q')), log: await coinLog(db) });
@@ -951,7 +961,7 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   if (last.role === 'user') last.content += formatReminder(buddy, userName, lastStatus) + (custom.hint || '');
 
   const system = buildSystemPrompt(buddy, userName, level, custom);
-  const ai = { temperature: chatTemperature(env), ...(custom.premium ? { premium: true } : {}) };
+  const ai = { temperature: chatTemperature(env), purpose: 'chat', ...(custom.premium ? { premium: true } : {}) };
   let result = await chatWithFallback(env, system, messages, ai);
   let text = pull(result.text);
 
@@ -967,7 +977,8 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   if (reason) {
     try {
       const retryMessages = messages.slice(0, -1).concat({ ...last, content: last.content + retryNote(buddy, userName, reason) });
-      const again = await chatWithFallback(env, system, retryMessages, ai);
+      // ขอใหม่เพื่อคุณภาพเท่านั้น: งบเรียกน้อย ถ้าโควตาตึงอยู่จะใช้คำตอบแรกไปเลย
+      const again = await chatWithFallback(env, system, retryMessages, { ...ai, purpose: 'retry', budget: 3, deadlineMs: 15000 });
       const candidate = pull(again.text);
       const left = problem(candidate);
       const better = !left || (reason !== 'short' && left === 'short');
@@ -981,7 +992,7 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   // คำตอบหลุดรูปแบบ: ให้ AI จัดรูปแบบใหม่ 1 ครั้ง ถ้ายังไม่ผ่านค่อยซ่อมเอง
   if (!check(text).ok && !isSafetyMessage(text)) {
     try {
-      const fixed = await chatWithFallback(env, repairPrompt(buddy, userName), [{ role: 'user', content: text }], { temperature: 0.2 });
+      const fixed = await chatWithFallback(env, repairPrompt(buddy, userName), [{ role: 'user', content: text }], { temperature: 0.2, aux: true, purpose: 'repair' });
       const candidate = extractRel(normalize(fixed.text, buddy.name)).text;
       if (check(candidate).ok) text = candidate;
     } catch {

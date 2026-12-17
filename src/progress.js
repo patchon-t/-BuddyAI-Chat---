@@ -161,7 +161,7 @@ export async function scoreMessage(env, buddyName, text) {
       env,
       BOND_PROMPT,
       [{ role: 'user', content: `ตัวละคร: ${buddyName}\nข้อความของผู้เล่น: ${msg}` }],
-      { temperature: 0, maxTokens: 120 },
+      { temperature: 0, maxTokens: 120, aux: true, purpose: 'score' },
     );
     const m = res.text.match(/-?\d+/);
     return m ? Number(m[0]) : quickScore(msg);

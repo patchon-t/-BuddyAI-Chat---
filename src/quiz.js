@@ -105,7 +105,7 @@ export async function newQuizRound(db, env, user, buddy) {
       `คำถามที่เคยถามแล้ว (ห้ามซ้ำ):\n${results.map((r) => '- ' + r.question).join('\n') || '- (ยังไม่มี)'}`;
     for (let i = 0; i < 2 && !q; i++) {
       try {
-        const res = await chatWithFallback(env, QUIZ_PROMPT, [{ role: 'user', content: ctx }], { temperature: 1, maxTokens: 400 });
+        const res = await chatWithFallback(env, QUIZ_PROMPT, [{ role: 'user', content: ctx }], { temperature: 1, maxTokens: 400, aux: true, purpose: 'quiz' });
         q = cleanQuiz(parseJson(res.text), asked);
       } catch (e) {
         console.error('quiz', e);
