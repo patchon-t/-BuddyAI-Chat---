@@ -541,6 +541,7 @@
           <div class="chat-head-name" id="chat-name"></div>
           <span class="level-pill small" data-level-pill></span>
           <button class="bond-pill" id="chat-bond" type="button" title="ความสนิท (Buddy Bond)" hidden></button>
+          <button class="head-chip special-chip" id="special-chip" type="button" aria-pressed="false" title="โมเดลพิเศษ" hidden></button>
         </div>
         <button class="icon-btn" id="chat-threads" type="button" aria-label="แชททั้งหมดกับบัดดี้ตัวนี้" title="สลับแชท / เริ่มแชทใหม่"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg></button>
         <button class="icon-btn" id="chat-gift" type="button" aria-label="ให้ของขวัญ" title="ให้ของขวัญ"><svg class="ico" aria-hidden="true"><use href="#i-gift"/></svg></button>
@@ -560,11 +561,11 @@
         <div id="chat-messages" class="messages"></div>
       </div>
       <div class="persona-bar" id="quick-bar">
-        <button type="button" class="persona-chip" id="persona-chip"></button>
-        <button type="button" class="persona-chip level-chip" id="chat-level" aria-label="ระดับการคุยกับบัดดี้ตัวนี้"></button>
-        <button type="button" class="persona-chip special-chip" id="special-chip" aria-pressed="false" hidden></button>
-        <span class="qb-sep" aria-hidden="true"></span>
+        <!-- ทุกปุ่มอยู่ในแถบเดียว เลื่อนซ้ายขวาได้ทั้งแถว (นิ้ว แทร็กแพด หรือลูกกลิ้งเมาส์) -->
         <div class="quick-row" id="quick-row" role="toolbar" aria-label="ปุ่มลัด">
+          <button type="button" class="persona-chip" id="persona-chip"></button>
+          <button type="button" class="persona-chip level-chip" id="chat-level" aria-label="ระดับการคุยกับบัดดี้ตัวนี้"></button>
+          <span class="qb-sep" aria-hidden="true"></span>
           <button class="qb" id="insert-action" type="button"><svg class="ico" aria-hidden="true"><use href="#i-asterisk"/></svg>การกระทำ</button>
           <button class="qb" id="insert-emph" type="button"><svg class="ico" aria-hidden="true"><use href="#i-quote"/></svg>ตัวเน้น</button>
           <span class="qb-group" id="qb-shortcuts"></span>

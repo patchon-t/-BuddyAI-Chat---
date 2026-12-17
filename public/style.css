@@ -1066,10 +1066,16 @@ mark.emph {
 .level-chip b { font-weight: 600; }
 .level-chip .ico { color: var(--accent); }
 .qb-sep { flex: none; width: 1px; height: 18px; background: var(--line); }
+/* แถบเดียวเลื่อนได้ทั้งแถว: "เล่นเป็น" ระดับการคุย และปุ่มลัดทั้งหมด จอเล็กแค่ไหนก็เลื่อนไปถึงปุ่มสุดท้ายได้ */
 .quick-row {
-  display: flex; align-items: center; gap: 6px; overflow-x: auto; flex: 1; min-width: 0;
-  scrollbar-width: none; mask-image: linear-gradient(90deg, #000 88%, transparent); padding: 1px 18px 1px 0;
+  display: flex; align-items: center; gap: 6px; overflow-x: auto; overflow-y: hidden; flex: 1; min-width: 0;
+  scrollbar-width: none; overscroll-behavior-x: contain; padding: 1px 18px 1px 0;
+  --fade-l: 0px; --fade-r: 28px;
+  mask-image: linear-gradient(90deg, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
 }
+.quick-row.scrolled { --fade-l: 20px; }
+.quick-row.at-end { --fade-r: 0px; }
 .quick-row::-webkit-scrollbar { display: none; }
 .qb-group { display: contents; }
 .qb {
@@ -1347,8 +1353,18 @@ body[data-theme="ocean"] {
 .side-row > .btn { align-self: flex-start; font-size: 12.5px; padding: 4px 10px; }
 
 /* ---------- โมเดลพิเศษในแชท ---------- */
+/* อยู่บนหัวแชท ข้างความสนิท */
+.head-chip {
+  display: inline-flex; align-items: center; gap: 3px; font: inherit; font-size: 11px; line-height: 1.7; white-space: nowrap;
+  padding: 0 9px 0 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--field); color: var(--ink-2); cursor: pointer;
+}
+.head-chip .ico { width: 12px; height: 12px; color: var(--accent); }
+.head-chip:hover { border-color: var(--accent); }
+.head-chip[hidden] { display: none; }
 .special-chip.on { border-color: var(--ochre); color: var(--ochre); background: color-mix(in srgb, var(--ochre) 14%, transparent); }
 .special-chip.on .ico { color: var(--ochre); }
+@media (max-width: 460px) { .head-chip .long { display: none; } }
+@media (max-width: 359px) { .head-chip .mid { display: none; } .head-chip { padding: 0 7px 0 6px; } }
 
 /* ---------- เชิญเพื่อน + ใส่โค้ด ---------- */
 .invite-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }

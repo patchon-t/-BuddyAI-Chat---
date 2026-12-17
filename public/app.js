@@ -3936,6 +3936,7 @@ function bindUiPack() {
     const b = e.target.closest('[data-qb]');
     if (b) useShortcut(shortcuts.find((s) => s.id === b.dataset.qb));
   });
+  initQuickRowScroll();
   $('#qb-manage').addEventListener('click', () => { if (!me) return openAuth('login'); manageShortcuts(); });
   $('#chat-level').addEventListener('click', () => openLevelPicker());
   $('#chat-scroll').addEventListener('scroll', saveScrollSoon, { passive: true });
@@ -4120,6 +4121,34 @@ async function openCoinHistory(tab = coinTab, more = false) {
   } catch (e) { toast(e.message); }
 }
 
+/* ---------- แถบปุ่มเหนือช่องพิมพ์: แถวเดียว เลื่อนได้ทั้งแถว ---------- */
+function initQuickRowScroll() {
+  const row = $('#quick-row');
+  if (!row) return;
+  // เงาจางที่ขอบบอกว่ายังเลื่อนต่อได้ ซ้ายเมื่อเลื่อนมาแล้ว ขวาเมื่อยังไม่สุดแถว
+  const edges = () => {
+    const max = row.scrollWidth - row.clientWidth;
+    row.classList.toggle('scrolled', row.scrollLeft > 2);
+    row.classList.toggle('at-end', row.scrollLeft >= max - 2);
+  };
+  row.addEventListener('scroll', edges, { passive: true });
+  // ลูกกลิ้งเมาส์ (เลื่อนขึ้นลง) ให้เลื่อนแถบไปทางซ้ายขวาแทน แทร็กแพดและนิ้วเลื่อนแนวนอนได้อยู่แล้ว
+  row.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const max = row.scrollWidth - row.clientWidth;
+    if (max <= 0) return;
+    const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * row.clientWidth : e.deltaY;
+    const next = Math.max(0, Math.min(max, row.scrollLeft + step));
+    if (next === row.scrollLeft) return;
+    e.preventDefault();
+    row.scrollLeft = next;
+  }, { passive: false });
+  // ปุ่มในแถบเปลี่ยน (ชื่อ "เล่นเป็น" คำสั่งลัด) หรือจอหมุน: คำนวณขอบใหม่
+  if ('ResizeObserver' in window) new ResizeObserver(edges).observe(row);
+  new MutationObserver(edges).observe(row, { childList: true, subtree: true, characterData: true });
+  edges();
+}
+
 /* ---------- โมเดลพิเศษในแชท (Buddy Coin ต่อคำตอบ / ฟรีสำหรับคนที่เติมเงิน) ---------- */
 const SPECIAL_KEY = 'bai_special';
 const specialWanted = () => localStorage.getItem(SPECIAL_KEY) === '1';
@@ -4135,7 +4164,10 @@ function renderSpecialChip() {
   const on = sp.free || specialWanted();
   chip.setAttribute('aria-pressed', String(on));
   chip.classList.toggle('on', on);
-  chip.innerHTML = `${ic('spark')}โมเดลพิเศษ${sp.free ? ' · ฟรี' : on ? ` · ${sp.cost} เหรียญ` : ' · ปิด'}`;
+  const state = sp.free ? 'ฟรี' : on ? `${sp.cost} เหรียญต่อคำตอบ` : 'ปิด';
+  chip.setAttribute('aria-label', `โมเดลพิเศษ ${state}`);
+  // จอเล็กซ่อนคำใน .long ให้เหลือ "พิเศษ · ปิด" / "พิเศษ · 5" จอเล็กมาก (ต่ำกว่า 360px) ซ่อน .mid เหลือไอคอนกับสถานะ
+  chip.innerHTML = `${ic('spark')}<span class="mid"><span class="long">โมเดล</span>พิเศษ · </span>${sp.free ? 'ฟรี' : on ? `${sp.cost}<span class="long">&nbsp;เหรียญ</span>` : 'ปิด'}`;
 }
 
 function toggleSpecial() {
