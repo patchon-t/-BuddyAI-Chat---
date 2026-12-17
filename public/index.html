@@ -291,9 +291,88 @@
       </form>
     </section>
 
+    <!-- โปรไฟล์ของฉัน (ปุ่มตั้งค่าเล็กๆ อยู่มุมขวาบน) -->
+    <section id="view-profile" class="view">
+      <header class="topbar">
+        <h1 class="page-title">โปรไฟล์</h1>
+        <button class="icon-btn pfp-gear" id="open-settings" type="button" aria-label="การตั้งค่า" title="การตั้งค่า"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+      </header>
+      <div id="profile-guest" class="panel">
+        <p class="muted" style="margin:0 0 12px">เข้าสู่ระบบเพื่อมีโปรไฟล์ของตัวเอง เก็บ Buddy Coin ปั้นบัดดี้ และแต่งหน้าโปรไฟล์</p>
+        <button class="btn btn-primary block" type="button" data-open-auth>เข้าสู่ระบบ / สมัครสมาชิก</button>
+      </div>
+      <div id="profile-user" hidden>
+        <div class="panel pfp-card">
+          <div class="pf-preview" id="pf-preview"></div>
+          <div class="bm-stats" id="pfp-stats"></div>
+          <div class="row-btns pfp-actions">
+            <button class="btn btn-ghost" id="pfp-edit" type="button"><svg class="ico" aria-hidden="true"><use href="#i-pen"/></svg>แต่งโปรไฟล์</button>
+            <button class="btn btn-ghost" id="pfp-share" type="button"><svg class="ico" aria-hidden="true"><use href="#i-link"/></svg>แชร์โปรไฟล์</button>
+          </div>
+        </div>
+        <div class="panel pfp-coins" id="pfp-coins"></div>
+        <div class="panel">
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-flask"/></svg>บัดดี้ที่ฉันปั้น <span class="muted" id="pfp-buddy-count"></span></div>
+          <div class="pfp-buddies" id="pfp-buddies"></div>
+          <button class="btn btn-ghost block" id="pfp-lab" type="button" style="margin-top:10px"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>ไปปั้นบัดดี้ที่ Buddy Lab</button>
+        </div>
+        <div class="panel" id="pfp-bonds-panel" hidden>
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-heart"/></svg>บัดดี้ที่สนิทที่สุด <small id="pfp-bonds-note"></small></div>
+          <div class="mini-list" id="pfp-bonds"></div>
+        </div>
+        <div class="panel" id="profile-panel">
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg>ของตกแต่งโปรไฟล์ <small>(เลือกแล้วดูผลที่การ์ดด้านบนได้ทันที)</small></div>
+          <div class="pf-avatar-row">
+            <button class="btn btn-ghost" id="pf-avatar-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>เปลี่ยนรูปโปรไฟล์</button>
+            <button class="btn btn-ghost danger-text" id="pf-avatar-clear" type="button" hidden>ใช้อีโมจิแทน</button>
+            <input type="file" id="pf-avatar-file" accept="image/*" hidden>
+            <button class="btn btn-ghost" id="pf-cover-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>ตั้งรูปปกของตัวเอง</button>
+            <button class="btn btn-ghost danger-text" id="pf-cover-clear" type="button" hidden>เอารูปปกออก</button>
+            <input type="file" id="pf-cover-file" accept="image/*" hidden>
+          </div>
+          <div class="field-label">สีธีม</div>
+          <div class="swatches" id="pf-colors" role="radiogroup" aria-label="สีธีมโปรไฟล์"></div>
+          <div class="field-label">ลายปก</div>
+          <div class="banner-opts" id="pf-banners" role="radiogroup" aria-label="ลายปกโปรไฟล์"></div>
+          <div class="field-label">กรอบรูป</div>
+          <div class="frame-opts" id="pf-frames" role="radiogroup" aria-label="กรอบรูปโปรไฟล์"></div>
+          <details class="pfp-info" id="pfp-info">
+            <summary class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-pen"/></svg>ข้อมูลโปรไฟล์ <small>(ชื่อที่แสดง ชื่อผู้ใช้ คำแนะนำตัว สเตตัส สิ่งที่ชอบ)</small></summary>
+            <label class="field-label" for="pf-name">ชื่อที่แสดง <small>(ภาษาอะไรก็ได้ คนอื่นค้นหาคุณจากชื่อนี้ได้)</small></label>
+            <input id="pf-name" class="input" maxlength="30" placeholder="เช่น มิวมิว นักปั้นสายหวาน">
+            <label class="field-label" for="pf-username">ชื่อผู้ใช้ <small>(@ไอดี สำหรับลิงก์โปรไฟล์ ใช้อังกฤษ/ตัวเลข/_)</small></label>
+            <div class="profile-edit">
+              <input id="pf-emoji" class="input emoji-input" maxlength="4" aria-label="ไอคอนโปรไฟล์ (อีโมจิ)">
+              <input id="pf-username" class="input" maxlength="20" aria-label="ชื่อผู้ใช้" placeholder="ชื่อผู้ใช้ (อังกฤษ/ตัวเลข/_)">
+            </div>
+            <textarea id="pf-bio" class="input" rows="3" maxlength="160" placeholder="แนะนำตัวสั้นๆ เช่น ชอบบัดดี้สายลึกลับ (ห้ามใส่เบอร์โทร ลิงก์ หรือไอดีโซเชียล)"></textarea>
+            <div class="pf-two">
+              <label><span class="field-label">สรรพนาม <small>(ไม่บังคับ)</small></span><input id="pf-pronouns" class="input" maxlength="20" placeholder="เช่น เค้า/ตัวเอง"></label>
+              <label><span class="field-label">บัดดี้ตัวโปรด</span><select id="pf-fav" class="input"></select></label>
+            </div>
+            <label class="field-label" for="pf-status">สเตตัส <small>(ข้อความสั้นๆ ตอนนี้)</small></label>
+            <input id="pf-status" class="input" maxlength="60" placeholder="เช่น กำลังปั้นบัดดี้สายลึกลับอยู่นะ">
+            <label class="field-label" for="pf-interests">สิ่งที่ชอบ <small>(คั่นด้วยจุลภาค สูงสุด 6 อย่าง)</small></label>
+            <input id="pf-interests" class="input" maxlength="140" placeholder="เช่น แมว, อนิเมะ, ชาไทย, นิยายสืบสวน">
+            <label class="check"><input type="checkbox" id="pf-bonds"> โชว์บัดดี้ที่สนิทที่สุด 3 ตัวในโปรไฟล์</label>
+            <p class="muted small-note">ชื่อผู้ใช้ของบัญชี Google สร้างจากชื่อจริง เปลี่ยนเป็นชื่ออื่นได้ที่นี่</p>
+          </details>
+          <p class="muted small-note pfp-dirty" id="pf-dirty" hidden>มีการเปลี่ยนแปลงที่ยังไม่บันทึก</p>
+          <div class="row-btns">
+            <button class="btn btn-primary" id="pf-save" type="button">บันทึกโปรไฟล์</button>
+            <button class="btn btn-ghost" id="pf-view" type="button"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>ดูแบบที่คนอื่นเห็น</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ตั้งค่า -->
     <section id="view-settings" class="view">
-      <header class="topbar"><h1 class="page-title">การตั้งค่า</h1></header>
+      <header class="topbar">
+        <button class="icon-btn" id="settings-back" type="button" aria-label="กลับไปหน้าโปรไฟล์"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg></button>
+        <h1 class="page-title">การตั้งค่า</h1>
+        <span class="topbar-spacer" aria-hidden="true"></span>
+      </header>
       <div id="settings-guest" class="panel">
         <p class="muted" style="margin:0 0 12px">เข้าสู่ระบบเพื่อตั้งชื่อ ระดับการคุย และเก็บแชทไว้ทุกเครื่อง</p>
         <div id="guest-accounts" class="acc-list" hidden></div>
@@ -313,46 +392,6 @@
             <input id="redeem-code" class="input" maxlength="32" placeholder="ใส่รหัสเชิญหรือโค้ดบัตรของขวัญ" autocapitalize="characters">
             <button class="btn btn-primary" type="submit">ใช้โค้ด</button>
           </form>
-        </div>
-        <div class="panel" id="profile-panel">
-          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>โปรไฟล์สาธารณะ <small>(คนอื่นเห็นชื่อที่แสดง @ชื่อผู้ใช้ ไอคอน และคำแนะนำตัว ไม่เห็นชื่อในเรื่อง)</small></div>
-          <div class="pf-preview" id="pf-preview" aria-hidden="true"></div>
-          <div class="pf-avatar-row">
-            <button class="btn btn-ghost" id="pf-avatar-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>เปลี่ยนรูปโปรไฟล์</button>
-            <button class="btn btn-ghost danger-text" id="pf-avatar-clear" type="button" hidden>ใช้อีโมจิแทน</button>
-            <input type="file" id="pf-avatar-file" accept="image/*" hidden>
-            <button class="btn btn-ghost" id="pf-cover-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>ตั้งรูปปกของตัวเอง</button>
-            <button class="btn btn-ghost danger-text" id="pf-cover-clear" type="button" hidden>เอารูปปกออก</button>
-            <input type="file" id="pf-cover-file" accept="image/*" hidden>
-          </div>
-          <div class="field-label">สีธีม</div>
-          <div class="swatches" id="pf-colors" role="radiogroup" aria-label="สีธีมโปรไฟล์"></div>
-          <div class="field-label">ลายปก</div>
-          <div class="banner-opts" id="pf-banners" role="radiogroup" aria-label="ลายปกโปรไฟล์"></div>
-          <div class="field-label">กรอบรูป</div>
-          <div class="frame-opts" id="pf-frames" role="radiogroup" aria-label="กรอบรูปโปรไฟล์"></div>
-          <label class="field-label" for="pf-name">ชื่อที่แสดง <small>(ภาษาอะไรก็ได้ คนอื่นค้นหาคุณจากชื่อนี้ได้)</small></label>
-          <input id="pf-name" class="input" maxlength="30" placeholder="เช่น มิวมิว นักปั้นสายหวาน">
-          <label class="field-label" for="pf-username">ชื่อผู้ใช้ <small>(@ไอดี สำหรับลิงก์โปรไฟล์ ใช้อังกฤษ/ตัวเลข/_)</small></label>
-          <div class="profile-edit">
-            <input id="pf-emoji" class="input emoji-input" maxlength="4" aria-label="ไอคอนโปรไฟล์ (อีโมจิ)">
-            <input id="pf-username" class="input" maxlength="20" aria-label="ชื่อผู้ใช้" placeholder="ชื่อผู้ใช้ (อังกฤษ/ตัวเลข/_)">
-          </div>
-          <textarea id="pf-bio" class="input" rows="3" maxlength="160" placeholder="แนะนำตัวสั้นๆ เช่น ชอบบัดดี้สายลึกลับ (ห้ามใส่เบอร์โทร ลิงก์ หรือไอดีโซเชียล)"></textarea>
-          <div class="pf-two">
-            <label><span class="field-label">สรรพนาม <small>(ไม่บังคับ)</small></span><input id="pf-pronouns" class="input" maxlength="20" placeholder="เช่น เค้า/ตัวเอง"></label>
-            <label><span class="field-label">บัดดี้ตัวโปรด</span><select id="pf-fav" class="input"></select></label>
-          </div>
-          <label class="field-label" for="pf-status">สเตตัส <small>(ข้อความสั้นๆ ตอนนี้)</small></label>
-          <input id="pf-status" class="input" maxlength="60" placeholder="เช่น กำลังปั้นบัดดี้สายลึกลับอยู่นะ">
-          <label class="field-label" for="pf-interests">สิ่งที่ชอบ <small>(คั่นด้วยจุลภาค สูงสุด 6 อย่าง)</small></label>
-          <input id="pf-interests" class="input" maxlength="140" placeholder="เช่น แมว, อนิเมะ, ชาไทย, นิยายสืบสวน">
-          <label class="check"><input type="checkbox" id="pf-bonds"> โชว์บัดดี้ที่สนิทที่สุด 3 ตัวในโปรไฟล์</label>
-          <p class="muted small-note">ชื่อผู้ใช้ของบัญชี Google สร้างจากชื่อจริง เปลี่ยนเป็นชื่ออื่นได้ที่นี่</p>
-          <div class="row-btns">
-            <button class="btn btn-primary" id="pf-save" type="button">บันทึกโปรไฟล์</button>
-            <button class="btn btn-ghost" id="pf-view" type="button"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>ดูโปรไฟล์ของฉัน</button>
-          </div>
         </div>
         <div class="panel">
           <label class="field-label" for="user-name">ชื่อของคุณในเรื่อง <small>(ใช้แทน {{user}} เมื่อไม่ได้เลือกตัวตน)</small></label>
@@ -454,7 +493,7 @@
             <p class="muted small-note" id="rewards-admin-note"></p>
             <button class="btn btn-primary" type="submit">บันทึกการตั้งค่ารางวัล</button>
           </form>
-          <div class="field-label" style="margin-top:16px"><svg class="ico" aria-hidden="true"><use href="#i-ticket"/></svg>บัตรของขวัญ <small>(ตั้งโค้ดเอง ผู้ใช้กรอกที่ ตั้งค่า → เชิญเพื่อน & ใส่โค้ด)</small></div>
+          <div class="field-label" style="margin-top:16px"><svg class="ico" aria-hidden="true"><use href="#i-ticket"/></svg>บัตรของขวัญ <small>(ตั้งโค้ดเอง ผู้ใช้กรอกที่ โปรไฟล์ → ตั้งค่า → เชิญเพื่อน & ใส่โค้ด)</small></div>
           <form id="gift-admin-form" class="coin-admin" autocomplete="off">
             <input id="gift-admin-code" type="text" maxlength="32" placeholder="โค้ด เช่น NEWYEAR2027 (ว่าง = สุ่มให้)">
             <input id="gift-admin-coins" type="number" min="1" max="100000" placeholder="ได้กี่เหรียญ" required>
@@ -601,7 +640,7 @@
       <button data-nav="home" class="active" type="button"><span><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg></span>ลานบัดดี้</button>
       <button data-nav="chats" type="button"><span><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg></span>แชทของฉัน</button>
       <button data-nav="lab" type="button"><span><svg class="ico" aria-hidden="true"><use href="#i-flask"/></svg></span>Buddy Lab</button>
-      <button data-nav="settings" type="button"><span><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg></span>ตั้งค่า</button>
+      <button data-nav="profile" type="button"><span><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg></span>โปรไฟล์</button>
     </nav>
   </div>
 
