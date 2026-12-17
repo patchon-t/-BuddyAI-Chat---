@@ -54,7 +54,8 @@ export default {
     if (url.pathname.startsWith('/api/')) {
       try {
         return await handleApi(request, env, url);
-      } catch (e) {
+      } catch (err) {
+        const e = err?.status ? err : d1LimitError(err) || err;
         if (!e.status) console.error(e);
         return json({ error: e.status ? e.message : 'เซิร์ฟเวอร์ผิดพลาด ลองใหม่อีกครั้ง', ...(e.status && e.code ? { code: e.code } : {}) }, e.status || 500);
       }
@@ -66,6 +67,27 @@ export default {
     return env.ASSETS.fetch(request);
   },
 };
+
+// D1 แผนฟรีมีเพดาน: อ่าน 5 ล้านแถว / เขียน 1 แสนแถวต่อวัน (เริ่มนับใหม่ 7 โมงเช้าเวลาไทย)
+// และเรียกฐานข้อมูลได้ 50 ครั้งต่อคำขอ เกินแล้วบอกผู้ใช้ตรงๆ แทน "เซิร์ฟเวอร์ผิดพลาด" ที่ไม่บอกอะไร
+function d1LimitError(err) {
+  const msg = String(err?.message || err || '');
+  let text = null;
+  let code = null;
+  if (/daily row (read|write) limit/i.test(msg)) {
+    text = 'ฐานข้อมูลใช้โควตาฟรีของวันนี้หมดแล้ว จะกลับมาใช้ได้หลัง 7 โมงเช้า';
+    code = 'D1_DAILY_LIMIT';
+  } else if (/too many api requests by single worker invocation/i.test(msg)) {
+    text = 'คำขอนี้เรียกฐานข้อมูลเกินที่แผนฟรีให้ ลองใหม่อีกครั้ง';
+    code = 'D1_TOO_MANY_QUERIES';
+  }
+  if (!text) return null;
+  console.error(err);
+  const e = new Error(text);
+  e.status = 429; // ไม่ใช้ 503 เพราะหน้าเว็บจะยิงซ้ำอีก 2 รอบ ซึ่งยิ่งกินโควตา
+  e.code = code;
+  return e;
+}
 
 async function handleApi(request, env, url) {
   const path = url.pathname;

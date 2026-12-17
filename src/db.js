@@ -425,7 +425,7 @@ async function backfillReviewed(db) {
   ]);
 }
 
-// เปลี่ยนเลขนี้ทุกครั้งที่เพิ่มคอลัมน์ / งานย้ายข้อมูลใน migrate() ด้านล่าง
+// เปลี่ยนเลขนี้ทุกครั้งที่เพิ่มตารางใน SCHEMA หรือเพิ่มคอลัมน์ / งานย้ายข้อมูลใน migrate() ด้านล่าง
 // เพื่อให้ฐานข้อมูลจริงรันงานเหล่านั้นอีกครั้งเดียว แล้วกลับไปใช้ทางลัดตามเดิม
 const SCHEMA_VERSION = '2026-12-17';
 
@@ -482,12 +482,14 @@ export function ensureSchema(db) {
   }
   if (!ready) {
     ready = (async () => {
-      const out = await db.batch([
-        ...SCHEMA.map((sql) => db.prepare(sql)),
-        db.prepare("SELECT value FROM settings WHERE key = 'schema_version'"),
-      ]);
-      const version = out[out.length - 1]?.results?.[0]?.value;
-      if (version !== SCHEMA_VERSION) await migrate(db);
+      // ปกติ: อ่านเลขเวอร์ชันแถวเดียวแล้วจบ ไม่ต้องรันคำสั่งสร้างตาราง 65 คำสั่งทุกครั้งที่เซิร์ฟเวอร์ตื่น
+      // (คำสั่ง CREATE ... IF NOT EXISTS ทุกตัวก็กินโควตาอ่านของ D1 แผนฟรี 5 ล้านแถวต่อวัน)
+      // ฐานข้อมูลใหม่ที่ยังไม่มีตาราง settings จะ error ตรงนี้ ถือว่ายังไม่มีเวอร์ชันแล้วสร้างทุกอย่าง
+      const row = await db.prepare("SELECT value FROM settings WHERE key = 'schema_version'").first().catch(() => null);
+      const version = row?.value;
+      if (version === SCHEMA_VERSION) return;
+      await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
+      await migrate(db);
     })().catch((err) => {
       ready = null;
       throw err;
