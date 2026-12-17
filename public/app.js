@@ -229,7 +229,7 @@ async function restoreNav() {
     }
     return;
   }
-  if (['chats', 'lab', 'settings', 'editor', 'wizard'].includes(nav.view) && me) {
+  if (['chats', 'lab', 'profile', 'settings', 'editor', 'wizard'].includes(nav.view) && me) {
     show(nav.view === 'editor' || nav.view === 'wizard' ? 'lab' : nav.view);
     if (nav.y) setTimeout(() => window.scrollTo(0, nav.y), 120);
   }
@@ -244,10 +244,11 @@ function show(view) {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
   document.body.classList.toggle('in-chat', view === 'chat');
   if (view === 'chats') loadChatList();
-  if (view === 'settings') { renderSettings(); loadMyProfile(); loadBugs(); loadInvite(); }
+  if (view === 'settings') { renderSettings(); loadBugs(); loadInvite(); }
+  if (view === 'profile') { renderProfilePage(); loadMyProfile(); loadProfileStats(); }
   if (view === 'lab') renderLab();
   saveNav({ view, y: 0, ...(view === 'chat' ? {} : { chatId: null }) });
-  const navView = view === 'editor' || view === 'wizard' ? 'lab' : view;
+  const navView = view === 'editor' || view === 'wizard' ? 'lab' : view === 'settings' ? 'profile' : view;
   document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === navView));
   window.scrollTo(0, 0);
 }
@@ -271,6 +272,7 @@ function setMe(user) {
   renderSpecialChip();
   applyLevel();
   renderSettings();
+  renderProfilePage();
   loadBuddyLevels();
   // โหลดช่อง System Prompt ใหม่เมื่อเปลี่ยนบัญชี
   if ((me?.id ?? null) !== promptPanelFor) {
@@ -284,6 +286,8 @@ function setMe(user) {
     loadBugs();
     loadInvite();
     if (buddiesLoaded) refreshBuddies();
+    profileStats = null;
+    if (currentView === 'profile') { loadMyProfile(); loadProfileStats(); }
   }
 }
 
@@ -815,9 +819,20 @@ function renderPfPreview() {
   const p = { ...pfDraft, emoji: $('#pf-emoji').value || '🙂', status: $('#pf-status').value.trim() };
   const name = $('#pf-name').value.trim() || '@' + me.username;
   const tags = $('#pf-interests').value.split(/[,\n]/).map((t) => t.trim().replace(/^#/, '')).filter(Boolean).slice(0, 6);
+  const bio = $('#pf-bio').value.trim();
   box.innerHTML = `${profileHero(p)}
-    <div class="pf-id"><b>${esc(name)}</b>${$('#pf-pronouns').value.trim() ? `<span class="pf-pron">${esc($('#pf-pronouns').value.trim())}</span>` : ''}<small>@${esc(me.username)}</small></div>
-    ${tags.length ? `<div class="pf-tags">${tags.map((t) => `<span>#${esc(t)}</span>`).join('')}</div>` : ''}`;
+    <div class="pf-id"><b>${esc(name)}</b>${amazingTag({ amazing: !!me.perks?.active })}${$('#pf-pronouns').value.trim() ? `<span class="pf-pron">${esc($('#pf-pronouns').value.trim())}</span>` : ''}<small>@${esc(me.username)}</small></div>
+    ${bio ? `<p class="prose pfp-bio">${esc(bio)}</p>` : ''}
+    ${tags.length ? `<div class="pf-tags">${tags.map((t) => `<span>#${esc(t)}</span>`).join('')}</div>` : ''}
+    ${profileStats?.joinedAt ? `<p class="muted small-note pfp-joined">เข้าร่วมเมื่อ ${thaiDate(profileStats.joinedAt)}</p>` : ''}`;
+  $('#pf-dirty').hidden = !pfSaved || pfSnapshot() === pfSaved;
+}
+
+// เทียบกับค่าที่บันทึกไว้ เพื่อเตือนว่ายังไม่ได้กดบันทึก
+let pfSaved = '';
+function pfSnapshot() {
+  const f = ['#pf-name', '#pf-emoji', '#pf-username', '#pf-bio', '#pf-pronouns', '#pf-status', '#pf-interests', '#pf-fav'].map((id) => $(id).value);
+  return JSON.stringify([pfDraft.avatar || '', pfDraft.cover || '', pfDraft.color, pfDraft.banner, pfDraft.frame, $('#pf-bonds').checked, ...f]);
 }
 
 function renderPfEditor() {
@@ -881,8 +896,94 @@ async function loadMyProfile() {
     pfDraft = { avatar: profile.avatarId || '', avatarUrl: profile.avatarUrl, cover: profile.coverId || '', coverUrl: profile.coverUrl,
       color: profile.color, banner: profile.banner, frame: profile.frame };
     renderPfFav(profile.favBuddy);
+    pfSaved = pfSnapshot();
     renderPfEditor();
   } catch {}
+}
+
+/* ---------- หน้าโปรไฟล์ของฉัน (แทนปุ่มตั้งค่าเดิม · ตั้งค่าอยู่ปุ่มเล็กมุมขวาบน) ---------- */
+let profileStats = null;   // จาก /api/users/:username (สถิติ วันที่เข้าร่วม บัดดี้ที่สนิท)
+
+function renderProfilePage() {
+  if (!$('#view-profile')) return;
+  $('#profile-guest').hidden = !!me;
+  $('#profile-user').hidden = !me;
+  if (!me) return;
+  renderPfPreview();
+  renderProfileCoins();
+  renderProfileBuddies();
+  renderProfileStats();
+}
+
+async function loadProfileStats() {
+  if (!me) return;
+  const who = me.id;
+  try {
+    const { profile } = await api(`/api/users/${encodeURIComponent(me.username)}`);
+    if (me?.id !== who) return;
+    profileStats = profile;
+  } catch { return; }
+  renderProfileStats();
+  renderPfPreview();
+}
+
+function renderProfileStats() {
+  const p = profileStats;
+  const box = $('#pfp-stats');
+  if (!box) return;
+  if (!p) { box.innerHTML = ''; $('#pfp-bonds-panel').hidden = true; return; }
+  const s = p.stats;
+  box.innerHTML = `<span class="stat-chip">${ic('flask')}${s.buddies} บัดดี้สาธารณะ</span><span class="stat-chip">${ic('chat')}${s.chats.toLocaleString()} แชท</span>
+    <span class="stat-chip">${ic('heart')}${s.likes.toLocaleString()} ถูกใจ</span><span class="stat-chip">${ic('star')}${s.reviews} รีวิวที่เขียน</span>
+    ${s.awards ? `<span class="stat-chip gold">${ic('crown')}${s.awards} บัดดี้ได้รางวัล</span>` : ''}`;
+  const bonds = p.bonds || [];
+  $('#pfp-bonds-panel').hidden = !bonds.length;
+  $('#pfp-bonds-note').textContent = p.showBonds ? '(คนอื่นเห็นด้วย)' : '(เห็นเฉพาะคุณ · เปิดให้คนอื่นเห็นได้ที่ข้อมูลโปรไฟล์)';
+  $('#pfp-bonds').innerHTML = bonds.map((b) => miniBuddy(b, `${bondMeter(b.bond)}${esc(b.bond.name)} · ${b.bond.points}`)).join('');
+}
+
+function renderProfileCoins() {
+  const box = $('#pfp-coins');
+  if (!box || !me) return;
+  const w = me.wallet;
+  if (!w) { box.innerHTML = `<div class="field-label">${ic('coin')}Buddy Coin</div><p class="muted small-note">กำลังโหลด…</p>`; return; }
+  box.innerHTML = `<div class="pfp-coin-top">
+      <div><div class="field-label" style="margin-bottom:4px">${ic('coin')}Buddy Coin</div>
+        <div class="pfp-coin-num num">${w.coins.toLocaleString()} <small>เหรียญ</small></div></div>
+      <div class="pfp-coin-side">
+        <span class="stat-chip">${ic('flame')}เช็กอินต่อเนื่อง ${w.streak} วัน</span>
+        ${me.perks?.active ? `<span class="stat-chip gold">${ic('spark')}Amazing เหลือ ${me.perks.daysLeft} วัน</span>` : ''}
+      </div>
+    </div>
+    <div class="row-btns pfp-coin-btns">
+      <button class="btn ${w.checkedIn ? 'btn-ghost' : 'btn-primary'}" type="button" data-pfp-checkin>${ic('gift')}${w.checkedIn ? 'เช็กอินวันนี้แล้ว' : 'เช็กอินรับเหรียญ'}</button>
+      <button class="btn btn-ghost" type="button" data-pfp-history>${ic('history')}ประวัติเหรียญ</button>
+      ${topupCfg ? `<button class="btn btn-ghost" type="button" data-topup>${ic('coin')}เติมเหรียญ</button>` : ''}
+    </div>`;
+}
+
+function renderProfileBuddies() {
+  const box = $('#pfp-buddies');
+  if (!box || !me) return;
+  const mine = buddies.filter((b) => b.mine);
+  $('#pfp-buddy-count').textContent = mine.length ? `(${mine.length} ตัว)` : '';
+  const stateOf = (b) => ({ draft: 'แบบร่าง', pending: 'รอแอดมินตรวจ', hidden: 'ถูกซ่อน', rejected: 'ไม่ผ่านการตรวจ' })[b.status]
+    || (b.visibility === 'public' ? 'สาธารณะ' : 'ส่วนตัว');
+  box.innerHTML = mine.length
+    ? `<div class="mini-list">${mine.map((b) => `<button class="mini-buddy" type="button" data-pfp-buddy="${esc(b.id)}">
+        <span class="mini-ico">${b.avatarUrl ? `<img src="${esc(b.avatarUrl)}" alt="">` : esc(b.emoji)}</span>
+        <span class="mini-main"><b>${esc(b.name)}</b><small>${stateOf(b)}${b.status === 'draft' ? '' : ` · ${(b.chats || 0).toLocaleString()} แชท`}</small></span></button>`).join('')}</div>`
+    : '<p class="muted small-note">ยังไม่ได้ปั้นบัดดี้เลย ลองปั้นตัวแรกที่ Buddy Lab</p>';
+}
+
+function openMyBuddy(id) {
+  const b = buddies.find((x) => x.id === id);
+  if (!b || b.status === 'draft' || b.status === 'pending' || b.status === 'hidden' || b.status === 'rejected') return openEditor(id);
+  openBuddy(id);
+}
+
+function scrollToDecor() {
+  requestAnimationFrame(() => $('#profile-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 }
 
 async function saveMyProfile() {
@@ -902,6 +1003,7 @@ async function saveMyProfile() {
     loadAccounts();
     toast('บันทึกโปรไฟล์แล้ว');
     loadMyProfile();
+    loadProfileStats();
     refreshBuddies();
   } catch (e) {
     toast(e.message);
@@ -1595,6 +1697,7 @@ let labBg = null;         // { image, url }
 async function refreshBuddies() {
   try { buddies = (await api('/api/buddies')).buddies || []; } catch {}
   renderGrid();
+  renderProfileBuddies();
 }
 
 function renderLab() {
@@ -1929,6 +2032,7 @@ function renderWallet() {
   el.hidden = false;
   el.innerHTML = `${ic('coin')}${me.wallet.coins.toLocaleString()}`;
   el.classList.toggle('ready', !me.wallet.checkedIn);
+  renderProfileCoins();
 }
 
 async function openCheckin() {
@@ -2874,7 +2978,27 @@ function bindEvents() {
     const b = e.target.closest('[data-nav]');
     if (b) show(b.dataset.nav);
   });
-  $('#user-chip').addEventListener('click', () => (me ? show('settings') : openAuth('login')));
+  $('#user-chip').addEventListener('click', () => (me ? show('profile') : openAuth('login')));
+  // หน้าโปรไฟล์: ปุ่มตั้งค่าเล็กๆ มุมขวาบน + ปุ่มต่างๆ ในหน้า
+  $('#open-settings').addEventListener('click', () => show('settings'));
+  $('#settings-back').addEventListener('click', () => show('profile'));
+  $('#pfp-edit').addEventListener('click', scrollToDecor);
+  $('#pfp-share').addEventListener('click', () => me && shareLink(`${location.origin}/?user=${encodeURIComponent(me.username)}`, `@${me.username} บน Buddy AI`));
+  $('#pfp-lab').addEventListener('click', () => show('lab'));
+  $('#pfp-buddies').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pfp-buddy]');
+    if (b) openMyBuddy(b.dataset.pfpBuddy);
+  });
+  $('#pfp-bonds').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-open-buddy]');
+    if (!b) return;
+    if (!buddies.some((x) => x.id === b.dataset.openBuddy)) return toast('บัดดี้ตัวนี้เปิดดูไม่ได้');
+    openBuddy(b.dataset.openBuddy);
+  });
+  $('#pfp-coins').addEventListener('click', (e) => {
+    if (e.target.closest('[data-pfp-checkin]')) openCheckin();
+    else if (e.target.closest('[data-pfp-history]')) openCoinHistory('all');
+  });
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-open-auth]')) openAuth('login');
     if (e.target.closest('[data-close-auth]')) closeAuth();
@@ -2958,7 +3082,7 @@ function bindEvents() {
       $('#info-modal').hidden = true;
       openBuddy(t.dataset.openBuddy);
     } else if (t.dataset.shareProfile) shareLink(`${location.origin}/?user=${encodeURIComponent(t.dataset.shareProfile)}`, `@${t.dataset.shareProfile} บน Buddy AI`);
-    else if (t.dataset.editProfile !== undefined) { $('#info-modal').hidden = true; closeModal(); show('settings'); }
+    else if (t.dataset.editProfile !== undefined) { $('#info-modal').hidden = true; closeModal(); show('profile'); scrollToDecor(); }
     else if (t.dataset.resume) resumeGame(t.dataset.resume);
     else if (t.dataset.gsend) {
       const v = $(`#${t.dataset.from}`)?.value.trim();
@@ -3067,7 +3191,8 @@ function bindEvents() {
       renderPfEditor();
     });
   }
-  for (const id of ['#pf-name', '#pf-emoji', '#pf-pronouns', '#pf-status', '#pf-interests', '#pf-bio']) $(id).addEventListener('input', renderPfPreview);
+  for (const id of ['#pf-name', '#pf-emoji', '#pf-username', '#pf-pronouns', '#pf-status', '#pf-interests', '#pf-bio']) $(id).addEventListener('input', renderPfPreview);
+  for (const id of ['#pf-fav', '#pf-bonds']) $(id).addEventListener('change', renderPfPreview);
 
   document.addEventListener('click', (e) => {
     const t = e.target.closest('[data-persona-use],[data-persona-edit],[data-persona-new],[data-persona-del]');
