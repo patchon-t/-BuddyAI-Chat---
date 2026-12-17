@@ -71,6 +71,10 @@
       <symbol id="i-split" viewBox="0 0 24 24"><path d="M12 21v-6.5L6 8.5M12 14.5l6-6"/><path d="M5 12V7.5h4.5M19 12V7.5h-4.5"/></symbol>
       <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".6"/></symbol>
       <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.5a1 1 0 0 1 1-1h4.8l2 2h8.2a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/></symbol>
+      <symbol id="i-rot-l" viewBox="0 0 24 24"><path d="M4.5 11.5a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4.5H9"/></symbol>
+      <symbol id="i-rot-r" viewBox="0 0 24 24"><path d="M19.5 11.5a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.5H15"/></symbol>
+      <symbol id="i-flip-h" viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8.5 7 3.5 17h5zM15.5 7l5 10h-5z"/></symbol>
+      <symbol id="i-flip-v" viewBox="0 0 24 24"><path d="M3 12h18"/><path d="M7 8.5 17 3.5v5zM7 15.5l10 5v-5z"/></symbol>
       <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 11.5a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.5H15"/></symbol>
       <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1"/><circle cx="9" cy="10" r="1.8"/><path d="m20.5 15.5-4.8-4.8-9.2 8.8"/></symbol>
       <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5z"/></symbol>
@@ -759,6 +763,38 @@
       <div class="row-btns idcard-btns">
         <button class="btn btn-primary" id="idcard-open" type="button">ดูบัดดี้</button>
         <button class="btn btn-ghost" data-close-idcard type="button">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- แก้รูปก่อนอัปโหลด: ครอป หมุน ซูม กลับรูป -->
+  <div class="modal crop-modal" id="crop-modal" hidden>
+    <div class="modal-backdrop" data-crop-cancel></div>
+    <div class="sheet crop-sheet" role="dialog" aria-modal="true" aria-labelledby="crop-title">
+      <button class="icon-btn sheet-close" data-crop-cancel type="button" aria-label="ปิด"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
+      <div class="sheet-body">
+        <h2 id="crop-title">แก้รูปก่อนใช้</h2>
+        <p class="muted crop-hint">ลากรูปเพื่อเลื่อน ถ่างนิ้วหรือหมุนล้อเมาส์เพื่อซูม</p>
+        <div class="tabs crop-ratios" id="crop-ratios" role="tablist" aria-label="สัดส่วนรูป" hidden></div>
+        <div class="crop-wrap">
+          <div class="crop-stage" id="crop-stage">
+            <canvas id="crop-canvas"></canvas>
+            <div class="crop-grid" aria-hidden="true"></div>
+            <div class="crop-mask" aria-hidden="true"></div>
+          </div>
+        </div>
+        <label class="crop-zoom"><span class="muted">ซูม</span><input type="range" id="crop-zoom" min="1" max="5" step="0.01" value="1" aria-label="ซูม"></label>
+        <div class="crop-tools">
+          <button class="btn btn-ghost" type="button" data-crop="rot-l" title="หมุนซ้าย" aria-label="หมุนซ้าย"><svg class="ico" aria-hidden="true"><use href="#i-rot-l"/></svg></button>
+          <button class="btn btn-ghost" type="button" data-crop="rot-r" title="หมุนขวา" aria-label="หมุนขวา"><svg class="ico" aria-hidden="true"><use href="#i-rot-r"/></svg></button>
+          <button class="btn btn-ghost" type="button" data-crop="flip-h" title="กลับซ้าย-ขวา" aria-label="กลับซ้าย-ขวา"><svg class="ico" aria-hidden="true"><use href="#i-flip-h"/></svg></button>
+          <button class="btn btn-ghost" type="button" data-crop="flip-v" title="กลับบน-ล่าง" aria-label="กลับบน-ล่าง"><svg class="ico" aria-hidden="true"><use href="#i-flip-v"/></svg></button>
+          <button class="btn btn-ghost" type="button" data-crop="reset" title="เริ่มใหม่" aria-label="เริ่มใหม่"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>เริ่มใหม่</button>
+        </div>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn btn-ghost" type="button" data-crop-cancel id="crop-cancel">ยกเลิก</button>
+        <button class="btn btn-primary" type="button" id="crop-ok">ใช้รูปนี้</button>
       </div>
     </div>
   </div>
