@@ -105,10 +105,13 @@ export async function chatWithFallback(env, system, messages, opts = {}) {
     const dead = new Set();
     let tried = false;
     for (const model of modelChain(env, group[0])) {
-      for (const p of group) {
-        if (dead.has(p.slot) || cooldown.get(`${p.slot}:${model}`) > Date.now()) continue;
+      const live = group.filter((p) => !dead.has(p.slot) && !(cooldown.get(`${p.slot}:${model}`) > Date.now()));
+      for (const [i, p] of live.entries()) {
+        if (dead.has(p.slot)) continue;
         tried = true;
-        const r = await tryModel(p, model, system, messages, opts, errors);
+        // ข้อความยาวเกินลิมิตต่อนาทีของ key นี้: ถ้ายังมี key อื่นให้สลับไปใช้ key นั้นด้วยข้อความเต็มก่อน
+        // ค่อยตัดประวัติแชทให้สั้นลงที่ key สุดท้าย
+        const r = await tryModel(p, model, system, messages, opts, errors, i < live.length - 1);
         if (r) return r;
         if (r === null) dead.add(p.slot); // key ผิดหรือใช้ไม่ได้: ไม่ต้องลองโมเดลอื่นกับ key นี้
       }
@@ -127,7 +130,7 @@ export async function chatWithFallback(env, system, messages, opts = {}) {
 }
 
 // คืนผลลัพธ์ถ้าสำเร็จ, false = ลองโมเดลถัดไปของเจ้าเดิม, null = ข้ามเจ้านี้
-async function tryModel(p, model, system, messages, opts, errors) {
+async function tryModel(p, model, system, messages, opts, errors, canSwitchKey = false) {
   let msgs = messages;
   let o = opts;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -148,6 +151,10 @@ async function tryModel(p, model, system, messages, opts, errors) {
       errors.push(`${p.name} ${model}: ตอบกลับว่างเปล่า`);
       return false;
     } catch (e) {
+      if (e.tooLarge && canSwitchKey) {
+        errors.push(`${p.name} ${model}: ข้อความยาวเกินลิมิตของ key นี้ สลับไป key ถัดไป`);
+        return false;
+      }
       const smaller = e.tooLarge ? shrink(msgs, o, e) : null;
       if (smaller) { msgs = smaller.messages; o = smaller.opts; continue; }
       errors.push(`${p.name} ${model}: ${e.message}`);
@@ -292,7 +299,7 @@ async function callOpenAICompatible(p, model, system, messages, opts) {
 
 async function httpFailure(res) {
   let detail = '';
-  try { detail = (await res.text()).slice(0, 300); } catch {}
+  try { detail = (await res.text()).slice(0, 600); } catch {}
   let msg = `HTTP ${res.status} ${detail}`;
   if (res.status === 429) msg = 'เกินโควตา (429)';
   else if (res.status === 401 || res.status === 403) msg = `key ไม่ถูกต้องหรือไม่มีสิทธิ์ (${res.status})`;
