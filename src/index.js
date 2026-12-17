@@ -6,7 +6,7 @@ import {
 } from './lab.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, REGEN_STYLES } from './prompt.js';
 import { activeModel, chatWithFallback, configuredProviders, estimateTokens } from './providers.js';
-import { REL_MAX, check, extractRel, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, stripTimeSkip } from './format.js';
+import { REL_MAX, check, extractRel, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, stripTimeSkip, thirdPersonActions } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
 import {
   BOND_LEVELS, BADGES, COUNT_PER_WINDOW, addBond, badgeFor, bondPromptSection, bondView, countChat, getBond, getBonds,
@@ -885,6 +885,7 @@ export async function generateReply(env, buddy, userName, level, history, trunca
     }
     if (!check(text).ok) text = forceFormat(text, buddy.name);
   }
+  if (!isSafetyMessage(text)) text = thirdPersonActions(text, buddy.name, userName);
   return { text, rel, provider: result.provider, model: result.model };
 }
 

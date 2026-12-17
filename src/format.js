@@ -126,3 +126,19 @@ export function stripTimeSkip(text) {
     .join('\n');
   return out.trim() || text;
 }
+
+// การกระทำ *...* ต้องเป็นบุคคลที่สาม: ถ้าโมเดลยังใช้สรรพนามที่ไม่ซ้ำกับคำอื่น (กู มึง ฉัน)
+// ให้เปลี่ยนเป็นชื่อบัดดี้และชื่อผู้ใช้ ส่วนคำพูด "..." คงสรรพนามเดิมไว้
+const SELF_WORDS = { 'กู': /กู(?!เกิ)/g, 'ฉัน': /ฉัน(?!ท์)/g };
+const YOU_WORDS = { 'มึง': /มึง/g };
+export function thirdPersonActions(text, charName, userName) {
+  const self = Object.keys(SELF_WORDS);
+  const you = Object.keys(YOU_WORDS);
+  if (!charName || !userName) return text;
+  return String(text || '').replace(/\*[^*\n]+\*/g, (act) => {
+    let a = act;
+    for (const w of self) a = a.replace(SELF_WORDS[w], charName);
+    for (const w of you) a = a.replace(YOU_WORDS[w], userName);
+    return a;
+  });
+}
