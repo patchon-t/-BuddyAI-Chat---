@@ -42,6 +42,12 @@ async function resolve(db, request) {
   return { cur: curUser ? { token: cur, user: curUser } : null, others };
 }
 
+// id ของทุกบัญชีที่เคยเข้าไว้ในเครื่องนี้ (ใช้กันเชิญตัวเอง / ปั๊มยอดคนคุยด้วยบัญชีสำรองในเครื่องเดียวกัน)
+export async function deviceUserIds(db, request) {
+  const { cur, others } = await resolve(db, request);
+  return new Set([...(cur ? [cur.user.id] : []), ...others.map((o) => o.user.id)]);
+}
+
 const view = (u, current) => ({
   username: u.username, displayName: u.public_name || u.display_name, emoji: u.emoji || '🙂',
   avatarUrl: u.avatar ? `/api/images/${u.avatar}` : null, current,

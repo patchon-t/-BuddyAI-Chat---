@@ -149,7 +149,7 @@ async function tryModel(p, model, system, messages, opts, errors, canSwitchKey =
         model = next;
         text = await callProvider(p, model, system, msgs, o);
       }
-      if (text && text.trim()) return { text: text.trim(), provider: p.id, model, trimmed: messages.length - msgs.length };
+      if (text && text.trim()) return { text: text.trim(), provider: p.id, model, premium: !!p.premium, trimmed: messages.length - msgs.length };
       errors.push(`${p.name} ${model}: ตอบกลับว่างเปล่า`);
       return false;
     } catch (e) {

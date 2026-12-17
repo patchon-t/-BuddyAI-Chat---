@@ -1,0 +1,81 @@
+// ค่าที่แอดมินปรับเองได้จากหน้าเว็บ (ไม่ต้อง deploy ใหม่): รางวัลครีเอเตอร์ เชิญเพื่อน และโมเดลพิเศษ
+// เก็บเป็น JSON แถวเดียวในตาราง settings (key = 'rewards') ค่าที่ไม่ได้ตั้งใช้ค่าเริ่มต้นด้านล่าง
+
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+
+export const DEFAULT_SETTINGS = {
+  // รางวัลครีเอเตอร์: มีคนคุยกับบัดดี้ครบกี่คน → ได้กี่เหรียญ (จ่ายครั้งเดียวต่อขั้น)
+  creatorMilestones: [
+    { people: 100, coins: 50 },
+    { people: 500, coins: 150 },
+    { people: 1000, coins: 300 },
+  ],
+  // เชิญเพื่อน: ได้ทั้งคนเชิญและคนถูกเชิญ
+  inviteReward: 50,
+  inviteActiveMessages: 5,   // คนเชิญได้เหรียญเมื่อเพื่อนคุยครบกี่ข้อความ (0 = ได้ทันที)
+  inviteWindowDays: 7,       // บัญชีที่สมัครไม่เกินกี่วันถึงใส่รหัสเชิญได้
+  inviteDailyMax: 10,        // คนเชิญได้รางวัลสูงสุดกี่คนต่อวัน
+  // โมเดลพิเศษ: คนที่ไม่มีสิทธิ์จ่ายเงิน ใช้เหรียญต่อคำตอบ (0 = ปิด ให้ใช้เฉพาะคนจ่ายเงิน)
+  specialCost: 3,
+  // เติมเงินแพ็กไหนก็ได้ ได้ใช้โมเดลพิเศษฟรีอย่างน้อยกี่วัน (0 = ใช้ตามแพ็กเดิม)
+  paidModelDays: 7,
+};
+
+const LIMITS = {
+  inviteReward: [0, 10000],
+  inviteActiveMessages: [0, 500],
+  inviteWindowDays: [1, 365],
+  inviteDailyMax: [0, 1000],
+  specialCost: [0, 1000],
+  paidModelDays: [0, 365],
+};
+
+let cache = null;
+let cacheAt = 0;
+const TTL = 30 * 1000;
+
+export async function getSettings(db) {
+  if (cache && Date.now() - cacheAt < TTL) return cache;
+  const row = await db.prepare("SELECT value FROM settings WHERE key = 'rewards'").first();
+  let saved = {};
+  try { saved = row ? JSON.parse(row.value) : {}; } catch { saved = {}; }
+  cache = { ...DEFAULT_SETTINGS, ...saved };
+  cacheAt = Date.now();
+  return cache;
+}
+
+// แปลงข้อความ "100:50, 500:150" เป็นรายการขั้นรางวัล
+export function parseMilestones(input) {
+  const list = Array.isArray(input)
+    ? input
+    : String(input || '').split(/[,\n]/).map((s) => s.trim()).filter(Boolean).map((s) => {
+      const m = s.match(/^(\d+)\s*[:=]\s*(\d+)$/);
+      if (!m) throw httpError(400, `รูปแบบขั้นรางวัลไม่ถูกต้อง: "${s}" (ใช้ คน:เหรียญ เช่น 100:50)`);
+      return { people: Number(m[1]), coins: Number(m[2]) };
+    });
+  const out = list
+    .map((x) => ({ people: Math.round(Number(x.people)), coins: Math.round(Number(x.coins)) }))
+    .filter((x) => x.people >= 1 && x.people <= 10000000 && x.coins >= 1 && x.coins <= 100000);
+  if (out.length > 10) throw httpError(400, 'ตั้งขั้นรางวัลได้สูงสุด 10 ขั้น');
+  const seen = new Set();
+  return out.sort((a, b) => a.people - b.people).filter((x) => !seen.has(x.people) && seen.add(x.people));
+}
+
+export async function saveSettings(db, body) {
+  const cur = await getSettings(db);
+  const next = { ...cur };
+  for (const [key, [min, max]] of Object.entries(LIMITS)) {
+    if (body?.[key] === undefined) continue;
+    const n = Number(body[key]);
+    if (!Number.isInteger(n) || n < min || n > max) throw httpError(400, `ค่า ${key} ต้องเป็นจำนวนเต็ม ${min}–${max}`);
+    next[key] = n;
+  }
+  if (body?.creatorMilestones !== undefined) next.creatorMilestones = parseMilestones(body.creatorMilestones);
+  await db
+    .prepare("INSERT INTO settings (key, value) VALUES ('rewards', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .bind(JSON.stringify(next))
+    .run();
+  cache = next;
+  cacheAt = Date.now();
+  return next;
+}

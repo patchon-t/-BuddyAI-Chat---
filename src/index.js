@@ -2,7 +2,7 @@ import { BUDDIES, findBuddy } from './buddies.js';
 import {
   createBuddy, deleteBuddy, getBuddy, getEditable, listBuddies, listReports, publicBuddy, reportBuddy,
   saveImage, serveImage, setBuddyStatus, updateBuddy,
-  listPendingBuddies,
+  listPendingBuddies, discardDraft, MAX_SIDE_CHARACTERS,
 } from './lab.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, REGEN_STYLES } from './prompt.js';
 import { activeModel, chatWithFallback, configuredProviders, estimateTokens } from './providers.js';
@@ -13,13 +13,13 @@ import {
   getChatCounts, nextBadge, scoreMessage,
 } from './progress.js';
 import {
-  ARCADE_REWARD_PER_DAY, CHECKIN_REWARDS, GIFTS, GIFTS_PER_DAY, arcadeReward, buyGift, checkIn, coinHistory, findGift, getWallet,
+  ARCADE_REWARD_PER_DAY, CHECKIN_REWARDS, GIFTS, GIFTS_PER_DAY, addCoins, arcadeReward, buyGift, checkIn, coinHistory, findGift, getWallet,
   playRps,
 } from './economy.js';
 import { answerQuizRound, newQuizRound } from './quiz.js';
 import { adjustCoins, coinLog, listWallets } from './admin-coins.js';
 import { peekStatus, peekWallet, suggestReplies, suggestStatus, walletHistory } from './buddy-extras.js';
-import { adminDecide, adminTopups, cancelOrder, createOrder, orderQr, submitSlip, testPayOrder, testSlip, topupConfig, topupInfo } from './topup.js';
+import { adminDecide, adminTopups, cancelOrder, createOrder, orderQr, premiumConfigured, submitSlip, testPayOrder, testSlip, topupConfig, topupInfo } from './topup.js';
 import { PERK_DAILY, PERK_THEMES, adminSetPerks, getPerks, hasPremiumModel, setPerkTheme } from './perks.js';
 import { SHORTCUT_EXAMPLES, SHORTCUT_MAX, createBug, createShortcut, deleteBug, deleteShortcut, listBugs, listShortcuts, setBugStatus, updateShortcut } from './extras.js';
 import { donateConfig, donateQrSvg } from './donate.js';
@@ -31,7 +31,12 @@ import { PERSONA_LIMITS, PERSONA_MAX, activatePersona, createPersona, deletePers
 import { ANN_LIMITS, createAnnouncement, deleteAnnouncement, listActive, listAll, setAnnouncementActive } from './announce.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
-import { addAccount, cookiesForLogin, jsonWithCookies, listAccounts, logoutCookies, removeAccount, switchAccount } from './accounts.js';
+import { addAccount, cookiesForLogin, deviceUserIds, jsonWithCookies, listAccounts, logoutCookies, removeAccount, switchAccount } from './accounts.js';
+import {
+  chatterCounts, checkInviteActivity, createGiftCode, deleteGiftCode, inviteInfo, listGiftCodes, nextCreatorReward, recordChatter,
+  redeemCode, setGiftCodeActive,
+} from './rewards.js';
+import { getSettings, saveSettings } from './settings.js';
 import {
   changePassword, clearCookie, createSession, currentUser, login, logout, register, sessionCookie,
 } from './auth.js';
@@ -139,22 +144,28 @@ async function handleApi(request, env, url) {
   }
 
   if (path === '/api/me' && method === 'GET') {
-    return json({ user: user ? { ...toUserView(user), isAdmin: isAdmin(env, user), ...(await Promise.all([getWallet(db, user.id), getPerks(db, user.id)]).then(([wallet, perks]) => ({ wallet, perks }))) } : null });
+    if (!user) return json({ user: null });
+    const [wallet, perks, settings] = await Promise.all([getWallet(db, user.id), getPerks(db, user.id), getSettings(db)]);
+    return json({ user: { ...toUserView(user), isAdmin: isAdmin(env, user), wallet, perks, special: specialInfo(env, settings, perks) } });
   }
 
   // บัดดี้ของระบบ + บัดดี้สาธารณะที่ผู้ใช้ปั้น + บัดดี้ของฉัน (ดูได้โดยไม่ต้องล็อกอิน)
   if (path === '/api/buddies' && method === 'GET') {
     const buddies = await listBuddies(db, env, user);
     const ids = buddies.map((b) => b.id);
-    const [counts, bonds, likes, ratings, myLikes] = await Promise.all([
+    const mineIds = buddies.filter((b) => b.mine).map((b) => b.id);
+    const [counts, bonds, likes, ratings, myLikes, people, settings] = await Promise.all([
       getChatCounts(db, ids), user ? getBonds(db, user.id) : {}, getLikeCounts(db, ids), getRatings(db, ids), getMyLikes(db, user?.id),
+      chatterCounts(db, mineIds), getSettings(db),
     ]);
     return json({
       buddies: buddies.map((b) => {
         const chats = counts[b.id] || 0;
+        // ผู้ปั้นเห็นจำนวนคนที่คุยกับบัดดี้ตัวเอง และรางวัลครีเอเตอร์ขั้นถัดไป
+        const creator = b.mine && b.userMade ? { people: people[b.id] || 0, nextReward: nextCreatorReward(settings, people[b.id] || 0) } : {};
         return {
           ...b, chats, badge: badgeFor(chats), next: b.mine ? nextBadge(chats) : undefined, bond: user ? bonds[b.id] || bondView(0) : undefined,
-          likes: likes[b.id] || 0, liked: myLikes.has(b.id), rating: ratings[b.id] || null,
+          likes: likes[b.id] || 0, liked: myLikes.has(b.id), rating: ratings[b.id] || null, ...creator,
         };
       }),
     });
@@ -265,15 +276,23 @@ async function handleApi(request, env, url) {
   }
   if (path === '/api/lab/buddies' && method === 'POST') {
     const { id, status } = await createBuddy(db, env, user, await readJson(request));
-    return json({ buddy: publicBuddy(await getBuddy(db, env, user, id), user), status }, 201);
+    return json({ buddy: publicBuddy(await getBuddy(db, env, user, id), user), status, draft: status === 'draft' }, 201);
+  }
+  if (path === '/api/lab/config' && method === 'GET') {
+    return json({ maxSideCharacters: MAX_SIDE_CHARACTERS });
+  }
+  const draftMatch = path.match(/^\/api\/lab\/buddies\/(b_[a-f0-9]{24})\/draft$/);
+  if (draftMatch && method === 'DELETE') {
+    await discardDraft(db, env, user, draftMatch[1]);
+    return json({ buddy: await getEditable(db, env, user, draftMatch[1]) });
   }
   const labMatch = path.match(/^\/api\/lab\/buddies\/(b_[a-f0-9]{24})$/);
   if (labMatch) {
     const id = labMatch[1];
     if (method === 'GET') return json({ buddy: await getEditable(db, env, user, id) });
     if (method === 'PUT') {
-      const { status } = await updateBuddy(db, env, user, id, await readJson(request));
-      return json({ buddy: publicBuddy(await getBuddy(db, env, user, id), user), status });
+      const { status, draft } = await updateBuddy(db, env, user, id, await readJson(request));
+      return json({ buddy: publicBuddy(await getBuddy(db, env, user, id), user), status, draft: !!draft });
     }
     if (method === 'DELETE') {
       await deleteBuddy(db, env, user, id);
@@ -336,6 +355,16 @@ async function handleApi(request, env, url) {
 
   if (path === '/api/checkin' && method === 'POST') {
     const out = await checkIn(db, user.id);
+    return json({ ...out, wallet: await getWallet(db, user.id) });
+  }
+
+  // ---------- เชิญเพื่อน + บัตรของขวัญ ----------
+  if (path === '/api/invite' && method === 'GET') {
+    return json({ invite: await inviteInfo(db, user) });
+  }
+  if (path === '/api/redeem' && method === 'POST') {
+    const body = await readJson(request);
+    const out = await redeemCode(db, user, body.code, await deviceUserIds(db, request));
     return json({ ...out, wallet: await getWallet(db, user.id) });
   }
 
@@ -517,6 +546,29 @@ async function handleApi(request, env, url) {
     return json({ order: await adminDecide(db, topAdm[1], body.action, body.note) });
   }
 
+  // แอดมินตั้งค่ารางวัล (ครีเอเตอร์ เชิญเพื่อน โมเดลพิเศษ) และบัตรของขวัญ
+  if (path === '/api/admin/rewards') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    if (method === 'GET') return json({ settings: await getSettings(db), premiumModel: premiumConfigured(env) });
+    if (method === 'PUT') return json({ settings: await saveSettings(db, await readJson(request)), premiumModel: premiumConfigured(env) });
+  }
+  if (path === '/api/admin/gift-codes') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    if (method === 'GET') return json({ codes: await listGiftCodes(db) });
+    if (method === 'POST') {
+      const code = await createGiftCode(db, user, await readJson(request));
+      return json({ code, codes: await listGiftCodes(db) }, 201);
+    }
+  }
+  const giftAdm = path.match(/^\/api\/admin\/gift-codes\/([A-Za-z0-9_-]{4,32})$/);
+  if (giftAdm) {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    if (method === 'POST') await setGiftCodeActive(db, giftAdm[1], !!(await readJson(request)).active);
+    else if (method === 'DELETE') await deleteGiftCode(db, giftAdm[1]);
+    else throw httpError(405, 'ไม่รองรับ');
+    return json({ codes: await listGiftCodes(db) });
+  }
+
   // ---------- คำสั่งลัด ----------
   if (path === '/api/shortcuts' && method === 'GET') {
     return json({ shortcuts: await listShortcuts(db, user.id), max: SHORTCUT_MAX, examples: SHORTCUT_EXAMPLES });
@@ -612,6 +664,7 @@ async function handleApi(request, env, url) {
     const body = await readJson(request);
     const buddy = await getBuddy(db, env, user, body.buddyId);
     if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+    if (buddy.status === 'draft') throw httpError(400, 'บัดดี้ตัวนี้ยังเป็นแบบร่าง กรอกข้อมูลให้ครบแล้วกดบันทึกก่อนถึงจะคุยได้');
     const id = newId();
     const t = now();
     await db.batch([
@@ -665,13 +718,17 @@ async function handleApi(request, env, url) {
       const text = String(body.text || '').trim().slice(0, MAX_MESSAGE_LEN);
       if (!text) throw httpError(400, 'พิมพ์ข้อความก่อนส่ง');
       await enforceDailyLimit(db, env, user.id);
+      const special = await specialPlan(db, env, user, body.special === true);
       await db.prepare('INSERT INTO messages (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)')
         .bind(chatId, 'user', text, now()).run();
       // บัดดี้ให้ค่าความสัมพันธ์เองในคำตอบ [rel ±N] (ถ้าไม่มีค่อยให้ตัวประเมินแยกคิดแทน)
       const [out, count] = await Promise.all([
-        replyAndSave(db, env, user, buddy, chatId, { scoreText: text }),
+        replyAndSave(db, env, user, buddy, chatId, { scoreText: text, special }),
         countChat(db, user, buddy).catch((e) => { console.error(e); return { counted: false }; }),
       ]);
+      // รางวัลครีเอเตอร์ / รางวัลคนเชิญ (พลาดได้ ไม่กระทบแชท)
+      await recordChatter(db, buddy, user.id, await deviceUserIds(db, request)).catch((e) => console.error('creator reward', e));
+      await checkInviteActivity(db, user.id).catch((e) => console.error('invite reward', e));
       return json({ ...out, count });
     }
 
@@ -723,12 +780,13 @@ async function handleApi(request, env, url) {
         if (msg.id <= (mem.upto || 0)) throw httpError(400, 'ข้อความนี้เก่าเกินไปที่จะให้ตอบใหม่ แก้ได้อย่างเดียว');
         await enforceDailyLimit(db, env, user.id);
       }
+      const special = resend ? await specialPlan(db, env, user, body.special === true) : null;
       const keep = isUser ? '' : (String(msg.content).match(/^\s*\[rel\s*[+-]?\d+\][ \t]*\n?/i)?.[0] || '');
       const stmts = [db.prepare('UPDATE messages SET content = ? WHERE id = ?').bind(keep + text, msg.id)];
       if (resend) stmts.push(db.prepare('DELETE FROM messages WHERE chat_id = ? AND id > ?').bind(chatId, msg.id));
       await db.batch(stmts);
       // ตอบใหม่หลังแก้ไม่ได้แต้มความสัมพันธ์เพิ่ม (กันปั๊มแต้ม)
-      if (resend) return json(await replyAndSave(db, env, user, buddy, chatId));
+      if (resend) return json(await replyAndSave(db, env, user, buddy, chatId, { special }));
       const last = await db.prepare('SELECT id FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').bind(chatId).first();
       if (!isUser && last?.id === msg.id) await db.prepare('UPDATE chats SET preview = ? WHERE id = ?').bind(preview(text), chatId).run();
       return json({ chat: await chatWithMessages(db, chatId) });
@@ -763,8 +821,9 @@ async function handleApi(request, env, url) {
         throw httpError(400, 'ยังไม่มีคำตอบให้สุ่มใหม่');
       }
       await enforceDailyLimit(db, env, user.id);
+      const special = await specialPlan(db, env, user, body?.special === true);
       // ลบคำตอบเดิมหลังได้คำตอบใหม่แล้วเท่านั้น ถ้า AI ล่ม คำตอบเดิมยังอยู่
-      const out = await replyAndSave(db, env, user, buddy, chatId, { keepRel, hint: regenNote(style, buddy, previous), skipId: previous ? newest.id : 0 });
+      const out = await replyAndSave(db, env, user, buddy, chatId, { keepRel, hint: regenNote(style, buddy, previous), skipId: previous ? newest.id : 0, special });
       if (previous) {
         await db.prepare('DELETE FROM messages WHERE id = ?').bind(newest.id).run();
         out.chat = await chatWithMessages(db, chatId);
@@ -795,10 +854,12 @@ async function replyAndSave(db, env, user, buddy, chatId, opts = {}) {
   while (keep < results.length && (keep === 0 || budget - estimateTokens(results[keep].content) >= 0)) budget -= estimateTokens(results[keep++].content);
   const history = results.slice(0, keep).reverse();
   // ดึงข้อมูลประกอบพร้อมกันทีเดียว ไม่ต้องรอทีละอย่าง
-  const [persona, custom, bondRow, mem, premium, level] = await Promise.all([
+  const [persona, custom, bondRow, mem, perkModel, level] = await Promise.all([
     getActivePersona(db, user.id), customPrompts(db, buddy), getBond(db, user.id, buddy.id),
-    loadMemory(db, chatId), hasPremiumModel(db, user.id), levelFor(db, user, buddy.id),
+    loadMemory(db, chatId), opts.special ? opts.special.free : hasPremiumModel(db, user.id), levelFor(db, user, buddy.id),
   ]);
+  // โมเดลพิเศษ: คนที่มีสิทธิ์จากการเติมเงินใช้ตลอด คนอื่นเลือกเปิดเองแล้วเสียเหรียญต่อคำตอบ
+  const premium = perkModel || !!opts.special?.cost;
   const userName = persona?.name || user.display_name;
   custom.persona = personaSection(persona);
   custom.bond = bondPromptSection(bondRow, userName);
@@ -806,6 +867,18 @@ async function replyAndSave(db, env, user, buddy, chatId, opts = {}) {
   custom.hint = opts.hint || '';
   custom.premium = premium;
   const reply = await generateReply(env, buddy, userName, level, history, results.length === MAX_HISTORY || keep < results.length, custom);
+  // หักเหรียญเฉพาะเมื่อคำตอบมาจากโมเดลพิเศษจริง (ถ้าโมเดลพิเศษล่มแล้วสลับไปโมเดลปกติ ไม่เสียเหรียญ)
+  let specialOut = null;
+  if (opts.special?.cost && !perkModel) {
+    if (reply.premium) {
+      await addCoins(db, user.id, -opts.special.cost, `โมเดลพิเศษ: คำตอบจาก ${buddy.name}`.slice(0, 120));
+      specialOut = { used: true, charged: opts.special.cost };
+    } else {
+      specialOut = { used: false, charged: 0 };
+    }
+  } else if (perkModel && opts.special) {
+    specialOut = { used: !!reply.premium, charged: 0, free: true };
+  }
   // ค่าความสัมพันธ์: เก็บเป็นแท็กบรรทัดแรกของข้อความ หน้าเว็บแสดงเป็นป้ายเหนือคำตอบ
   let bond;
   let shown = opts.keepRel || 0;
@@ -824,6 +897,10 @@ async function replyAndSave(db, env, user, buddy, chatId, opts = {}) {
   await updateMemory(db, env, chatId, buddy, userName, MAX_HISTORY).catch((e) => console.error('memory', e));
   const out = { reply: reply.text, rel: shown, provider: reply.provider, model: reply.model, chat: await chatWithMessages(db, chatId) };
   if (bond) out.bond = bond;
+  if (specialOut) {
+    out.special = specialOut;
+    if (specialOut.charged) out.wallet = await getWallet(db, user.id);
+  }
   return out;
 }
 
@@ -897,7 +974,26 @@ export async function generateReply(env, buddy, userName, level, history, trunca
     text = thirdPersonActions(text, buddy.name, userName, buddy.speech);
     if (statusOn) text = ensureStatusLine(text, statusFallback);
   }
-  return { text, rel, provider: result.provider, model: result.model };
+  return { text, rel, provider: result.provider, model: result.model, premium: !!result.premium };
+}
+
+// โมเดลพิเศษที่ผู้ใช้กดเปิดในแชท: คืน { free, cost } หรือ null ถ้าไม่ได้เปิด
+// ตรวจเหรียญก่อนบันทึกข้อความ ถ้าไม่พอจะไม่เสียอะไรเลย
+async function specialPlan(db, env, user, wanted) {
+  if (!wanted || !premiumConfigured(env)) return null;
+  const [free, settings] = await Promise.all([hasPremiumModel(db, user.id), getSettings(db)]);
+  if (free) return { free: true, cost: 0 };
+  if (!settings.specialCost) throw Object.assign(httpError(403, 'โมเดลพิเศษตอนนี้ใช้ได้เฉพาะคนที่เติมเหรียญ'), { code: 'special_paid_only' });
+  const wallet = await getWallet(db, user.id);
+  if (wallet.coins < settings.specialCost) {
+    throw Object.assign(httpError(402, `เหรียญไม่พอใช้โมเดลพิเศษ (ใช้ ${settings.specialCost} เหรียญต่อคำตอบ) ปิดโมเดลพิเศษแล้วคุยต่อได้ฟรีนะ`), { code: 'special_coins' });
+  }
+  return { free: false, cost: settings.specialCost };
+}
+
+function specialInfo(env, settings, perks) {
+  const available = premiumConfigured(env);
+  return { available, cost: settings.specialCost, free: !!perks?.model, paidModelDays: settings.paidModelDays };
 }
 
 function chatTemperature(env) {

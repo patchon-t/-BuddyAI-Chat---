@@ -311,6 +311,68 @@ const SCHEMA = [
     upto INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
+  // ค่าที่แอดมินตั้งจากหน้าเว็บ (รางวัลครีเอเตอร์ เชิญเพื่อน โมเดลพิเศษ)
+  `CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`,
+  // คนที่เคยเริ่มคุยกับบัดดี้ (นับคนไม่ซ้ำ ไม่รวมผู้ปั้น) ใช้ให้รางวัลครีเอเตอร์ ลบแชทแล้วก็ยังนับ
+  `CREATE TABLE IF NOT EXISTS buddy_chatters (
+    buddy_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (buddy_id, user_id)
+  )`,
+  // รางวัลครีเอเตอร์ที่จ่ายไปแล้ว (1 ขั้นต่อบัดดี้จ่ายครั้งเดียว)
+  `CREATE TABLE IF NOT EXISTS creator_rewards (
+    buddy_id TEXT NOT NULL,
+    milestone INTEGER NOT NULL,
+    creator_id TEXT NOT NULL,
+    coins INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (buddy_id, milestone)
+  )`,
+  // รหัสเชิญของแต่ละคน และการใช้รหัส (คนถูกเชิญใช้ได้ครั้งเดียวต่อบัญชี)
+  `CREATE TABLE IF NOT EXISTS invite_codes (
+    user_id TEXT PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE
+  )`,
+  `CREATE TABLE IF NOT EXISTS invite_uses (
+    invitee_id TEXT PRIMARY KEY,
+    inviter_id TEXT NOT NULL,
+    reward INTEGER NOT NULL,
+    inviter_paid INTEGER NOT NULL DEFAULT 0,
+    day TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    paid_at INTEGER
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_invite_inviter ON invite_uses(inviter_id, created_at DESC)`,
+  // บัตรของขวัญ: แอดมินตั้งโค้ดและจำนวนเหรียญเอง
+  `CREATE TABLE IF NOT EXISTS gift_codes (
+    code TEXT PRIMARY KEY,
+    coins INTEGER NOT NULL,
+    max_uses INTEGER NOT NULL DEFAULT 0,
+    used INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER,
+    active INTEGER NOT NULL DEFAULT 1,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS gift_code_uses (
+    code TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    coins INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (code, user_id)
+  )`,
+  // ใส่โค้ดผิด (กันเดาโค้ดรัวๆ)
+  `CREATE TABLE IF NOT EXISTS redeem_fails (
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    n INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day)
+  )`,
 ];
 
 let ready = null;
@@ -338,6 +400,20 @@ async function removeDemoBuddies(db) {
   await db.batch(stmts);
 }
 
+// ครั้งแรกหลังอัปเดต: นับคนที่เคยคุยกับบัดดี้จากแชทที่มีอยู่แล้ว (ทำครั้งเดียว)
+async function backfillChatters(db) {
+  const done = await db.prepare("SELECT 1 FROM settings WHERE key = 'chatters_backfilled'").first();
+  if (done) return;
+  await db.batch([
+    db.prepare(`INSERT OR IGNORE INTO buddy_chatters (buddy_id, user_id, created_at)
+                SELECT c.buddy_id, c.user_id, MIN(c.created_at) FROM chats c JOIN buddies b ON b.id = c.buddy_id
+                WHERE c.user_id != b.creator_id
+                  AND EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.role = 'user')
+                GROUP BY c.buddy_id, c.user_id`),
+    db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('chatters_backfilled', '1')"),
+  ]);
+}
+
 export function ensureSchema(db) {
   if (!db) {
     const e = new Error('ยังไม่ได้เชื่อมฐานข้อมูล (D1 binding "DB")');
@@ -356,9 +432,12 @@ export function ensureSchema(db) {
         "ALTER TABLE profiles ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'",
         'ALTER TABLE perks ADD COLUMN model_until INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE wallet_peeks ADD COLUMN free INTEGER NOT NULL DEFAULT 0',
+        // แบบร่างการแก้ไขของบัดดี้ที่เผยแพร่แล้ว (ตัวจริงยังเหมือนเดิมจนกว่าจะกดเผยแพร่)
+        "ALTER TABLE buddies ADD COLUMN draft TEXT NOT NULL DEFAULT ''",
       ].map((sql) => db.prepare(sql).run().catch(() => {})));
       await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
       await removeDemoBuddies(db);
+      await backfillChatters(db);
     })().catch((err) => {
       ready = null;
       throw err;

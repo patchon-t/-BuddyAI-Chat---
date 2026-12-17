@@ -160,6 +160,23 @@
       <div id="lab-list" class="grid"></div>
     </section>
 
+    <!-- ปั้นบัดดี้แบบง่าย: ทีละขั้น แล้วค่อยไปแบบละเอียดได้ -->
+    <section id="view-wizard" class="view">
+      <header class="topbar">
+        <button class="icon-btn" id="wiz-back" type="button" aria-label="ย้อนกลับ"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg></button>
+        <h1 class="page-title">ปั้นบัดดี้ใหม่</h1>
+        <button class="btn btn-ghost wiz-skip" id="wiz-full" type="button">แบบละเอียด</button>
+      </header>
+      <div class="wiz">
+        <div class="wiz-steps" id="wiz-steps" aria-hidden="true"></div>
+        <div class="wiz-card" id="wiz-body"></div>
+        <div class="wiz-nav">
+          <button class="btn btn-ghost" id="wiz-prev" type="button">ย้อนกลับ</button>
+          <button class="btn btn-primary" id="wiz-next" type="button">ต่อไป</button>
+        </div>
+      </div>
+    </section>
+
     <!-- ฟอร์มปั้นบัดดี้ -->
     <section id="view-editor" class="view">
       <header class="topbar">
@@ -168,6 +185,10 @@
         <span></span>
       </header>
       <form id="lab-form" class="lab-form" novalidate>
+        <div class="draft-note" id="lab-draft-note" hidden>
+          <p id="lab-draft-msg"></p>
+          <button class="btn btn-ghost" id="lab-draft-discard" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg>ทิ้งแบบร่าง ใช้ตัวที่เผยแพร่อยู่</button>
+        </div>
         <div class="panel">
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>รูปบัดดี้ <small>(สูงสุด 6 รูป · กดดาวเพื่อเลือกรูปหลัก)</small></div>
           <div class="lab-gallery" id="lab-gallery"></div>
@@ -233,6 +254,11 @@
           <textarea class="input lab-area" id="f-creatorNote" name="creatorNote" rows="2" maxlength="500"></textarea>
           <div class="counter" data-count="creatorNote"></div>
         </div>
+        <div class="panel" id="side-panel">
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>ตัวละครเสริม <small>(ไม่บังคับ · คนรอบตัวบัดดี้ เช่น เพื่อนสนิท พี่น้อง คู่แข่ง สูงสุด 5 ตัว · AI จะพาเข้ามาในเรื่องเป็นครั้งคราว)</small></div>
+          <div id="side-list" class="side-list"></div>
+          <button class="btn btn-ghost block" id="side-add" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>เพิ่มตัวละครเสริม</button>
+        </div>
         <details class="panel">
           <summary class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg>System Prompt <small>(ไม่ใส่ก็ได้ · คำสั่งเพิ่มให้ AI)</small></summary>
           <label class="field-label" for="f-systemPrompt">คำสั่งเพิ่มเติม <small>(กฎความปลอดภัยของ Buddy AI ใช้เสมอ)</small></label>
@@ -256,7 +282,11 @@
             <button class="btn btn-ghost" id="lab-review-edit" type="button">แก้ไขข้อมูล</button>
           </div>
         </div>
-        <button class="btn btn-primary block" id="lab-save" type="submit">บันทึกบัดดี้</button>
+        <div class="lab-actions">
+          <button class="btn btn-ghost" id="lab-draft" type="button"><svg class="ico" aria-hidden="true"><use href="#i-save"/></svg>บันทึกแบบร่าง</button>
+          <button class="btn btn-primary" id="lab-save" type="submit">บันทึกบัดดี้</button>
+        </div>
+        <p class="muted small-note" id="lab-draft-hint">แบบร่างยังไม่เผยแพร่และยังไม่มีใครคุยได้ กรอกไม่ครบก็เก็บไว้ทำต่อทีหลังได้</p>
         <button class="btn btn-ghost block danger-text" id="lab-delete" type="button" hidden style="margin-top:10px">ลบบัดดี้ตัวนี้</button>
       </form>
     </section>
@@ -275,6 +305,14 @@
           <p class="muted" style="margin:0 0 10px">ตอนนี้ใช้ @<span id="acc-username"></span> <span id="acc-google" hidden>· เชื่อมกับ Google</span></p>
           <div id="acc-list" class="acc-list"></div>
           <button class="btn btn-ghost block" id="acc-add" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>เพิ่มบัญชี</button>
+        </div>
+        <div class="panel" id="invite-panel">
+          <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-gift"/></svg>เชิญเพื่อน & ใส่โค้ด <small>(รหัสเชิญ หรือโค้ดบัตรของขวัญ)</small></div>
+          <div id="invite-box" class="invite-box"></div>
+          <form id="redeem-form" class="redeem-form" autocomplete="off">
+            <input id="redeem-code" class="input" maxlength="32" placeholder="ใส่รหัสเชิญหรือโค้ดบัตรของขวัญ" autocapitalize="characters">
+            <button class="btn btn-primary" type="submit">ใช้โค้ด</button>
+          </form>
         </div>
         <div class="panel" id="profile-panel">
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>โปรไฟล์สาธารณะ <small>(คนอื่นเห็นชื่อที่แสดง @ชื่อผู้ใช้ ไอคอน และคำแนะนำตัว ไม่เห็นชื่อในเรื่อง)</small></div>
@@ -404,6 +442,28 @@
         <div class="panel" id="admin-panel" hidden>
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg>แผงแอดมิน <small>(เฉพาะผู้พัฒนา)</small></div>
           <div id="admin-stats"></div>
+          <div class="field-label" style="margin-top:16px"><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg>ตั้งค่ารางวัล <small>(ใช้ทันที ไม่ต้อง deploy)</small></div>
+          <form id="rewards-admin-form" class="rewards-admin" autocomplete="off">
+            <label>รางวัลครีเอเตอร์ <small>คนคุย:เหรียญ คั่นด้วย , เช่น 100:50, 500:150</small><input class="input" name="creatorMilestones"></label>
+            <label>เชิญเพื่อน ได้คนละ (เหรียญ, 0 = ปิด)<input class="input" name="inviteReward" type="number" min="0" max="10000"></label>
+            <label>คนเชิญได้เหรียญเมื่อเพื่อนคุยครบ (ข้อความ)<input class="input" name="inviteActiveMessages" type="number" min="0" max="500"></label>
+            <label>ใส่รหัสเชิญได้ภายใน (วันหลังสมัคร)<input class="input" name="inviteWindowDays" type="number" min="1" max="365"></label>
+            <label>คนเชิญได้รางวัลสูงสุดต่อวัน (คน, 0 = ไม่จำกัด)<input class="input" name="inviteDailyMax" type="number" min="0" max="1000"></label>
+            <label>โมเดลพิเศษ ใช้เหรียญต่อคำตอบ (0 = เฉพาะคนเติมเงิน)<input class="input" name="specialCost" type="number" min="0" max="1000"></label>
+            <label>เติมเงินแพ็กไหนก็ได้ ได้โมเดลพิเศษอย่างน้อย (วัน)<input class="input" name="paidModelDays" type="number" min="0" max="365"></label>
+            <p class="muted small-note" id="rewards-admin-note"></p>
+            <button class="btn btn-primary" type="submit">บันทึกการตั้งค่ารางวัล</button>
+          </form>
+          <div class="field-label" style="margin-top:16px"><svg class="ico" aria-hidden="true"><use href="#i-ticket"/></svg>บัตรของขวัญ <small>(ตั้งโค้ดเอง ผู้ใช้กรอกที่ ตั้งค่า → เชิญเพื่อน & ใส่โค้ด)</small></div>
+          <form id="gift-admin-form" class="coin-admin" autocomplete="off">
+            <input id="gift-admin-code" type="text" maxlength="32" placeholder="โค้ด เช่น NEWYEAR2027 (ว่าง = สุ่มให้)">
+            <input id="gift-admin-coins" type="number" min="1" max="100000" placeholder="ได้กี่เหรียญ" required>
+            <input id="gift-admin-max" type="number" min="0" max="1000000" placeholder="ใช้ได้กี่คน (0 หรือว่าง = ไม่จำกัด)">
+            <label class="muted small-note">หมดอายุ (ไม่บังคับ) <input id="gift-admin-exp" type="date"></label>
+            <input id="gift-admin-note" type="text" maxlength="100" placeholder="โน้ต (เห็นแค่แอดมิน)">
+            <div class="coin-admin-actions"><button class="btn btn-primary" type="submit"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>สร้างโค้ด</button></div>
+          </form>
+          <div id="gift-admin-list" class="gift-admin-list"></div>
           <div class="field-label" style="margin-top:16px"><svg class="ico" aria-hidden="true"><use href="#i-coin"/></svg>จัดการเหรียญ <small>(ให้ ยึด หรือตั้งยอดเหรียญของผู้ใช้)</small></div>
           <form id="coin-admin-form" class="coin-admin" autocomplete="off">
             <input id="coin-admin-user" type="text" placeholder="@ชื่อผู้ใช้" maxlength="41" required>
@@ -514,6 +574,7 @@
       <div class="persona-bar" id="quick-bar">
         <button type="button" class="persona-chip" id="persona-chip"></button>
         <button type="button" class="persona-chip level-chip" id="chat-level" aria-label="ระดับการคุยกับบัดดี้ตัวนี้"></button>
+        <button type="button" class="persona-chip special-chip" id="special-chip" aria-pressed="false" hidden></button>
         <span class="qb-sep" aria-hidden="true"></span>
         <div class="quick-row" id="quick-row" role="toolbar" aria-label="ปุ่มลัด">
           <button class="qb" id="insert-action" type="button"><svg class="ico" aria-hidden="true"><use href="#i-asterisk"/></svg>การกระทำ</button>
@@ -609,6 +670,7 @@
         <input class="input" name="username" placeholder="ชื่อผู้ใช้ (ภาษาอังกฤษ/ตัวเลข/_)" autocomplete="username" required>
         <input class="input" name="password" type="password" placeholder="รหัสผ่าน" autocomplete="current-password" required>
         <input class="input" name="displayName" placeholder="ชื่อที่ใช้ในเรื่อง เช่น มิว" maxlength="40" data-register-only hidden>
+        <input class="input" name="invite" placeholder="รหัสเชิญจากเพื่อน (ไม่บังคับ)" maxlength="32" autocapitalize="characters" autocomplete="off" data-register-only hidden>
         <p class="form-error" id="auth-error" hidden></p>
         <button class="btn btn-primary block" type="submit" id="auth-submit">เข้าสู่ระบบ</button>
       </form>
