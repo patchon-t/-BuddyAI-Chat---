@@ -127,19 +127,33 @@ export function stripTimeSkip(text) {
   return out.trim() || text;
 }
 
-// การกระทำ *...* ต้องเป็นบุคคลที่สาม: ถ้าโมเดลยังใช้สรรพนามที่ไม่ซ้ำกับคำอื่น (กู มึง ฉัน)
-// ให้เปลี่ยนเป็นชื่อบัดดี้และชื่อผู้ใช้ ส่วนคำพูด "..." คงสรรพนามเดิมไว้
-const SELF_WORDS = { 'กู': /กู(?!เกิ)/g, 'ฉัน': /ฉัน(?!ท์)/g };
-const YOU_WORDS = { 'มึง': /มึง/g };
-export function thirdPersonActions(text, charName, userName) {
-  const self = Object.keys(SELF_WORDS);
-  const you = Object.keys(YOU_WORDS);
+// การกระทำ *...* ต้องเป็นบุคคลที่สาม: สรรพนามแทนตัวบัดดี้/ผู้ใช้ที่หลุดเข้ามา (กู มึง ข้า เอ็ง ฉัน ...)
+// เปลี่ยนเป็นชื่อบัดดี้และชื่อผู้ใช้ ส่วนคำพูด "..." คงสรรพนามเดิมไว้
+// ตัดคำภาษาไทยก่อน จะได้ไม่ไปเปลี่ยนคำอื่นที่ขึ้นต้นเหมือนกัน เช่น ข้าง ข้าว ข้าม กูเกิล
+const SELF_PRONOUNS = ['กู', 'ข้า', 'ฉัน', 'ชั้น', 'ข้าพเจ้า', 'อั๊ว', 'กระผม'];
+const YOU_PRONOUNS = ['มึง', 'เอ็ง', 'ลื้อ', 'แก'];
+// คำที่เป็นได้ทั้งสรรพนามและคำอื่น (ผม = เส้นผม, เขา/เธอ = บุคคลที่สาม) ห้ามเปลี่ยนเอง
+const AMBIGUOUS = new Set(['ผม', 'เรา', 'เขา', 'เธอ', 'หนู', 'เค้า', 'ตัวเอง', 'นาย', 'เจ้า', 'พี่', 'น้อง']);
+const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
+
+export function thirdPersonActions(text, charName, userName, speech = {}) {
   if (!charName || !userName) return text;
+  const self = new Set(SELF_PRONOUNS);
+  const you = new Set(YOU_PRONOUNS);
+  if (speech.self && !AMBIGUOUS.has(speech.self.trim())) self.add(speech.self.trim());
+  if (speech.you && !AMBIGUOUS.has(speech.you.trim())) you.add(speech.you.trim());
   return String(text || '').replace(/\*[^*\n]+\*/g, (act) => {
-    let a = act;
-    for (const w of self) a = a.replace(SELF_WORDS[w], charName);
-    for (const w of you) a = a.replace(YOU_WORDS[w], userName);
-    return a;
+    if (!segmenter) {
+      return act.replace(/กู(?!เกิ)/g, charName).replace(/มึง/g, userName).replace(/เอ็ง/g, userName);
+    }
+    const parts = [...segmenter.segment(act)].map((x) => x.segment);
+    return parts
+      .map((w, i) => {
+        if (self.has(w) && !(w === 'กู' && /^เกิ/.test(parts[i + 1] || ''))) return charName;
+        if (you.has(w)) return userName;
+        return w;
+      })
+      .join('');
   });
 }
 
