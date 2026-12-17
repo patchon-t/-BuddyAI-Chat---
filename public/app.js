@@ -861,8 +861,9 @@ async function uploadAvatar(e) {
   e.target.value = '';
   if (!file) return;
   try {
-    toast('กำลังอัปโหลดรูป…');
-    const { image, url } = await uploadImage(file, 384);
+    const up = await uploadImage(file, 384, { kind: 'avatar' });
+    if (!up) return;
+    const { image, url } = up;
     pfDraft.avatar = image;
     pfDraft.avatarUrl = url;
     renderPfEditor();
@@ -875,8 +876,9 @@ async function uploadCover(e) {
   e.target.value = '';
   if (!file) return;
   try {
-    toast('กำลังอัปโหลดรูปปก…');
-    const { image, url } = await uploadImage(file, 1280);
+    const up = await uploadImage(file, 1280, { kind: 'cover', busy: 'กำลังอัปโหลดรูปปก…' });
+    if (!up) return;
+    const { image, url } = up;
     pfDraft.cover = image;
     pfDraft.coverUrl = url;
     renderPfEditor();
@@ -1801,14 +1803,255 @@ function updateLabCounters() {
   });
 }
 
-// ย่อรูปในเครื่องก่อนอัปโหลด (กว้างสุด 768px หรือ 1280px สำหรับพื้นหลัง) แล้วแปลงเป็น WebP
-async function shrinkImage(file, maxSide) {
-  const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bmp.width * scale);
-  canvas.height = Math.round(bmp.height * scale);
-  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+/* ---------- แก้รูปก่อนอัปโหลด: ครอป หมุน ซูม กลับรูป ----------
+   ทุกจุดที่อัปโหลดรูปจะเปิดหน้านี้ก่อน รูปที่ส่งขึ้นเซิร์ฟเวอร์คือรูปที่ครอปแล้วเท่านั้น
+   สัดส่วนตามที่แอปแสดงจริง: โปรไฟล์ 1:1 (วงกลม) ปก 3:1 บัดดี้ 3:4 (การ์ด) พื้นหลังเลือกได้ */
+const CROP_KINDS = {
+  avatar: { title: 'ครอปรูปโปรไฟล์', ratios: [[1, '1:1']], round: true },
+  cover: { title: 'ครอปรูปปก', ratios: [[3, '3:1']] },
+  buddy: { title: 'ครอปรูปบัดดี้', ratios: [[3 / 4, '3:4']] },
+  bg: { title: 'ครอปพื้นหลังแชท', ratios: [[9 / 16, 'แนวตั้ง 9:16'], [3 / 4, '3:4'], [16 / 9, 'แนวนอน 16:9']] },
+};
+const CROP_MAX_ZOOM = 5;
+let crop = null;
+
+async function loadCropImage(file) {
+  let img;
+  try { img = await createImageBitmap(file); }
+  catch {
+    img = await new Promise((res, rej) => {
+      const el = new Image();
+      const url = URL.createObjectURL(file);
+      el.onload = () => { URL.revokeObjectURL(url); res(el); };
+      el.onerror = () => { URL.revokeObjectURL(url); rej(new Error('เปิดรูปนี้ไม่ได้ ลองใช้ไฟล์ JPG หรือ PNG')); };
+      el.src = url;
+    });
+  }
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  if (!w || !h) throw new Error('เปิดรูปนี้ไม่ได้ ลองใช้ไฟล์ JPG หรือ PNG');
+  // รูปย่อสำหรับลากดูในหน้าจอ (ลื่นกว่า) ส่วนรูปจริงใช้ตอนกดใช้รูปนี้
+  let prev = img;
+  const big = Math.max(w, h);
+  if (big > 1600) {
+    const k = 1600 / big;
+    prev = document.createElement('canvas');
+    prev.width = Math.round(w * k);
+    prev.height = Math.round(h * k);
+    prev.getContext('2d').drawImage(img, 0, 0, prev.width, prev.height);
+  }
+  return { img, prev, w, h };
+}
+
+// เปิดหน้าแก้รูป คืนค่าเป็น canvas ที่ครอปแล้ว หรือ null ถ้ากดยกเลิก
+async function openCropper(file, kind, maxSide, note = '') {
+  const conf = CROP_KINDS[kind];
+  const src = await loadCropImage(file);
+  if (crop) finishCrop(null);
+  return new Promise((resolve) => {
+    crop = { ...src, conf, maxSide, ratio: conf.ratios[0][0], rot: 0, fh: false, fv: false, zoom: 1, ox: 0, oy: 0, sw: 0, sh: 0, pts: new Map(), resolve };
+    $('#crop-title').textContent = conf.title;
+    $('#crop-modal .crop-hint').textContent = (note ? note + ' · ' : '') + 'ลากรูปเพื่อเลื่อน ถ่างนิ้วหรือหมุนล้อเมาส์เพื่อซูม';
+    const tabs = $('#crop-ratios');
+    tabs.hidden = conf.ratios.length < 2;
+    tabs.innerHTML = conf.ratios.map(([r, label], i) => `<button type="button" role="tab" data-ratio="${i}" aria-selected="${i === 0}">${label}</button>`).join('');
+    $('#crop-stage').classList.toggle('round', !!conf.round);
+    $('#crop-zoom').value = 1;
+    $('#crop-modal').hidden = false;
+    layoutCrop();
+    $('#crop-stage').focus({ preventScroll: true });
+  });
+}
+
+function finishCrop(result) {
+  if (!crop) return;
+  const { resolve } = crop;
+  crop = null;
+  $('#crop-modal').hidden = true;
+  $('#crop-stage').classList.remove('dragging');
+  resolve(result);
+}
+
+// ขนาดรูปหลังหมุน (หมุน 90/270 องศา กว้างกับสูงสลับกัน)
+const cropDims = () => (crop.rot % 2 ? [crop.h, crop.w] : [crop.w, crop.h]);
+const cropBase = (cw, ch) => { const [W, H] = cropDims(); return Math.max(cw / W, ch / H); };
+
+function layoutCrop() {
+  if (!crop) return;
+  const wrap = $('#crop-modal .crop-wrap');
+  const maxW = wrap.clientWidth || 320;
+  const maxH = Math.min(window.innerHeight * 0.5, 460);
+  let sw = Math.min(maxW, maxH * crop.ratio);
+  let sh = sw / crop.ratio;
+  sw = Math.round(sw); sh = Math.round(sh);
+  const stage = $('#crop-stage');
+  stage.style.width = sw + 'px';
+  stage.style.height = sh + 'px';
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cv = $('#crop-canvas');
+  cv.width = Math.round(sw * dpr);
+  cv.height = Math.round(sh * dpr);
+  crop.sw = sw; crop.sh = sh;
+  clampCrop();
+  drawCrop();
+}
+
+// ไม่ให้เลื่อนจนเห็นขอบว่างในกรอบ
+function clampCrop() {
+  const [W, H] = cropDims();
+  const s = cropBase(crop.sw, crop.sh) * crop.zoom;
+  const mx = Math.max(0, (W * s - crop.sw) / 2) / crop.sw;
+  const my = Math.max(0, (H * s - crop.sh) / 2) / crop.sh;
+  crop.ox = Math.min(mx, Math.max(-mx, crop.ox));
+  crop.oy = Math.min(my, Math.max(-my, crop.oy));
+}
+
+function paintCrop(ctx, cw, ch, img) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cw, ch);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  const s = cropBase(cw, ch) * crop.zoom;
+  ctx.translate(cw / 2 + crop.ox * cw, ch / 2 + crop.oy * ch);
+  ctx.scale(crop.fh ? -1 : 1, crop.fv ? -1 : 1);
+  ctx.rotate(crop.rot * Math.PI / 2);
+  ctx.drawImage(img, -crop.w * s / 2, -crop.h * s / 2, crop.w * s, crop.h * s);
+}
+
+let cropFrame = 0;
+function drawCrop() {
+  if (cropFrame) return;
+  cropFrame = requestAnimationFrame(() => {
+    cropFrame = 0;
+    if (!crop) return;
+    const cv = $('#crop-canvas');
+    paintCrop(cv.getContext('2d'), cv.width, cv.height, crop.prev);
+  });
+}
+
+// ซูมโดยให้จุด (px, py) ในกรอบอยู่ที่เดิม (นับจากกลางกรอบ หน่วยพิกเซลจอ)
+function zoomCropAt(px, py, z) {
+  z = Math.min(CROP_MAX_ZOOM, Math.max(1, z));
+  const r = z / crop.zoom;
+  crop.ox = (px - (px - crop.ox * crop.sw) * r) / crop.sw;
+  crop.oy = (py - (py - crop.oy * crop.sh) * r) / crop.sh;
+  crop.zoom = z;
+  $('#crop-zoom').value = z;
+  clampCrop();
+  drawCrop();
+}
+
+function panCrop(dx, dy) {
+  crop.ox += dx / crop.sw;
+  crop.oy += dy / crop.sh;
+  clampCrop();
+  drawCrop();
+}
+
+function cropAction(act) {
+  if (!crop) return;
+  if (act === 'rot-l' || act === 'rot-r') {
+    // หมุนตามที่เห็นบนจอเสมอ แม้กลับรูปอยู่
+    const d = (act === 'rot-r' ? 1 : -1) * (crop.fh !== crop.fv ? -1 : 1);
+    crop.rot = (crop.rot + d + 4) % 4;
+    crop.ox = 0; crop.oy = 0;
+  } else if (act === 'flip-h') { crop.fh = !crop.fh; crop.ox = -crop.ox; }
+  else if (act === 'flip-v') { crop.fv = !crop.fv; crop.oy = -crop.oy; }
+  else if (act === 'reset') {
+    Object.assign(crop, { rot: 0, fh: false, fv: false, zoom: 1, ox: 0, oy: 0 });
+    $('#crop-zoom').value = 1;
+  }
+  clampCrop();
+  drawCrop();
+}
+
+// วาดรูปจริงตามกรอบที่เลือก ไม่ขยายเกินความละเอียดของรูปต้นฉบับ
+function renderCropOutput() {
+  const s = cropBase(crop.sw, crop.sh) * crop.zoom;
+  const vw = crop.sw / s, vh = crop.sh / s;
+  const f = Math.min(1, crop.maxSide / Math.max(vw, vh));
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(vw * f));
+  out.height = Math.max(1, Math.round(vh * f));
+  paintCrop(out.getContext('2d'), out.width, out.height, crop.img);
+  return out;
+}
+
+function bindCropper() {
+  const stage = $('#crop-stage');
+  stage.tabIndex = 0;
+  stage.setAttribute('aria-label', 'พื้นที่ครอปรูป ใช้ลูกศรเลื่อน และ + หรือ - เพื่อซูม');
+  const local = (e) => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2]; };
+  stage.addEventListener('pointerdown', (e) => {
+    if (!crop) return;
+    stage.setPointerCapture(e.pointerId);
+    crop.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    stage.classList.add('dragging');
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!crop || !crop.pts.has(e.pointerId)) return;
+    const pts = crop.pts;
+    if (pts.size === 1) {
+      const p = pts.get(e.pointerId);
+      panCrop(e.clientX - p.x, e.clientY - p.y);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      return;
+    }
+    const [a, b] = [...pts.values()];
+    const before = { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const [c, d] = [...pts.values()];
+    const after = { mx: (c.x + d.x) / 2, my: (c.y + d.y) / 2, d: Math.hypot(c.x - d.x, c.y - d.y) };
+    panCrop(after.mx - before.mx, after.my - before.my);
+    if (before.d > 0) {
+      const [px, py] = local({ clientX: after.mx, clientY: after.my });
+      zoomCropAt(px, py, crop.zoom * (after.d / before.d));
+    }
+  });
+  const up = (e) => {
+    if (!crop) return;
+    crop.pts.delete(e.pointerId);
+    if (!crop.pts.size) stage.classList.remove('dragging');
+  };
+  stage.addEventListener('pointerup', up);
+  stage.addEventListener('pointercancel', up);
+  stage.addEventListener('wheel', (e) => {
+    if (!crop) return;
+    e.preventDefault();
+    const [px, py] = local(e);
+    zoomCropAt(px, py, crop.zoom * Math.exp(-e.deltaY * 0.0015));
+  }, { passive: false });
+  stage.addEventListener('keydown', (e) => {
+    if (!crop) return;
+    const step = 12;
+    const moves = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+    if (moves[e.key]) { e.preventDefault(); panCrop(...moves[e.key]); }
+    else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomCropAt(0, 0, crop.zoom * 1.1); }
+    else if (e.key === '-') { e.preventDefault(); zoomCropAt(0, 0, crop.zoom / 1.1); }
+  });
+  $('#crop-zoom').addEventListener('input', (e) => { if (crop) zoomCropAt(0, 0, Number(e.target.value)); });
+  $('#crop-modal').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-crop], [data-crop-cancel], [data-ratio], #crop-ok');
+    if (!t || !crop) return;
+    if (t.id === 'crop-ok') return finishCrop(renderCropOutput());
+    if (t.dataset.cropCancel !== undefined) return finishCrop(null);
+    if (t.dataset.ratio !== undefined) {
+      crop.ratio = crop.conf.ratios[Number(t.dataset.ratio)][0];
+      $('#crop-ratios').querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', String(b === t)));
+      crop.ox = 0; crop.oy = 0;
+      return layoutCrop();
+    }
+    cropAction(t.dataset.crop);
+  });
+  // Esc ปิดเฉพาะหน้าแก้รูป ไม่ไปปิดหน้าต่างที่อยู่ข้างหลัง
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !crop) return;
+    e.stopPropagation();
+    finishCrop(null);
+  }, true);
+  window.addEventListener('resize', () => { if (crop) layoutCrop(); });
+}
+
+function canvasToDataUrl(canvas) {
   for (const q of [0.85, 0.75, 0.6, 0.45]) {
     let url = canvas.toDataURL('image/webp', q);
     if (!url.startsWith('data:image/webp')) url = canvas.toDataURL('image/jpeg', q);
@@ -1817,19 +2060,42 @@ async function shrinkImage(file, maxSide) {
   throw new Error('รูปใหญ่เกินไป ลองใช้รูปที่เล็กลง');
 }
 
-async function uploadImage(file, maxSide) {
+// ย่อรูปในเครื่องก่อนอัปโหลด (ด้านยาวสุดไม่เกิน maxSide) แล้วแปลงเป็น WebP
+async function shrinkImage(file, maxSide) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  return canvasToDataUrl(canvas);
+}
+
+// kind = ชนิดรูป (avatar, cover, buddy, bg) จะเปิดหน้าแก้รูปก่อน คืนค่า null ถ้าผู้ใช้กดยกเลิก
+async function uploadImage(file, maxSide, { kind, note, busy = 'กำลังอัปโหลดรูป…' } = {}) {
   if (!file.type.startsWith('image/')) throw new Error('เลือกได้เฉพาะไฟล์รูป');
-  const dataUrl = await shrinkImage(file, maxSide);
+  let dataUrl;
+  if (kind) {
+    const canvas = await openCropper(file, kind, maxSide, note);
+    if (!canvas) return null;
+    dataUrl = canvasToDataUrl(canvas);
+  } else {
+    dataUrl = await shrinkImage(file, maxSide);
+  }
+  if (busy) toast(busy);
   const { id, url } = await api('/api/images', { method: 'POST', body: { dataUrl } });
   return { image: id, url };
 }
 
 async function addImages(files) {
-  for (const file of [...files]) {
+  const list = [...files];
+  for (const [i, file] of list.entries()) {
     if (labImages.length >= 6) { toast('ใส่รูปได้สูงสุด 6 รูป'); break; }
     try {
-      toast('กำลังอัปโหลดรูป…');
-      labImages.push({ ...(await uploadImage(file, 768)), caption: '' });
+      const note = list.length > 1 ? `รูปที่ ${i + 1} จาก ${list.length} (กดยกเลิกเพื่อข้ามรูปนี้)` : '';
+      const up = await uploadImage(file, 768, { kind: 'buddy', note });
+      if (!up) continue;
+      labImages.push({ ...up, caption: '' });
       renderLabImages();
     } catch (e) {
       toast(e.message);
@@ -2941,8 +3207,9 @@ function bindEvents() {
     e.target.value = '';
     if (!file) return;
     try {
-      toast('กำลังอัปโหลดพื้นหลัง…');
-      labBg = await uploadImage(file, 1280);
+      const up = await uploadImage(file, 1280, { kind: 'bg', busy: 'กำลังอัปโหลดพื้นหลัง…' });
+      if (!up) return;
+      labBg = up;
       renderLabImages();
     } catch (err) {
       toast(err.message);
@@ -4671,14 +4938,16 @@ async function wizAction(t) {
 
 async function wizUpload(file) {
   try {
-    toast('กำลังอัปโหลดรูป…');
     wizRead();
-    wiz.image = await uploadImage(file, 768);
+    const up = await uploadImage(file, 768, { kind: 'buddy' });
+    if (!up) return;
+    wiz.image = up;
     renderWizard();
   } catch (e) { toast(e.message); }
 }
 
 function bindNewFeatures() {
+  bindCropper();
   $('#special-chip').addEventListener('click', toggleSpecial);
   $('#redeem-form').addEventListener('submit', submitRedeem);
   $('#invite-box').addEventListener('click', (e) => { const t = e.target.closest('button'); if (t) inviteAction(t); });
@@ -4694,7 +4963,7 @@ function bindNewFeatures() {
   $('#wiz-full').addEventListener('click', async () => { if (wiz && (wiz.step || $('#wiz-name')?.value.trim())) await wizToEditor(); else await openEditor(null, { full: true }); });
   $('#wiz-body').addEventListener('click', (e) => { const t = e.target.closest('button'); if (t) wizAction(t); });
   $('#wiz-body').addEventListener('change', (e) => {
-    if (e.target.id === 'wiz-file' && e.target.files[0]) wizUpload(e.target.files[0]);
+    if (e.target.id === 'wiz-file' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; wizUpload(f); }
     if (e.target.name === 'wiz-vis') wiz.visibility = e.target.value;
   });
 }
