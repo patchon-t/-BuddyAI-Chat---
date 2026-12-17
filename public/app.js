@@ -287,6 +287,7 @@ function setMe(user) {
     loadInvite();
     if (buddiesLoaded) refreshBuddies();
     profileStats = null;
+    closePfEdit({ force: true });
     if (currentView === 'profile') { loadMyProfile(); loadProfileStats(); }
   }
 }
@@ -814,17 +815,18 @@ function profileHero(p) {
 }
 
 function renderPfPreview() {
-  const box = $('#pf-preview');
-  if (!box || !me) return;
+  const boxes = [$('#pf-preview'), $('#pf-edit-preview')].filter(Boolean);
+  if (!boxes.length || !me) return;
   const p = { ...pfDraft, emoji: $('#pf-emoji').value || '🙂', status: $('#pf-status').value.trim() };
   const name = $('#pf-name').value.trim() || '@' + me.username;
   const tags = $('#pf-interests').value.split(/[,\n]/).map((t) => t.trim().replace(/^#/, '')).filter(Boolean).slice(0, 6);
   const bio = $('#pf-bio').value.trim();
-  box.innerHTML = `${profileHero(p)}
+  const html = `${profileHero(p)}
     <div class="pf-id"><b>${esc(name)}</b>${amazingTag({ amazing: !!me.perks?.active })}${$('#pf-pronouns').value.trim() ? `<span class="pf-pron">${esc($('#pf-pronouns').value.trim())}</span>` : ''}<small>@${esc(me.username)}</small></div>
     ${bio ? `<p class="prose pfp-bio">${esc(bio)}</p>` : ''}
     ${tags.length ? `<div class="pf-tags">${tags.map((t) => `<span>#${esc(t)}</span>`).join('')}</div>` : ''}
     ${profileStats?.joinedAt ? `<p class="muted small-note pfp-joined">เข้าร่วมเมื่อ ${thaiDate(profileStats.joinedAt)}</p>` : ''}`;
+  boxes.forEach((box) => { box.innerHTML = html; });
   $('#pf-dirty').hidden = !pfSaved || pfSnapshot() === pfSaved;
 }
 
@@ -967,13 +969,10 @@ function renderProfileBuddies() {
   if (!box || !me) return;
   const mine = buddies.filter((b) => b.mine);
   $('#pfp-buddy-count').textContent = mine.length ? `(${mine.length} ตัว)` : '';
-  const stateOf = (b) => ({ draft: 'แบบร่าง', pending: 'รอแอดมินตรวจ', hidden: 'ถูกซ่อน', rejected: 'ไม่ผ่านการตรวจ' })[b.status]
-    || (b.visibility === 'public' ? 'สาธารณะ' : 'ส่วนตัว');
+  // การ์ดแนวตั้งแบบเดียวกับหน้าแรก (ปั้นไว้กี่ตัวก็โชว์เท่านั้น)
   box.innerHTML = mine.length
-    ? `<div class="mini-list">${mine.map((b) => `<button class="mini-buddy" type="button" data-pfp-buddy="${esc(b.id)}">
-        <span class="mini-ico">${b.avatarUrl ? `<img src="${esc(b.avatarUrl)}" alt="">` : esc(b.emoji)}</span>
-        <span class="mini-main"><b>${esc(b.name)}</b><small>${stateOf(b)}${b.status === 'draft' ? '' : ` · ${(b.chats || 0).toLocaleString()} แชท`}</small></span></button>`).join('')}</div>`
-    : '<p class="muted small-note">ยังไม่ได้ปั้นบัดดี้เลย ลองปั้นตัวแรกที่ Buddy Lab</p>';
+    ? mine.map(cardHtml).join('')
+    : '<p class="empty">ยังไม่ได้ปั้นบัดดี้เลย กด "ปั้นเพิ่ม" เพื่อปั้นตัวแรกที่ Buddy Lab</p>';
 }
 
 function openMyBuddy(id) {
@@ -982,8 +981,21 @@ function openMyBuddy(id) {
   openBuddy(id);
 }
 
-function scrollToDecor() {
-  requestAnimationFrame(() => $('#profile-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+// ป๊อปอัพแก้ไขโปรไฟล์ (ของตกแต่ง + ข้อมูลโปรไฟล์)
+function openPfEdit() {
+  if (!me) return openAuth('login');
+  $('#pf-edit-modal').hidden = false;
+  $('#pf-edit-modal .sheet-body').scrollTop = 0;
+  renderPfPreview();
+}
+
+function closePfEdit({ force = false } = {}) {
+  const modal = $('#pf-edit-modal');
+  if (!modal || modal.hidden) return;
+  const dirty = !!pfSaved && pfSnapshot() !== pfSaved;
+  if (dirty && !force && !confirm('ยังไม่ได้บันทึกโปรไฟล์ ปิดแล้วทิ้งสิ่งที่แก้ไว้ไหม?')) return;
+  modal.hidden = true;
+  if (dirty && !force) loadMyProfile();   // ทิ้งของที่ยังไม่บันทึก กลับไปเป็นแบบที่บันทึกไว้
 }
 
 async function saveMyProfile() {
@@ -1005,6 +1017,7 @@ async function saveMyProfile() {
     loadMyProfile();
     loadProfileStats();
     refreshBuddies();
+    closePfEdit({ force: true });
   } catch (e) {
     toast(e.message);
   } finally {
@@ -2982,12 +2995,13 @@ function bindEvents() {
   // หน้าโปรไฟล์: ปุ่มตั้งค่าเล็กๆ มุมขวาบน + ปุ่มต่างๆ ในหน้า
   $('#open-settings').addEventListener('click', () => show('settings'));
   $('#settings-back').addEventListener('click', () => show('profile'));
-  $('#pfp-edit').addEventListener('click', scrollToDecor);
+  $('#pfp-edit').addEventListener('click', openPfEdit);
+  $('#pf-edit-modal').addEventListener('click', (e) => { if (e.target.closest('[data-close-pfedit]')) closePfEdit(); });
   $('#pfp-share').addEventListener('click', () => me && shareLink(`${location.origin}/?user=${encodeURIComponent(me.username)}`, `@${me.username} บน Buddy AI`));
   $('#pfp-lab').addEventListener('click', () => show('lab'));
   $('#pfp-buddies').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-pfp-buddy]');
-    if (b) openMyBuddy(b.dataset.pfpBuddy);
+    const b = e.target.closest('[data-buddy]');
+    if (b) openMyBuddy(b.dataset.buddy);
   });
   $('#pfp-bonds').addEventListener('click', (e) => {
     const b = e.target.closest('[data-open-buddy]');
@@ -3082,7 +3096,7 @@ function bindEvents() {
       $('#info-modal').hidden = true;
       openBuddy(t.dataset.openBuddy);
     } else if (t.dataset.shareProfile) shareLink(`${location.origin}/?user=${encodeURIComponent(t.dataset.shareProfile)}`, `@${t.dataset.shareProfile} บน Buddy AI`);
-    else if (t.dataset.editProfile !== undefined) { $('#info-modal').hidden = true; closeModal(); show('profile'); scrollToDecor(); }
+    else if (t.dataset.editProfile !== undefined) { $('#info-modal').hidden = true; closeModal(); show('profile'); openPfEdit(); }
     else if (t.dataset.resume) resumeGame(t.dataset.resume);
     else if (t.dataset.gsend) {
       const v = $(`#${t.dataset.from}`)?.value.trim();
@@ -3251,6 +3265,7 @@ function bindEvents() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (!$('#pf-edit-modal').hidden && $('#info-modal').hidden) closePfEdit();
     closeModal();
     if (!$('#auth').hidden) closeAuth();
   });
