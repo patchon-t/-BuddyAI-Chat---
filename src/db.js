@@ -425,6 +425,55 @@ async function backfillReviewed(db) {
   ]);
 }
 
+// เปลี่ยนเลขนี้ทุกครั้งที่เพิ่มคอลัมน์ / งานย้ายข้อมูลใน migrate() ด้านล่าง
+// เพื่อให้ฐานข้อมูลจริงรันงานเหล่านั้นอีกครั้งเดียว แล้วกลับไปใช้ทางลัดตามเดิม
+const SCHEMA_VERSION = '2026-12-17';
+
+// คอลัมน์ที่เพิ่มให้ฐานข้อมูลเก่า: [ตาราง, คอลัมน์, ชนิด]
+const ADDED_COLUMNS = [
+  ['users', 'google_sub', 'TEXT'],
+  ['profiles', 'public_name', "TEXT NOT NULL DEFAULT ''"],
+  ['buddies', 'review_note', "TEXT NOT NULL DEFAULT ''"],
+  ['profiles', 'avatar_id', "TEXT NOT NULL DEFAULT ''"],
+  ['profiles', 'extra', "TEXT NOT NULL DEFAULT '{}'"],
+  ['perks', 'model_until', 'INTEGER NOT NULL DEFAULT 0'],
+  ['wallet_peeks', 'free', 'INTEGER NOT NULL DEFAULT 0'],
+  // แบบร่างการแก้ไขของบัดดี้ที่เผยแพร่แล้ว (ตัวจริงยังเหมือนเดิมจนกว่าจะกดเผยแพร่)
+  ['buddies', 'draft', "TEXT NOT NULL DEFAULT ''"],
+  // เวลาที่แอดมินตรวจผ่าน (0 = ยังไม่ผ่านการตรวจ ยังไม่ได้รางวัลครีเอเตอร์)
+  ['buddies', 'reviewed_at', 'INTEGER NOT NULL DEFAULT 0'],
+];
+
+// งานที่ทำครั้งเดียวต่อฐานข้อมูล (ไม่ใช่ทุกครั้งที่ Worker ตื่น)
+async function migrate(db) {
+  // เพิ่มเฉพาะคอลัมน์ที่ยังไม่มี (อ่านรายชื่อคอลัมน์ทุกตารางในคำขอเดียว)
+  const tables = [...new Set(ADDED_COLUMNS.map(([t]) => t))];
+  let missing = ADDED_COLUMNS;
+  try {
+    const info = await db.batch(tables.map((t) => db.prepare(`PRAGMA table_info(${t})`)));
+    const have = new Set(info.flatMap((r, i) => (r.results || []).map((c) => `${tables[i]}.${c.name}`)));
+    if (have.size) missing = ADDED_COLUMNS.filter(([t, c]) => !have.has(`${t}.${c}`));
+  } catch (e) {
+    console.error('table_info', e);
+  }
+  for (const [table, col, type] of missing) {
+    await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run().catch(() => {});
+  }
+  // เช็กว่าคอลัมน์มีครบจริง ถ้าขาด (เพิ่มไม่สำเร็จ) จะ error แล้วไม่บันทึกเวอร์ชัน รอบหน้าจะลองใหม่
+  await db.batch(tables.map((t) => db.prepare(
+    `SELECT ${ADDED_COLUMNS.filter(([x]) => x === t).map(([, c]) => c).join(', ')} FROM ${t} LIMIT 0`,
+  )));
+  await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
+  await removeDemoBuddies(db);
+  await backfillChatters(db);
+  await backfillReviewed(db);
+  await db.prepare("INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .bind(SCHEMA_VERSION).run();
+}
+
+// เตรียมฐานข้อมูลครั้งแรกที่ Worker ตื่น
+// Cloudflare แผนฟรีให้ Worker เรียกฐานข้อมูล + API ภายนอกรวมกันได้แค่ 50 ครั้งต่อคำขอ
+// จึงรวมทุกอย่างไว้ในคำขอเดียว (batch นับเป็น 1 ครั้ง) งานเพิ่มคอลัมน์ / ย้ายข้อมูลรันแค่ตอนเวอร์ชันเปลี่ยน
 export function ensureSchema(db) {
   if (!db) {
     const e = new Error('ยังไม่ได้เชื่อมฐานข้อมูล (D1 binding "DB")');
@@ -433,25 +482,12 @@ export function ensureSchema(db) {
   }
   if (!ready) {
     ready = (async () => {
-      await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
-      // เพิ่มคอลัมน์ให้ฐานข้อมูลเก่า (มีอยู่แล้วจะ error ซึ่งไม่เป็นไร) ยิงพร้อมกันเพื่อให้เปิดเว็บครั้งแรกเร็วขึ้น
-      await Promise.all([
-        'ALTER TABLE users ADD COLUMN google_sub TEXT',
-        "ALTER TABLE profiles ADD COLUMN public_name TEXT NOT NULL DEFAULT ''",
-        "ALTER TABLE buddies ADD COLUMN review_note TEXT NOT NULL DEFAULT ''",
-        "ALTER TABLE profiles ADD COLUMN avatar_id TEXT NOT NULL DEFAULT ''",
-        "ALTER TABLE profiles ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'",
-        'ALTER TABLE perks ADD COLUMN model_until INTEGER NOT NULL DEFAULT 0',
-        'ALTER TABLE wallet_peeks ADD COLUMN free INTEGER NOT NULL DEFAULT 0',
-        // แบบร่างการแก้ไขของบัดดี้ที่เผยแพร่แล้ว (ตัวจริงยังเหมือนเดิมจนกว่าจะกดเผยแพร่)
-        "ALTER TABLE buddies ADD COLUMN draft TEXT NOT NULL DEFAULT ''",
-        // เวลาที่แอดมินตรวจผ่าน (0 = ยังไม่ผ่านการตรวจ ยังไม่ได้รางวัลครีเอเตอร์)
-        'ALTER TABLE buddies ADD COLUMN reviewed_at INTEGER NOT NULL DEFAULT 0',
-      ].map((sql) => db.prepare(sql).run().catch(() => {})));
-      await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
-      await removeDemoBuddies(db);
-      await backfillChatters(db);
-      await backfillReviewed(db);
+      const out = await db.batch([
+        ...SCHEMA.map((sql) => db.prepare(sql)),
+        db.prepare("SELECT value FROM settings WHERE key = 'schema_version'"),
+      ]);
+      const version = out[out.length - 1]?.results?.[0]?.value;
+      if (version !== SCHEMA_VERSION) await migrate(db);
     })().catch((err) => {
       ready = null;
       throw err;
