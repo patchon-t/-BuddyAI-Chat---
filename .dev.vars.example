@@ -15,7 +15,8 @@ CUSTOM_MODEL=
 
 # เปลี่ยนโมเดลได้ เช่น
 # GEMINI_MODEL=gemini-2.5-flash
-# GROQ_MODEL=llama-3.3-70b-versatile
+# GROQ_MODEL=openai/gpt-oss-120b
+# CHAT_TEMPERATURE=0.7
 
 # เข้าสู่ระบบด้วย Google (ไม่ใส่ = ไม่มีปุ่ม Google)
 GOOGLE_CLIENT_ID=
