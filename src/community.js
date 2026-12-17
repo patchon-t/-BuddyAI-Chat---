@@ -427,7 +427,7 @@ export async function searchUsers(db, q) {
   return results.map((r) => ({ username: r.username, name: r.public_name || '', emoji: r.emoji || '🙂', avatarUrl: r.avatar_id ? `/api/images/${r.avatar_id}` : null, amazing: !!r.amazing }));
 }
 
-/* ---------- อันดับ ---------- */
+/* ---------- อันดับ (เฉพาะบัดดี้ที่ผ่านการตรวจ) ---------- */
 export async function leaderboard(db, loadBuddy) {
   const week = thaiWeek();
   const [weekly, creators, liked] = await Promise.all([
@@ -435,7 +435,7 @@ export async function leaderboard(db, loadBuddy) {
     db.prepare(`SELECT u.username, p.emoji, p.public_name, SUM(w.chats) AS chats, COUNT(*) AS buddies, EXISTS(SELECT 1 FROM perks pk WHERE pk.user_id = u.id AND pk.until > ?) AS amazing
                 FROM buddy_weekly w JOIN buddies b ON b.id = w.buddy_id JOIN users u ON u.id = b.creator_id
                 LEFT JOIN profiles p ON p.user_id = u.id
-                WHERE w.week = ? AND b.visibility = 'public' AND b.status = 'active'
+                WHERE w.week = ? AND b.visibility = 'public' AND b.status = 'active' AND b.reviewed_at > 0
                 GROUP BY b.creator_id ORDER BY chats DESC LIMIT 10`).bind(now(), week).all(),
     db.prepare('SELECT buddy_id, COUNT(*) AS n FROM buddy_likes GROUP BY buddy_id ORDER BY n DESC LIMIT 20').all(),
   ]);
@@ -443,7 +443,8 @@ export async function leaderboard(db, loadBuddy) {
     const out = [];
     for (const r of rows) {
       const b = await loadBuddy(r.buddy_id);
-      if (!b) continue;
+      // อันดับเป็นสิทธิพิเศษของบัดดี้ที่แอดมินตรวจผ่านแล้ว (บัดดี้ของระบบขึ้นได้เสมอ)
+      if (!b || (b.userMade && !b.reviewed)) continue;
       out.push({ id: b.id, name: b.name, emoji: b.emoji, creator: b.creator, creatorName: b.creatorName || '', userMade: !!b.userMade, [key]: r[key === 'likes' ? 'n' : key] });
       if (out.length >= 10) break;
     }

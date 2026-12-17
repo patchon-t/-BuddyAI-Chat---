@@ -414,6 +414,17 @@ async function backfillChatters(db) {
   ]);
 }
 
+// ครั้งแรกหลังเปลี่ยนมาให้แอดมินตรวจ: บัดดี้ที่ขึ้นลานอยู่แล้ว (ผ่านการตรวจแบบเดิมมาแล้ว) ถือว่าผ่านการตรวจ
+// ผู้ปั้นเดิมจะได้ไม่เสียรางวัลครีเอเตอร์ และคิวตรวจของแอดมินเริ่มจากบัดดี้ใหม่เท่านั้น (ทำครั้งเดียว)
+async function backfillReviewed(db) {
+  const done = await db.prepare("SELECT 1 FROM settings WHERE key = 'reviewed_backfilled'").first();
+  if (done) return;
+  await db.batch([
+    db.prepare("UPDATE buddies SET reviewed_at = updated_at WHERE reviewed_at = 0 AND visibility = 'public' AND status = 'active'"),
+    db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('reviewed_backfilled', '1')"),
+  ]);
+}
+
 export function ensureSchema(db) {
   if (!db) {
     const e = new Error('ยังไม่ได้เชื่อมฐานข้อมูล (D1 binding "DB")');
@@ -434,10 +445,13 @@ export function ensureSchema(db) {
         'ALTER TABLE wallet_peeks ADD COLUMN free INTEGER NOT NULL DEFAULT 0',
         // แบบร่างการแก้ไขของบัดดี้ที่เผยแพร่แล้ว (ตัวจริงยังเหมือนเดิมจนกว่าจะกดเผยแพร่)
         "ALTER TABLE buddies ADD COLUMN draft TEXT NOT NULL DEFAULT ''",
+        // เวลาที่แอดมินตรวจผ่าน (0 = ยังไม่ผ่านการตรวจ ยังไม่ได้รางวัลครีเอเตอร์)
+        'ALTER TABLE buddies ADD COLUMN reviewed_at INTEGER NOT NULL DEFAULT 0',
       ].map((sql) => db.prepare(sql).run().catch(() => {})));
       await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
       await removeDemoBuddies(db);
       await backfillChatters(db);
+      await backfillReviewed(db);
     })().catch((err) => {
       ready = null;
       throw err;

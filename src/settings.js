@@ -1,4 +1,4 @@
-// ค่าที่แอดมินปรับเองได้จากหน้าเว็บ (ไม่ต้อง deploy ใหม่): รางวัลครีเอเตอร์ เชิญเพื่อน และโมเดลพิเศษ
+// ค่าที่แอดมินปรับเองได้จากหน้าเว็บ (ไม่ต้อง deploy ใหม่): รางวัลครีเอเตอร์ เชิญเพื่อน โมเดลพิเศษ และการตรวจบัดดี้
 // เก็บเป็น JSON แถวเดียวในตาราง settings (key = 'rewards') ค่าที่ไม่ได้ตั้งใช้ค่าเริ่มต้นด้านล่าง
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
@@ -19,6 +19,8 @@ export const DEFAULT_SETTINGS = {
   specialCost: 3,
   // เติมเงินแพ็กไหนก็ได้ ได้ใช้โมเดลพิเศษฟรีอย่างน้อยกี่วัน (0 = ใช้ตามแพ็กเดิม)
   paidModelDays: 7,
+  // บัดดี้ที่ยังไม่ผ่านการตรวจของแอดมิน ขึ้นลานบัดดี้ให้คนอื่นคุยได้เลยไหม (1 = ได้, 0 = เห็นแค่ผู้ปั้นจนกว่าจะผ่าน)
+  unreviewedPublic: 1,
 };
 
 const LIMITS = {
@@ -28,6 +30,7 @@ const LIMITS = {
   inviteDailyMax: [0, 1000],
   specialCost: [0, 1000],
   paidModelDays: [0, 365],
+  unreviewedPublic: [0, 1],
 };
 
 let cache = null;
