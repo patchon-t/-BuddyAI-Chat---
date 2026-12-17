@@ -435,7 +435,14 @@
           <div id="admin-stats"></div>
           <div class="field-label" style="margin-top:16px"><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg>ตั้งค่ารางวัล <small>(ใช้ทันที ไม่ต้อง deploy)</small></div>
           <form id="rewards-admin-form" class="rewards-admin" autocomplete="off">
-            <label>รางวัลครีเอเตอร์ <small>คนคุย:เหรียญ คั่นด้วย , เช่น 100:50, 500:150</small><input class="input" name="creatorMilestones"></label>
+            <label>รางวัลต้อนรับครีเอเตอร์ (จ่ายครั้งเดียว) <small>คนคุย:เหรียญ คั่นด้วย , เช่น 50:50</small><input class="input" name="creatorBonuses"></label>
+            <label>อัตราปกติ: ทุก ๆ กี่คน (0 = ปิด)<input class="input" name="creatorRatePeople" type="number" min="0" max="100000"></label>
+            <label>อัตราปกติ: ได้กี่เหรียญ <small>(3 คน : 1 เหรียญ = 300 คนได้ 100 เหรียญ)</small><input class="input" name="creatorRateCoins" type="number" min="0" max="100000"></label>
+            <label>โปรช่วงแรก: คนใหม่ 1 คนได้กี่เหรียญ (0 = ปิดโปร)<input class="input" name="creatorPromoCoins" type="number" min="0" max="1000"></label>
+            <label>โปรเริ่มวันที่ <small>(เว้นว่าง = วันที่แคมเปญเปิดใช้)</small><input class="input" name="creatorPromoStart" type="date"></label>
+            <label>โปรยาวกี่วัน<input class="input" name="creatorPromoDays" type="number" min="0" max="365"></label>
+            <label>จ่ายรางวัลครีเอเตอร์เข้ากระเป๋าเมื่อสะสมครบ (เหรียญ)<input class="input" name="creatorPayoutMin" type="number" min="1" max="10000"></label>
+            <p class="muted small-note" id="creator-promo-note"></p>
             <label>เชิญเพื่อน ได้คนละ (เหรียญ, 0 = ปิด)<input class="input" name="inviteReward" type="number" min="0" max="10000"></label>
             <label>คนเชิญได้เหรียญเมื่อเพื่อนคุยครบ (ข้อความ)<input class="input" name="inviteActiveMessages" type="number" min="0" max="500"></label>
             <label>ใส่รหัสเชิญได้ภายใน (วันหลังสมัคร)<input class="input" name="inviteWindowDays" type="number" min="1" max="365"></label>

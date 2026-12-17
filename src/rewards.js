@@ -11,55 +11,149 @@ export const REDEEM_FAILS_PER_DAY = 10;
 
 export const normCode = (v) => String(v || '').trim().toUpperCase().replace(/\s+/g, '');
 
-/* ---------- รางวัลครีเอเตอร์ ---------- */
+/* ---------- รางวัลครีเอเตอร์ (แคมเปญ) ---------- */
 
-// นับคนคุย 1 คนต่อบัดดี้ (นับเมื่อส่งข้อความแรก ไม่นับผู้ปั้นเอง และบัญชีในเครื่องเดียวกับผู้ปั้น)
-// ครบขั้นไหน จ่ายเหรียญให้ผู้ปั้นขั้นละครั้ง เฉพาะบัดดี้ที่เผยแพร่อยู่และแอดมินตรวจผ่านแล้ว
-// (คนที่คุยก่อนผ่านการตรวจยังนับอยู่ พอแอดมินอนุมัติ จ่ายขั้นที่ครบแล้วทันที)
+// "คน" = คนที่เปิดแชทใหม่คุยกับบัดดี้ (นับเมื่อส่งข้อความแรก คนละครั้งต่อบัดดี้ ไม่นับผู้ปั้นเอง
+// และบัญชีในเครื่องเดียวกับผู้ปั้น) ผู้ปั้นได้ 3 ส่วน (ค่าทั้งหมดปรับได้ใน src/settings.js / แผงแอดมิน):
+//   1. รางวัลต้อนรับ: มีคนคุยครบ 50 คน ได้ 50 เหรียญ (ครั้งเดียว)
+//   2. อัตราปกติ: 3 คน = 1 เหรียญ (300 คน = 100 เหรียญ)
+//   3. โปรช่วงแรก: คนที่เข้ามาในช่วงโปร นับคนละ 1 เหรียญ (แทนอัตราปกติ ไม่ได้ซ้อนกัน)
+// จ่ายเฉพาะบัดดี้ที่เผยแพร่อยู่และแอดมินตรวจผ่านแล้ว (คนที่คุยก่อนผ่านการตรวจยังนับ พออนุมัติจ่ายที่ค้างทันที)
+// ตัวนับเก็บใน creator_earnings แถวเดียวต่อบัดดี้ จะได้ไม่ต้องนับ buddy_chatters ทั้งหมดทุกข้อความ
+
+let campaignStart = 0;
+const hasEarnings = new Set(); // บัดดี้ที่รู้แล้วว่ามีแถว creator_earnings (ลดการอ่านฐานข้อมูล)
+
+// วันเริ่มแคมเปญ: บันทึกครั้งแรกที่โค้ดนี้ทำงาน (ใช้เป็นวันเริ่มโปร ถ้าแอดมินไม่ได้ตั้งวันเอง)
+async function getCampaignStart(db) {
+  if (campaignStart) return campaignStart;
+  await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('creator_campaign_start', ?)").bind(String(now())).run();
+  const row = await db.prepare("SELECT value FROM settings WHERE key = 'creator_campaign_start'").first();
+  campaignStart = Number(row?.value) || now();
+  return campaignStart;
+}
+
+export async function creatorPromoWindow(db, s) {
+  const start = s.creatorPromoStart || (await getCampaignStart(db));
+  return { start, end: start + s.creatorPromoDays * DAY, coins: s.creatorPromoCoins };
+}
+
+const inPromo = (w, t) => w.coins > 0 && t >= w.start && t < w.end;
+
+// สร้างแถวตัวนับของบัดดี้ครั้งแรก: นับคนที่เคยคุยอยู่แล้ว และนับเหรียญที่จ่ายจากขั้นรางวัลแบบเดิมเป็น "จ่ายแล้ว"
+// (มีแถวอยู่แล้ว เงื่อนไข NOT EXISTS ทำให้ไม่นับซ้ำ)
+function initEarningsStmt(db, buddyId, creatorId, w) {
+  return db
+    .prepare(`INSERT OR IGNORE INTO creator_earnings (buddy_id, creator_id, people, promo_people, paid_coins, bonus_level, updated_at)
+              SELECT ?, ?, COUNT(*), COUNT(CASE WHEN created_at >= ? AND created_at < ? THEN 1 END),
+                (SELECT COALESCE(SUM(coins), 0) FROM creator_rewards WHERE buddy_id = ?),
+                (SELECT COALESCE(MAX(milestone), 0) FROM creator_rewards WHERE buddy_id = ?), ?
+              FROM buddy_chatters WHERE buddy_id = ? AND NOT EXISTS (SELECT 1 FROM creator_earnings WHERE buddy_id = ?)`)
+    .bind(buddyId, creatorId, w.coins > 0 ? w.start : 0, w.coins > 0 ? w.end : 0, buddyId, buddyId, now(), buddyId, buddyId);
+}
+
+async function knowsEarnings(db, buddyId) {
+  if (hasEarnings.has(buddyId)) return true;
+  const row = await db.prepare('SELECT 1 FROM creator_earnings WHERE buddy_id = ?').bind(buddyId).first();
+  if (row) hasEarnings.add(buddyId);
+  return !!row;
+}
+
+async function ensureEarnings(db, buddy, w) {
+  if (await knowsEarnings(db, buddy.id)) return;
+  await initEarningsStmt(db, buddy.id, buddy.creatorId, w).run();
+  hasEarnings.add(buddy.id);
+}
+
 export async function recordChatter(db, buddy, userId, deviceIds) {
   if (!buddy?.userMade || !buddy.creatorId || buddy.creatorId === userId) return null;
   if (deviceIds?.has(buddy.creatorId)) return null;
-  const r = await db
+  const insert = db
     .prepare('INSERT OR IGNORE INTO buddy_chatters (buddy_id, user_id, created_at) VALUES (?, ?, ?)')
-    .bind(buddy.id, userId, now())
+    .bind(buddy.id, userId, now());
+  let r;
+  if (await knowsEarnings(db, buddy.id)) {
+    r = await insert.run();
+  } else {
+    // สร้างตัวนับพร้อมกับบันทึกคนนี้ในธุรกรรมเดียว: ตัวนับนับเฉพาะคนก่อนหน้า แล้วค่อยบวกคนนี้ด้านล่าง
+    const w = await creatorPromoWindow(db, await getSettings(db));
+    r = (await db.batch([initEarningsStmt(db, buddy.id, buddy.creatorId, w), insert]))[1];
+    hasEarnings.add(buddy.id);
+  }
+  if (!r.meta?.changes) return null;
+  const s = await getSettings(db);
+  const t = now();
+  const promo = inPromo(await creatorPromoWindow(db, s), t) ? 1 : 0;
+  await db
+    .prepare('UPDATE creator_earnings SET people = people + 1, promo_people = promo_people + ?, updated_at = ? WHERE buddy_id = ?')
+    .bind(promo, t, buddy.id)
+    .run();
+  return payCreatorRewards(db, buddy);
+}
+
+// เหรียญทั้งหมดที่บัดดี้ตัวนี้ควรได้ตามตัวนับตอนนี้
+export function creatorEntitlement(s, e) {
+  const people = e?.people || 0;
+  const promoPeople = Math.min(e?.promo_people || 0, people);
+  const bonusTiers = s.creatorBonuses.filter((m) => people >= m.people);
+  const bonus = bonusTiers.reduce((sum, m) => sum + m.coins, 0);
+  const rate = s.creatorRatePeople > 0 ? Math.floor(((people - promoPeople) * s.creatorRateCoins) / s.creatorRatePeople) : 0;
+  const promo = promoPeople * s.creatorPromoCoins;
+  return { people, promoPeople, bonus, rate, promo, total: bonus + rate + promo, bonusLevel: bonusTiers.at(-1)?.people || 0 };
+}
+
+// จ่ายส่วนที่ยังค้าง (force = จ่ายแม้ยังไม่ถึงยอดขั้นต่ำ เช่น ตอนแอดมินอนุมัติ)
+export async function payCreatorRewards(db, buddy, { force = false } = {}) {
+  if (!buddy?.userMade || buddy.visibility !== 'public' || buddy.status !== 'active' || !buddy.reviewed) return null;
+  const s = await getSettings(db);
+  await ensureEarnings(db, buddy, await creatorPromoWindow(db, s));
+  const e = await db.prepare('SELECT * FROM creator_earnings WHERE buddy_id = ?').bind(buddy.id).first();
+  if (!e) return null;
+  const ent = creatorEntitlement(s, e);
+  const owed = ent.total - e.paid_coins;
+  const welcome = ent.bonusLevel > e.bonus_level;
+  if (owed < 1 || (!force && !welcome && owed < s.creatorPayoutMin)) return null;
+  // จ่ายแบบกันชนกัน: ถ้ามีคำขออื่นจ่ายไปก่อน (paid_coins เปลี่ยน) ไม่จ่ายซ้ำ
+  const r = await db
+    .prepare('UPDATE creator_earnings SET paid_coins = paid_coins + ?, bonus_level = MAX(bonus_level, ?), updated_at = ? WHERE buddy_id = ? AND paid_coins = ?')
+    .bind(owed, ent.bonusLevel, now(), buddy.id, e.paid_coins)
     .run();
   if (!r.meta?.changes) return null;
-  return payCreatorMilestones(db, buddy);
+  const why = welcome ? `รางวัลต้อนรับครีเอเตอร์: ${buddy.name} มีคนคุยครบ ${ent.bonusLevel.toLocaleString()} คน` : `รางวัลครีเอเตอร์: ${buddy.name} มีคนคุย ${ent.people.toLocaleString()} คน`;
+  await addCoins(db, buddy.creatorId, owed, why.slice(0, 120));
+  return [{ people: ent.people, coins: owed, welcome }];
 }
 
-export async function chatterCounts(db, ids) {
+// ตัวนับของบัดดี้ของผู้ปั้น (แสดงในการ์ด Buddy Lab) สร้างแถวให้บัดดี้ที่ยังไม่มี
+export async function creatorStats(db, ids, creatorId) {
   const made = ids.filter((id) => id.startsWith('b_'));
   if (!made.length) return {};
-  const { results } = await db
-    .prepare(`SELECT buddy_id, COUNT(*) AS n FROM buddy_chatters WHERE buddy_id IN (${made.map(() => '?').join(',')}) GROUP BY buddy_id`)
-    .bind(...made)
-    .all();
-  return Object.fromEntries(results.map((r) => [r.buddy_id, r.n]));
-}
-
-export async function payCreatorMilestones(db, buddy) {
-  if (!buddy?.userMade || buddy.visibility !== 'public' || buddy.status !== 'active' || !buddy.reviewed) return null;
-  const { creatorMilestones } = await getSettings(db);
-  const row = await db.prepare('SELECT COUNT(*) AS n FROM buddy_chatters WHERE buddy_id = ?').bind(buddy.id).first();
-  const people = row?.n || 0;
-  const paid = [];
-  for (const m of creatorMilestones) {
-    if (people < m.people) break;
-    const r = await db
-      .prepare('INSERT OR IGNORE INTO creator_rewards (buddy_id, milestone, creator_id, coins, created_at) VALUES (?, ?, ?, ?, ?)')
-      .bind(buddy.id, m.people, buddy.creatorId, m.coins, now())
-      .run();
-    if (!r.meta?.changes) continue;
-    await addCoins(db, buddy.creatorId, m.coins, `รางวัลครีเอเตอร์: ${buddy.name} มีคนคุยครบ ${m.people.toLocaleString()} คน`.slice(0, 120));
-    paid.push(m);
+  const s = await getSettings(db);
+  const w = await creatorPromoWindow(db, s);
+  const marks = made.map(() => '?').join(',');
+  let { results } = await db.prepare(`SELECT * FROM creator_earnings WHERE buddy_id IN (${marks})`).bind(...made).all();
+  const missing = made.filter((id) => !results.some((r) => r.buddy_id === id));
+  if (missing.length) {
+    await db.batch(missing.map((id) => initEarningsStmt(db, id, creatorId, w)));
+    ({ results } = await db.prepare(`SELECT * FROM creator_earnings WHERE buddy_id IN (${marks})`).bind(...made).all());
   }
-  return paid.length ? paid : null;
+  return Object.fromEntries(results.map((r) => { hasEarnings.add(r.buddy_id); return [r.buddy_id, r]; }));
 }
 
-// ขั้นถัดไปของบัดดี้ตัวนี้ (แสดงในการ์ด Buddy Lab ของผู้ปั้น)
-export function nextCreatorReward(settings, people) {
-  const next = settings.creatorMilestones.find((m) => m.people > people);
-  return next ? { people: next.people, coins: next.coins, left: next.people - people } : null;
+// สิ่งที่ผู้ปั้นเห็นในการ์ด: คนคุย ได้แล้ว ค้างจ่าย รางวัลต้อนรับขั้นถัดไป และโปรที่กำลังเปิด
+export function creatorRewardView(s, w, e) {
+  const ent = creatorEntitlement(s, e);
+  const next = s.creatorBonuses.find((m) => m.people > ent.people);
+  const t = now();
+  return {
+    people: ent.people,
+    earned: e?.paid_coins || 0,
+    pending: Math.max(0, ent.total - (e?.paid_coins || 0)),
+    payoutMin: s.creatorPayoutMin,
+    nextBonus: next ? { people: next.people, coins: next.coins, left: next.people - ent.people } : null,
+    rate: s.creatorRatePeople > 0 && s.creatorRateCoins > 0 ? { people: s.creatorRatePeople, coins: s.creatorRateCoins } : null,
+    promo: inPromo(w, t) ? { coins: w.coins, until: w.end } : null,
+  };
 }
 
 /* ---------- เชิญเพื่อน ---------- */

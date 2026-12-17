@@ -33,7 +33,7 @@ import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePr
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
 import { addAccount, cookiesForLogin, deviceUserIds, jsonWithCookies, listAccounts, logoutCookies, removeAccount, switchAccount } from './accounts.js';
 import {
-  chatterCounts, checkInviteActivity, createGiftCode, deleteGiftCode, inviteInfo, listGiftCodes, nextCreatorReward, payCreatorMilestones, recordChatter,
+  checkInviteActivity, createGiftCode, creatorPromoWindow, creatorRewardView, creatorStats, deleteGiftCode, inviteInfo, listGiftCodes, payCreatorRewards, recordChatter,
   redeemCode, setGiftCodeActive,
 } from './rewards.js';
 import { getSettings, saveSettings } from './settings.js';
@@ -153,16 +153,17 @@ async function handleApi(request, env, url) {
   if (path === '/api/buddies' && method === 'GET') {
     const buddies = await listBuddies(db, env, user);
     const ids = buddies.map((b) => b.id);
-    const mineIds = buddies.filter((b) => b.mine).map((b) => b.id);
-    const [counts, bonds, likes, ratings, myLikes, people, settings] = await Promise.all([
+    const mineIds = buddies.filter((b) => b.mine && b.userMade).map((b) => b.id);
+    const [counts, bonds, likes, ratings, myLikes, earnings, settings] = await Promise.all([
       getChatCounts(db, ids), user ? getBonds(db, user.id) : {}, getLikeCounts(db, ids), getRatings(db, ids), getMyLikes(db, user?.id),
-      chatterCounts(db, mineIds), getSettings(db),
+      user ? creatorStats(db, mineIds, user.id) : {}, getSettings(db),
     ]);
+    const promoWindow = mineIds.length ? await creatorPromoWindow(db, settings) : null;
     return json({
       buddies: buddies.map((b) => {
         const chats = counts[b.id] || 0;
-        // ผู้ปั้นเห็นจำนวนคนที่คุยกับบัดดี้ตัวเอง และรางวัลครีเอเตอร์ขั้นถัดไป
-        const creator = b.mine && b.userMade ? { people: people[b.id] || 0, nextReward: nextCreatorReward(settings, people[b.id] || 0) } : {};
+        // ผู้ปั้นเห็นจำนวนคนที่คุยกับบัดดี้ตัวเอง และรางวัลครีเอเตอร์ (ได้แล้ว ค้างจ่าย ขั้นถัดไป โปร)
+        const creator = b.mine && b.userMade ? { creatorReward: creatorRewardView(settings, promoWindow, earnings[b.id]) } : {};
         return {
           ...b, chats, badge: badgeFor(chats), next: b.mine ? nextBadge(chats) : undefined, bond: user ? bonds[b.id] || bondView(0) : undefined,
           likes: likes[b.id] || 0, liked: myLikes.has(b.id), rating: ratings[b.id] || null, ...creator,
@@ -549,8 +550,8 @@ async function handleApi(request, env, url) {
   // แอดมินตั้งค่ารางวัล (ครีเอเตอร์ เชิญเพื่อน โมเดลพิเศษ) และบัตรของขวัญ
   if (path === '/api/admin/rewards') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
-    if (method === 'GET') return json({ settings: await getSettings(db), premiumModel: premiumConfigured(env) });
-    if (method === 'PUT') return json({ settings: await saveSettings(db, await readJson(request)), premiumModel: premiumConfigured(env) });
+    const settings = method === 'PUT' ? await saveSettings(db, await readJson(request)) : await getSettings(db);
+    if (method === 'GET' || method === 'PUT') return json({ settings, premiumModel: premiumConfigured(env), creatorPromo: await creatorPromoWindow(db, settings) });
   }
   if (path === '/api/admin/gift-codes') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
@@ -612,7 +613,7 @@ async function handleApi(request, env, url) {
     await setBuddyStatus(db, statusMatch[1], body.status, body.note);
     // อนุมัติแล้ว: จ่ายรางวัลครีเอเตอร์ขั้นที่มีคนคุยครบไปแล้วระหว่างรอตรวจ
     const paid = body.status === 'active'
-      ? await payCreatorMilestones(db, await loadBuddyRow(db, statusMatch[1])).catch((e) => { console.error('creator reward', e); return null; })
+      ? await payCreatorRewards(db, await loadBuddyRow(db, statusMatch[1]), { force: true }).catch((e) => { console.error('creator reward', e); return null; })
       : null;
     return json({ ok: true, paid: paid || [] });
   }
