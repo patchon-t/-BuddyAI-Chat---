@@ -14,7 +14,8 @@ export const normCode = (v) => String(v || '').trim().toUpperCase().replace(/\s+
 /* ---------- รางวัลครีเอเตอร์ ---------- */
 
 // นับคนคุย 1 คนต่อบัดดี้ (นับเมื่อส่งข้อความแรก ไม่นับผู้ปั้นเอง และบัญชีในเครื่องเดียวกับผู้ปั้น)
-// ครบขั้นไหน จ่ายเหรียญให้ผู้ปั้นขั้นละครั้ง เฉพาะบัดดี้ที่เผยแพร่อยู่
+// ครบขั้นไหน จ่ายเหรียญให้ผู้ปั้นขั้นละครั้ง เฉพาะบัดดี้ที่เผยแพร่อยู่และแอดมินตรวจผ่านแล้ว
+// (คนที่คุยก่อนผ่านการตรวจยังนับอยู่ พอแอดมินอนุมัติ จ่ายขั้นที่ครบแล้วทันที)
 export async function recordChatter(db, buddy, userId, deviceIds) {
   if (!buddy?.userMade || !buddy.creatorId || buddy.creatorId === userId) return null;
   if (deviceIds?.has(buddy.creatorId)) return null;
@@ -36,8 +37,8 @@ export async function chatterCounts(db, ids) {
   return Object.fromEntries(results.map((r) => [r.buddy_id, r.n]));
 }
 
-async function payCreatorMilestones(db, buddy) {
-  if (buddy.visibility !== 'public' || buddy.status !== 'active') return null;
+export async function payCreatorMilestones(db, buddy) {
+  if (!buddy?.userMade || buddy.visibility !== 'public' || buddy.status !== 'active' || !buddy.reviewed) return null;
   const { creatorMilestones } = await getSettings(db);
   const row = await db.prepare('SELECT COUNT(*) AS n FROM buddy_chatters WHERE buddy_id = ?').bind(buddy.id).first();
   const people = row?.n || 0;

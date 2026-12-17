@@ -269,19 +269,10 @@
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-globe"/></svg>การเผยแพร่</div>
           <div class="level-options">
             <label class="level-opt"><input type="radio" name="visibility" value="private" checked><span><b><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>ส่วนตัว</b><span class="d">เห็นและคุยได้เฉพาะคุณ</span></span></label>
-            <label class="level-opt"><input type="radio" name="visibility" value="public"><span><b><svg class="ico" aria-hidden="true"><use href="#i-globe"/></svg>สาธารณะ</b><span class="d">ขึ้นลานบัดดี้ให้ทุกคนคุยได้ (AI จะตรวจเนื้อหาก่อน)</span></span></label>
+            <label class="level-opt"><input type="radio" name="visibility" value="public"><span><b><svg class="ico" aria-hidden="true"><use href="#i-globe"/></svg>สาธารณะ</b><span class="d">ขึ้นลานบัดดี้ให้ทุกคนคุยได้ แอดมินจะตรวจภายหลัง (ผ่านการตรวจแล้วถึงรับรางวัลครีเอเตอร์)</span></span></label>
           </div>
         </div>
         <p class="form-error" id="lab-error" hidden></p>
-        <div class="review-choice" id="lab-review" hidden>
-          <b><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg>ยังไม่ได้เผยแพร่</b>
-          <p id="lab-review-msg"></p>
-          <p class="muted">AI อาจตรวจผิดได้ ถ้าคิดว่าบัดดี้ไม่ผิดกฎ ส่งให้แอดมินตรวจได้ ระหว่างรอ บัดดี้จะเห็นแค่คุณ</p>
-          <div class="row-btns">
-            <button class="btn btn-primary" id="lab-review-send" type="button">ตรวจสอบโดยคน</button>
-            <button class="btn btn-ghost" id="lab-review-edit" type="button">แก้ไขข้อมูล</button>
-          </div>
-        </div>
         <div class="lab-actions">
           <button class="btn btn-ghost" id="lab-draft" type="button"><svg class="ico" aria-hidden="true"><use href="#i-save"/></svg>บันทึกแบบร่าง</button>
           <button class="btn btn-primary" id="lab-save" type="submit">บันทึกบัดดี้</button>
@@ -447,6 +438,7 @@
             <label>คนเชิญได้รางวัลสูงสุดต่อวัน (คน, 0 = ไม่จำกัด)<input class="input" name="inviteDailyMax" type="number" min="0" max="1000"></label>
             <label>โมเดลพิเศษ ใช้เหรียญต่อคำตอบ (0 = เฉพาะคนเติมเงิน)<input class="input" name="specialCost" type="number" min="0" max="1000"></label>
             <label>เติมเงินแพ็กไหนก็ได้ ได้โมเดลพิเศษอย่างน้อย (วัน)<input class="input" name="paidModelDays" type="number" min="0" max="365"></label>
+            <label>บัดดี้ที่ยังไม่ผ่านการตรวจ<select class="input" name="unreviewedPublic"><option value="1">ขึ้นลานบัดดี้ได้เลย แล้วแอดมินตรวจทีหลัง</option><option value="0">เห็นแค่ผู้ปั้น จนกว่าแอดมินจะอนุมัติ</option></select></label>
             <p class="muted small-note" id="rewards-admin-note"></p>
             <button class="btn btn-primary" type="submit">บันทึกการตั้งค่ารางวัล</button>
           </form>
@@ -506,7 +498,7 @@
         <div class="panel" id="reports-panel" hidden>
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-bug"/></svg>รายงานปัญหาจากผู้ใช้ <span id="bug-count"></span></div>
           <div id="bug-list"></div>
-          <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-flask"/></svg>บัดดี้รอตรวจ <span id="pending-count"></span> <small>(AI ไม่ให้ผ่าน ผู้ปั้นขอให้คนตรวจ)</small></div>
+          <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-flask"/></svg>บัดดี้รอตรวจ <span id="pending-count"></span> <small>(บัดดี้สาธารณะที่ยังไม่ผ่านการตรวจ · ผ่านแล้วผู้ปั้นถึงได้รางวัลครีเอเตอร์และขึ้นอันดับ)</small></div>
           <div id="pending-list"></div>
           <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg>บัดดี้ที่ถูกรายงาน <small>(เฉพาะผู้พัฒนา · ครบ 5 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
           <div id="reports-list"></div>

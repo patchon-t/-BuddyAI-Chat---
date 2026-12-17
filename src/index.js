@@ -2,7 +2,7 @@ import { BUDDIES, findBuddy } from './buddies.js';
 import {
   createBuddy, deleteBuddy, getBuddy, getEditable, listBuddies, listReports, publicBuddy, reportBuddy,
   saveImage, serveImage, setBuddyStatus, updateBuddy,
-  listPendingBuddies, discardDraft, MAX_SIDE_CHARACTERS,
+  listPendingBuddies, discardDraft, loadBuddyRow, MAX_SIDE_CHARACTERS,
 } from './lab.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, REGEN_STYLES } from './prompt.js';
 import { activeModel, chatWithFallback, configuredProviders, estimateTokens } from './providers.js';
@@ -33,7 +33,7 @@ import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePr
 import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
 import { addAccount, cookiesForLogin, deviceUserIds, jsonWithCookies, listAccounts, logoutCookies, removeAccount, switchAccount } from './accounts.js';
 import {
-  chatterCounts, checkInviteActivity, createGiftCode, deleteGiftCode, inviteInfo, listGiftCodes, nextCreatorReward, recordChatter,
+  chatterCounts, checkInviteActivity, createGiftCode, deleteGiftCode, inviteInfo, listGiftCodes, nextCreatorReward, payCreatorMilestones, recordChatter,
   redeemCode, setGiftCodeActive,
 } from './rewards.js';
 import { getSettings, saveSettings } from './settings.js';
@@ -610,7 +610,11 @@ async function handleApi(request, env, url) {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
     const body = await readJson(request);
     await setBuddyStatus(db, statusMatch[1], body.status, body.note);
-    return json({ ok: true });
+    // อนุมัติแล้ว: จ่ายรางวัลครีเอเตอร์ขั้นที่มีคนคุยครบไปแล้วระหว่างรอตรวจ
+    const paid = body.status === 'active'
+      ? await payCreatorMilestones(db, await loadBuddyRow(db, statusMatch[1])).catch((e) => { console.error('creator reward', e); return null; })
+      : null;
+    return json({ ok: true, paid: paid || [] });
   }
 
   // ---------- System Prompt (ผู้พัฒนา / ผู้สร้างบัดดี้) ----------

@@ -433,6 +433,7 @@ function cardBadge(b) {
   if (b.mine && b.hasDraft) return `<span class="badge">${ic('pen')}มีแบบร่าง</span>`;
   if (b.status === 'hidden') return `<span class="badge">${ic('eye-off')}ถูกซ่อน</span>`;
   if (b.mine && b.status === 'pending') return `<span class="badge">${ic('clock')}รอแอดมินตรวจ</span>`;
+  if (b.mine && b.visibility === 'public' && b.status === 'active' && !b.reviewed) return `<span class="badge">${ic('clock')}รอตรวจ</span>`;
   if (b.mine && b.status === 'rejected') return `<span class="badge">${ic('eye-off')}ไม่ผ่านการตรวจ</span>`;
   if (b.mine && b.visibility !== 'public') return `<span class="badge">${ic('lock')}ส่วนตัว</span>`;
   if (b.mine) return `<span class="badge">${ic('flask')}ของฉัน</span>`;
@@ -1745,7 +1746,6 @@ async function openEditor(id = null, { full = false } = {}) {
   labSides = [];
   setDraftNote(null);
   $('#lab-error').hidden = true;
-  $('#lab-review').hidden = true;
   $('#editor-title').textContent = id ? 'แก้ไขบัดดี้' : 'ปั้นบัดดี้ใหม่';
   $('#lab-delete').hidden = !id;
   if (id) {
@@ -1764,7 +1764,7 @@ async function openEditor(id = null, { full = false } = {}) {
       labSides = (d.sideCharacters || []).map((c) => ({ ...c }));
       setDraftNote(d);
       if (d.status === 'hidden') showLabError('บัดดี้ตัวนี้ถูกซ่อนเพราะมีคนรายงาน ผู้พัฒนาจะตรวจสอบ');
-      if (d.status === 'pending') showLabError(`รอแอดมินตรวจอยู่ ยังไม่ขึ้นลานบัดดี้ (AI แจ้งว่า: ${d.reviewNote || '-'}) ถ้าแก้แล้วบันทึกใหม่ AI จะตรวจอีกรอบ`);
+      if (d.status === 'pending') showLabError(`รอแอดมินตรวจอยู่ ยังไม่ขึ้นลานบัดดี้ (${d.reviewNote || 'รอตรวจ'})`);
       if (d.status === 'rejected') showLabError(`${d.reviewNote || 'แอดมินไม่อนุมัติ'} — แก้ไขข้อมูลแล้วบันทึกใหม่ได้`);
     } catch (e) {
       return toast(e.message);
@@ -1842,20 +1842,12 @@ function showLabError(msg) {
   $('#lab-error').hidden = false;
 }
 
-// AI ไม่ให้ผ่าน: เลือกได้ว่าจะส่งให้แอดมินตรวจ หรือกลับไปแก้ข้อมูล
-function showReviewChoice(msg) {
-  const box = $('#lab-review');
-  $('#lab-review-msg').textContent = msg;
-  box.hidden = false;
-  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-}
-
 function saveBuddy(e) {
   e.preventDefault();
-  return submitBuddy(false);
+  return submitBuddy();
 }
 
-async function submitBuddy(requestReview, { draft = false, fromWizard = false } = {}) {
+async function submitBuddy({ draft = false, fromWizard = false } = {}) {
   const f = $('#lab-form');
   const v = (k) => f.elements[k].value;
   const body = {
@@ -1869,23 +1861,21 @@ async function submitBuddy(requestReview, { draft = false, fromWizard = false } 
     gallery: labImages.map((g) => ({ image: g.image, caption: g.caption })),
     sideCharacters: labSides.map((c) => ({ name: (c.name || '').trim(), relation: (c.relation || '').trim(), detail: (c.detail || '').trim(), age: c.age === '' || c.age == null ? null : Number(c.age) }))
       .filter((c) => c.name || c.relation || c.detail),
-    requestReview,
     draft,
   };
   if (draft) return saveLabDraft(body, fromWizard);
   const btn = $('#lab-save');
   btn.disabled = true;
-  $('#lab-review-send').disabled = true;
-  btn.textContent = requestReview ? '⏳ กำลังส่งให้แอดมิน…' : body.visibility === 'public' ? '⏳ กำลังตรวจเนื้อหาและบันทึก…' : '⏳ กำลังบันทึก…';
+  btn.textContent = body.visibility === 'public' ? '⏳ กำลังเผยแพร่…' : '⏳ กำลังบันทึก…';
   $('#lab-error').hidden = true;
-  $('#lab-review').hidden = true;
   try {
     const { buddy, status } = editing
       ? await api(`/api/lab/buddies/${editing}`, { method: 'PUT', body })
       : await api('/api/lab/buddies', { method: 'POST', body });
     await refreshBuddies();
-    toast(status === 'pending' ? `ส่ง ${buddy.name} ให้แอดมินตรวจแล้ว ระหว่างรอจะเห็นแค่คุณ`
+    toast(status === 'pending' ? `บันทึก ${buddy.name} แล้ว รอแอดมินตรวจก่อนขึ้นลานบัดดี้ ระหว่างรอคุยเองได้`
       : status === 'hidden' ? `บันทึก ${buddy.name} แล้ว (ยังถูกซ่อนอยู่จนกว่าผู้พัฒนาจะตรวจ)`
+      : body.visibility === 'public' && !buddy.reviewed ? `เผยแพร่ ${buddy.name} แล้ว แอดมินจะตรวจอีกที ผ่านแล้วถึงนับรางวัลครีเอเตอร์`
       : body.visibility === 'public' ? `เผยแพร่ ${buddy.name} แล้ว` : `บันทึก ${buddy.name} แล้ว`);
     wiz = null;
     show('lab');
@@ -1893,21 +1883,18 @@ async function submitBuddy(requestReview, { draft = false, fromWizard = false } 
     else openBuddy(buddy.id);
   } catch (err) {
     if (currentView === 'wizard') show('editor');
-    if (err.code === 'needs_review') showReviewChoice(err.message);
-    else showLabError(err.message);
+    showLabError(err.message);
   } finally {
     btn.disabled = false;
-    $('#lab-review-send').disabled = false;
     btn.textContent = 'บันทึกบัดดี้';
   }
 }
 
-// บันทึกแบบร่าง: ไม่ต้องกรอกครบ ไม่ผ่าน AI ตรวจ และไม่ขึ้นลานบัดดี้ (บัดดี้ที่เผยแพร่แล้ว คนอื่นยังคุยกับเวอร์ชันเดิม)
+// บันทึกแบบร่าง: ไม่ต้องกรอกครบ และไม่ขึ้นลานบัดดี้ (บัดดี้ที่เผยแพร่แล้ว คนอื่นยังคุยกับเวอร์ชันเดิม)
 async function saveLabDraft(body, fromWizard) {
   const btn = $('#lab-draft');
   btn.disabled = true;
   $('#lab-error').hidden = true;
-  $('#lab-review').hidden = true;
   try {
     const { buddy, status } = editing
       ? await api(`/api/lab/buddies/${editing}`, { method: 'PUT', body })
@@ -1951,7 +1938,7 @@ async function reportBuddy(id) {
   }
 }
 
-/* ---------- บัดดี้รอแอดมินตรวจ (AI ไม่ให้ผ่าน) ---------- */
+/* ---------- คิวตรวจบัดดี้ (แอดมิน) ---------- */
 function renderPendingBuddies(list) {
   $('#pending-count').textContent = list.length ? `(${list.length})` : '';
   const field = (label, v) => (v ? `<div class="pend-field"><b>${label}</b><p>${esc(v)}</p></div>` : '');
@@ -1961,7 +1948,7 @@ function renderPendingBuddies(list) {
           ${b.avatarUrl ? `<img src="${b.avatarUrl}" alt="">` : `<span class="pend-emoji">${esc(b.emoji || '')}</span>`}
           <span><b>${esc(b.name)}</b> โดย @${esc(b.creator || '?')}<br><small class="muted">${esc(b.gender)} · ${esc(String(b.age))} ปี · ${esc(b.job)}</small></span>
         </div>
-        <div class="why">AI ไม่ให้ผ่านเพราะ: ${esc(b.note || '-')}</div>
+        <div class="why">${b.status === 'pending' ? `พักไว้ ยังไม่ขึ้นลาน: ${esc(b.note || '-')}` : 'ขึ้นลานบัดดี้อยู่ ยังไม่ผ่านการตรวจ'} · คนคุย ${b.people.toLocaleString()} คน</div>
         <details><summary>อ่านข้อมูลบัดดี้ทั้งหมด</summary>
           ${field('คำโปรย', b.tagline)}${field('แท็ก', b.tags.join(' '))}${field('ข้อมูลที่ทุกคนเห็น', b.publicInfo)}
           ${field('นิสัยและเบื้องหลัง', b.personality)}${field('ฉากเริ่มต้น', b.scene)}${field('ข้อความแรก', b.firstMessage)}
@@ -1970,8 +1957,8 @@ function renderPendingBuddies(list) {
           ${b.gallery.length ? `<div class="pend-gallery">${b.gallery.map((g) => `<figure><img src="${g.url}" alt=""><figcaption>${esc(g.caption)}</figcaption></figure>`).join('')}</div>` : ''}
         </details>
         <div class="row-btns">
-          <button class="btn btn-primary" type="button" data-pend="active" data-id="${b.id}">อนุมัติ ให้ขึ้นลานบัดดี้</button>
-          <button class="btn btn-ghost danger-text" type="button" data-pend="rejected" data-id="${b.id}">ไม่อนุมัติ</button>
+          <button class="btn btn-primary" type="button" data-pend="active" data-id="${b.id}">ผ่านการตรวจ</button>
+          <button class="btn btn-ghost danger-text" type="button" data-pend="rejected" data-id="${b.id}">ไม่ผ่าน (เอาลงจากลาน)</button>
         </div></div>`).join('')
     : '<p class="muted" style="margin:0">ไม่มีบัดดี้รอตรวจ</p>';
 }
@@ -1982,10 +1969,11 @@ async function decidePending(btn) {
   if (status === 'rejected') {
     note = prompt('เหตุผลที่ไม่อนุมัติ (ผู้ปั้นจะเห็นข้อความนี้)', '');
     if (note === null) return;
-  } else if (!confirm('อนุมัติบัดดี้ตัวนี้ให้ทุกคนเห็นบนลานบัดดี้?')) return;
+  } else if (!confirm('ให้บัดดี้ตัวนี้ผ่านการตรวจ? ผู้ปั้นจะเริ่มได้รางวัลครีเอเตอร์ และบัดดี้ขึ้นอันดับได้')) return;
   try {
-    await api(`/api/admin/buddies/${btn.dataset.id}/status`, { method: 'POST', body: { status, note } });
-    toast(status === 'active' ? 'อนุมัติแล้ว บัดดี้ขึ้นลานบัดดี้แล้ว' : 'ไม่อนุมัติแล้ว ผู้ปั้นจะเห็นเหตุผล');
+    const { paid = [] } = await api(`/api/admin/buddies/${btn.dataset.id}/status`, { method: 'POST', body: { status, note } });
+    const coins = paid.reduce((s, m) => s + m.coins, 0);
+    toast(status === 'active' ? `ผ่านการตรวจแล้ว${coins ? ` จ่ายรางวัลครีเอเตอร์ที่ค้างอยู่ ${coins} เหรียญ` : ''}` : 'ไม่ผ่านแล้ว บัดดี้ลงจากลาน ผู้ปั้นจะเห็นเหตุผล');
     loadReports();
     refreshBuddies();
   } catch (e) {
@@ -2967,13 +2955,6 @@ function bindEvents() {
   $('#pending-list').addEventListener('click', (e) => {
     const b = e.target.closest('[data-pend]');
     if (b) decidePending(b);
-  });
-  $('#lab-review-send').addEventListener('click', () => submitBuddy(true));
-  $('#lab-review-edit').addEventListener('click', () => {
-    $('#lab-review').hidden = true;
-    const f = $('#lab-form');
-    f.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    f.elements.name.focus({ preventScroll: true });
   });
   $('#reports-list').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-set-status]');
@@ -4281,7 +4262,7 @@ async function loadRewardsAdmin() {
     const [{ settings: s, premiumModel }, { codes }] = await Promise.all([api('/api/admin/rewards'), api('/api/admin/gift-codes')]);
     const f = $('#rewards-admin-form');
     f.creatorMilestones.value = s.creatorMilestones.map((m) => `${m.people}:${m.coins}`).join(', ');
-    for (const k of ['inviteReward', 'inviteActiveMessages', 'inviteWindowDays', 'inviteDailyMax', 'specialCost', 'paidModelDays']) f[k].value = s[k];
+    for (const k of ['inviteReward', 'inviteActiveMessages', 'inviteWindowDays', 'inviteDailyMax', 'specialCost', 'paidModelDays', 'unreviewedPublic']) f[k].value = String(s[k] ?? '');
     $('#rewards-admin-note').textContent = premiumModel
       ? 'โมเดลพิเศษพร้อมใช้ (ตั้ง PREMIUM_MODELS ใน Cloudflare แล้ว)'
       : 'ยังไม่ได้ตั้ง PREMIUM_MODELS ใน Cloudflare ปุ่มโมเดลพิเศษจะยังไม่ขึ้นในแชท';
@@ -4312,7 +4293,7 @@ async function saveRewardsAdmin(e) {
   e.preventDefault();
   const f = e.currentTarget;
   const body = { creatorMilestones: f.creatorMilestones.value };
-  for (const k of ['inviteReward', 'inviteActiveMessages', 'inviteWindowDays', 'inviteDailyMax', 'specialCost', 'paidModelDays']) body[k] = Number(f[k].value);
+  for (const k of ['inviteReward', 'inviteActiveMessages', 'inviteWindowDays', 'inviteDailyMax', 'specialCost', 'paidModelDays', 'unreviewedPublic']) body[k] = Number(f[k].value);
   try {
     await api('/api/admin/rewards', { method: 'PUT', body });
     toast('บันทึกการตั้งค่ารางวัลแล้ว');
@@ -4419,6 +4400,7 @@ async function discardLabDraft() {
 function labCreatorLine(b) {
   if (!b.userMade || b.people === undefined || b.status === 'draft') return '';
   if (b.visibility !== 'public' || b.status !== 'active') return `<div class="progress-line muted">${ic('coin')}เผยแพร่สาธารณะเพื่อรับรางวัลครีเอเตอร์</div>`;
+  if (!b.reviewed) return `<div class="progress-line muted">${ic('clock')}คนคุย ${b.people.toLocaleString()} คน · รอแอดมินตรวจ ผ่านแล้วถึงได้รางวัลครีเอเตอร์ (คนที่คุยระหว่างรอยังนับ)</div>`;
   const nr = b.nextReward;
   return `<div class="progress-line">${ic('user')}คนคุย ${b.people.toLocaleString()} คน${nr ? ` · อีก ${nr.left.toLocaleString()} คน รับ ${nr.coins} เหรียญ` : ' · รับรางวัลครีเอเตอร์ครบแล้ว'}</div>`;
 }
@@ -4651,7 +4633,7 @@ async function wizAction(t) {
   }
   if (t.dataset.wizSave !== undefined || t.dataset.wizDraft !== undefined) {
     await wizToEditor();
-    return submitBuddy(false, { draft: t.dataset.wizDraft !== undefined, fromWizard: true });
+    return submitBuddy({ draft: t.dataset.wizDraft !== undefined, fromWizard: true });
   }
 }
 
@@ -4671,7 +4653,7 @@ function bindNewFeatures() {
   $('#rewards-admin-form').addEventListener('submit', saveRewardsAdmin);
   $('#gift-admin-form').addEventListener('submit', createGiftAdmin);
   $('#gift-admin-list').addEventListener('click', giftAdminAction);
-  $('#lab-draft').addEventListener('click', () => submitBuddy(false, { draft: true }));
+  $('#lab-draft').addEventListener('click', () => submitBuddy({ draft: true }));
   $('#lab-draft-discard').addEventListener('click', discardLabDraft);
   bindSides();
   $('#wiz-next').addEventListener('click', () => wizGo(1));
