@@ -45,7 +45,7 @@ export async function updateMemory(db, env, chatId, buddy, userName, windowSize)
     env,
     SUMMARY_PROMPT,
     [{ role: 'user', content: `บันทึกเดิม:\n${mem.summary || '(ยังไม่มี)'}\n\nบทสนทนาใหม่:\n${convo}` }],
-    { temperature: 0.2, maxTokens: 900 },
+    { temperature: 0.2, maxTokens: 900, aux: true, purpose: 'memory' },
   );
   const summary = String(res.text || '').trim().slice(0, MEMORY_MAX);
   if (!summary) return null;

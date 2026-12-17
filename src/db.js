@@ -37,6 +37,21 @@ const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id, id)`,
   `CREATE INDEX IF NOT EXISTS idx_messages_time ON messages(created_at)`,
+  // log ทุกครั้งที่โมเดล AI ล้ม (เก็บ 14 วัน) ดูได้ที่หน้าแอดมิน: ใช้หาสาเหตุที่บัดดี้ตอบไม่ได้
+  `CREATE TABLE IF NOT EXISTS ai_failures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at INTEGER NOT NULL,
+    purpose TEXT NOT NULL DEFAULT '',
+    provider TEXT NOT NULL,
+    key_no INTEGER NOT NULL DEFAULT 1,
+    model TEXT NOT NULL DEFAULT '',
+    status INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL,
+    retry_after INTEGER NOT NULL DEFAULT 0,
+    detail TEXT NOT NULL DEFAULT '',
+    served_by TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_ai_failures_time ON ai_failures(created_at)`,
   // System Prompt ที่แก้จากหน้าเว็บ: scope = 'global' (ผู้พัฒนา) หรือ 'buddy:<id>' (ผู้สร้างบัดดี้)
   `CREATE TABLE IF NOT EXISTS prompts (
     scope TEXT PRIMARY KEY,

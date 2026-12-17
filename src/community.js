@@ -34,7 +34,7 @@ export async function checkPublicText(env, text, label) {
   if (CONTACT.test(text)) throw httpError(422, `${label}ห้ามใส่ลิงก์ เบอร์โทร อีเมล หรือไอดีโซเชียล เพื่อความปลอดภัยของทุกคน`);
   if (configuredProviders(env).length === 0) return;
   try {
-    const res = await chatWithFallback(env, MODERATION_PROMPT, [{ role: 'user', content: text }], { temperature: 0, maxTokens: 120 });
+    const res = await chatWithFallback(env, MODERATION_PROMPT, [{ role: 'user', content: text }], { temperature: 0, maxTokens: 120, aux: true, purpose: 'moderation' });
     const m = res.text.match(/\{[\s\S]*\}/);
     const verdict = m ? JSON.parse(m[0]) : null;
     if (verdict && verdict.ok === false) throw httpError(422, `${label}โพสต์ไม่ได้: ${String(verdict.reason || 'เนื้อหาไม่เหมาะสม').slice(0, 120)}`);

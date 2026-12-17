@@ -92,6 +92,7 @@ async function api(path, { method = 'GET', body, timeout, retries } = {}) {
     const err = new Error(data.error || `เซิร์ฟเวอร์ตอบกลับ ${res.status}`);
     err.status = res.status;
     err.code = data.code || '';
+    if (data.retryAfter) err.retryAfter = data.retryAfter;
     throw err;
   }
   return data;
@@ -1449,17 +1450,32 @@ function applyReply(data) {
   if (row) { row.preview = data.chat.preview; row.updatedAt = data.chat.updatedAt; }
 }
 
-async function runReply(request, { text = null, autoRegen = true, retry = 'retry' } = {}) {
+// AI ทุกตัวคิวเต็มชั่วคราว: รอตามเวลาที่เซิร์ฟเวอร์บอกแล้วลองให้เองเงียบๆ (ผู้ใช้เห็นแค่บัดดี้กำลังพิมพ์)
+const AI_BUSY_AUTO_RETRIES = 2;
+
+// again = คำขอที่ใช้ตอนลองใหม่อัตโนมัติ (ส่งข้อความ: ข้อความถึงเซิร์ฟเวอร์แล้ว จึงขอให้ตอบใหม่แทนการส่งซ้ำ)
+async function runReply(request, { text = null, autoRegen = true, retry = 'retry', again = null, busyTries = 0 } = {}) {
   sending = true;
   $('#send').disabled = true;
   const chatId = current.chat.id;
   const sinceId = lastServerId(current.chat.messages);
-  renderMessages(typingHtml());
+  renderMessages(typingHtml(busyTries ? 'บัดดี้กำลังเรียบเรียงคำตอบ อีกแป๊บนะ…' : ''));
   try {
     applyReply(await request());
     sending = false;
     renderMessages();
   } catch (e) {
+    if (e.code === 'ai_busy' && busyTries < AI_BUSY_AUTO_RETRIES && current?.chat.id === chatId) {
+      const wait = Math.min(20, Math.max(4, Number(e.retryAfter) || 6));
+      renderMessages(typingHtml('บัดดี้กำลังเรียบเรียงคำตอบ อีกแป๊บนะ…'));
+      await new Promise((r) => setTimeout(r, wait * 1000));
+      if (current?.chat.id === chatId) {
+        runReply(again || request, { text, autoRegen, retry, again, busyTries: busyTries + 1 });
+        return;
+      }
+      sending = false;
+      return;
+    }
     if (e.code === 'timeout' || e.code === 'network') {
       // คำขอค้าง: ไม่ต้องรีเฟรชเอง ระบบดึงคำตอบล่าสุดให้อัตโนมัติ
       renderMessages(typingHtml('การเชื่อมต่อช้า กำลังดึงคำตอบล่าสุดให้อัตโนมัติ…'));
@@ -1529,7 +1545,11 @@ function sendMessage(e) {
   autosize();
   // แสดงข้อความของเราทันที ระหว่างรอบัดดี้ตอบ
   current.chat.messages.push({ role: 'user', content: text });
-  runReply(() => api(`/api/chats/${current.chat.id}/messages`, { method: 'POST', body: { text, ...specialBody() }, timeout: REPLY_TIMEOUT }), { text });
+  const chatId = current.chat.id;
+  runReply(() => api(`/api/chats/${chatId}/messages`, { method: 'POST', body: { text, ...specialBody() }, timeout: REPLY_TIMEOUT }), {
+    text,
+    again: () => api(`/api/chats/${chatId}/regenerate`, { method: 'POST', body: { style: 'again', ...specialBody() }, timeout: REPLY_TIMEOUT }),
+  });
 }
 
 /* ---------- เฟส 4: Buddy Bond + ยอดแชท ---------- */
@@ -2986,6 +3006,7 @@ async function loadAdminStats() {
   loadCoinAdmin();
   loadTopupAdmin();
   loadRewardsAdmin();
+  loadAiLog();
   try {
     const s = await api('/api/admin/stats');
     $('#admin-stats').innerHTML = `
@@ -3003,6 +3024,46 @@ async function loadAdminStats() {
       <ol class="admin-list">${s.recentUsers.map((u) => `<li>@${esc(u.username)} (${esc(u.displayName)}) · ${timeAgo(u.createdAt)} · ${u.coins} เหรียญ</li>`).join('')}</ol>`;
   } catch (e) {
     $('#admin-stats').textContent = e.message;
+  }
+}
+
+/* ---------- แอดมิน: log ว่าโมเดล AI ตัวไหนล้มเพราะอะไร ---------- */
+const AI_FAIL_KIND = {
+  daily_limit: 'โควตารายวันหมด',
+  rate_limit: 'เกินโควตาต่อนาที',
+  server_error: 'เซิร์ฟเวอร์ AI ล่ม/คิวเต็ม',
+  timeout: 'ตอบช้าเกินเวลา',
+  network: 'เชื่อมต่อไม่ได้',
+  auth: 'key ผิด/ไม่มีสิทธิ์',
+  no_credit: 'เครดิตหมด',
+  model_missing: 'ไม่มีโมเดลนี้แล้ว',
+  too_large: 'ข้อความยาวเกิน',
+  empty: 'ตอบกลับว่างเปล่า',
+  bad_request: 'คำขอไม่ถูกต้อง',
+  subrequest_limit: 'Cloudflare: เรียกเว็บภายนอกครบโควตาต่อคำขอ',
+  all_failed: 'ผู้ใช้เห็นข้อความ error',
+};
+const AI_PURPOSE = { chat: 'ตอบแชท', retry: 'ขอใหม่(หลุดบท)', repair: 'ซ่อมรูปแบบ', score: 'ให้แต้ม', memory: 'สรุปความจำ', moderation: 'ตรวจเนื้อหา', quiz: 'ควิซ', aux: 'งานเสริม' };
+
+async function loadAiLog() {
+  const box = $('#ai-log');
+  if (!box || !me?.isAdmin) return;
+  try {
+    const d = await api('/api/admin/ai-log?hours=24');
+    const kind = (k) => esc(AI_FAIL_KIND[k] || k);
+    box.innerHTML = `
+      <div class="stat-grid">
+        <div><b>${d.totals.userErrors}</b>ครั้งที่ผู้ใช้เห็น error 24 ชม.</div>
+        <div><b>${d.totals.rescued}</b>ครั้งที่ตัวสำรองช่วยไว้</div>
+        <div><b>${d.totals.modelFailures}</b>โมเดลล้มทั้งหมด</div>
+      </div>
+      <p class="muted small-note">AI ที่ตั้งไว้ (ลองตามลำดับ): ${d.providers.map((p) => esc(`${p.name} (${p.model})`)).join(' → ') || 'ยังไม่ได้ตั้ง'}</p>
+      <ol class="admin-list">${d.summary.map((r) => `<li><b>${r.n}</b> × ${esc(r.provider)} ${esc(r.model)} · ${kind(r.kind)} · ล่าสุด ${timeAgo(r.last)}</li>`).join('') || '<li class="muted">24 ชม. ที่ผ่านมาไม่มีโมเดลล้ม</li>'}</ol>
+      <details><summary class="muted">รายละเอียดล่าสุด ${d.recent.length} รายการ</summary>
+        <div class="coin-admin-log">${d.recent.map((r) => `<div>${timeAgo(r.created_at)} · ${esc(AI_PURPOSE[r.purpose] || r.purpose)} · ${esc(r.provider)}${r.key_no > 1 ? ' #' + r.key_no : ''} ${esc(r.model)} · ${kind(r.kind)}${r.status ? ' (' + r.status + ')' : ''}${r.retry_after ? ' · รอ ' + r.retry_after + ' วิ' : ''}${r.served_by ? ' · ตอบได้ด้วย ' + esc(r.served_by) : ''}<br><small class="muted">${esc(r.detail)}</small></div>`).join('')}</div>
+      </details>`;
+  } catch (e) {
+    box.textContent = e.message;
   }
 }
 
