@@ -4,12 +4,18 @@
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
 export const DEFAULT_SETTINGS = {
-  // รางวัลครีเอเตอร์: มีคนคุยกับบัดดี้ครบกี่คน → ได้กี่เหรียญ (จ่ายครั้งเดียวต่อขั้น)
-  creatorMilestones: [
-    { people: 100, coins: 50 },
-    { people: 500, coins: 150 },
-    { people: 1000, coins: 300 },
-  ],
+  // รางวัลครีเอเตอร์ (แคมเปญใหม่) นับ "คน" = คนที่เปิดแชทใหม่คุยกับบัดดี้ (ไม่ซ้ำ ไม่นับผู้ปั้น)
+  // รางวัลต้อนรับ: มีคนคุยครบกี่คน → ได้กี่เหรียญ (จ่ายครั้งเดียวต่อขั้น)
+  creatorBonuses: [{ people: 50, coins: 50 }],
+  // อัตราปกติ: ทุก ๆ creatorRatePeople คน ได้ creatorRateCoins เหรียญ (3 คน = 1 เหรียญ → 300 คน = 100 เหรียญ, 0 = ปิด)
+  creatorRatePeople: 3,
+  creatorRateCoins: 1,
+  // โปรช่วงแรก: คนที่เข้ามาคุยในช่วงโปร นับคนละกี่เหรียญ (แทนอัตราปกติ, 0 = ปิดโปร)
+  creatorPromoCoins: 1,
+  creatorPromoDays: 30,      // โปรยาวกี่วัน
+  creatorPromoStart: 0,      // วันเริ่มโปร (เวลา ms) 0 = เริ่มตอนแคมเปญเปิดใช้ครั้งแรก
+  // จ่ายเข้ากระเป๋าผู้ปั้นเมื่อสะสมครบกี่เหรียญ (กันประวัติเหรียญรก)
+  creatorPayoutMin: 10,
   // เชิญเพื่อน: ได้ทั้งคนเชิญและคนถูกเชิญ
   inviteReward: 50,
   inviteActiveMessages: 5,   // คนเชิญได้เหรียญเมื่อเพื่อนคุยครบกี่ข้อความ (0 = ได้ทันที)
@@ -24,6 +30,12 @@ export const DEFAULT_SETTINGS = {
 };
 
 const LIMITS = {
+  creatorRatePeople: [0, 100000],
+  creatorRateCoins: [0, 100000],
+  creatorPromoCoins: [0, 1000],
+  creatorPromoDays: [0, 365],
+  creatorPromoStart: [0, 4102444800000],
+  creatorPayoutMin: [1, 10000],
   inviteReward: [0, 10000],
   inviteActiveMessages: [0, 500],
   inviteWindowDays: [1, 365],
@@ -42,6 +54,8 @@ export async function getSettings(db) {
   const row = await db.prepare("SELECT value FROM settings WHERE key = 'rewards'").first();
   let saved = {};
   try { saved = row ? JSON.parse(row.value) : {}; } catch { saved = {}; }
+  // ขั้นรางวัลแบบเดิม (100/500/1000 คน) เลิกใช้แล้ว ไม่ให้ค่าที่บันทึกไว้ทับรางวัลต้อนรับแบบใหม่
+  delete saved.creatorMilestones;
   cache = { ...DEFAULT_SETTINGS, ...saved };
   cacheAt = Date.now();
   return cache;
@@ -73,7 +87,8 @@ export async function saveSettings(db, body) {
     if (!Number.isInteger(n) || n < min || n > max) throw httpError(400, `ค่า ${key} ต้องเป็นจำนวนเต็ม ${min}–${max}`);
     next[key] = n;
   }
-  if (body?.creatorMilestones !== undefined) next.creatorMilestones = parseMilestones(body.creatorMilestones);
+  if (body?.creatorBonuses !== undefined) next.creatorBonuses = parseMilestones(body.creatorBonuses);
+  delete next.creatorMilestones;
   await db
     .prepare("INSERT INTO settings (key, value) VALUES ('rewards', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
     .bind(JSON.stringify(next))

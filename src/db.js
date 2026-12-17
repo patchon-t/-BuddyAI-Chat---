@@ -332,6 +332,17 @@ const SCHEMA = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (buddy_id, milestone)
   )`,
+  // รางวัลครีเอเตอร์แบบแคมเปญ: ตัวนับคนคุยต่อบัดดี้ (ไม่ต้องนับทั้งตารางทุกครั้ง) และเหรียญที่จ่ายไปแล้ว
+  // paid_coins รวมรางวัลขั้นแบบเดิมที่เคยจ่ายแล้วด้วย จะได้ไม่จ่ายซ้ำ
+  `CREATE TABLE IF NOT EXISTS creator_earnings (
+    buddy_id TEXT PRIMARY KEY,
+    creator_id TEXT NOT NULL,
+    people INTEGER NOT NULL DEFAULT 0,
+    promo_people INTEGER NOT NULL DEFAULT 0,
+    paid_coins INTEGER NOT NULL DEFAULT 0,
+    bonus_level INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+  )`,
   // รหัสเชิญของแต่ละคน และการใช้รหัส (คนถูกเชิญใช้ได้ครั้งเดียวต่อบัญชี)
   `CREATE TABLE IF NOT EXISTS invite_codes (
     user_id TEXT PRIMARY KEY,

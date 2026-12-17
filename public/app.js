@@ -4558,10 +4558,12 @@ function openInvitePanel() {
 async function loadRewardsAdmin() {
   if (!me?.isAdmin) return;
   try {
-    const [{ settings: s, premiumModel }, { codes }] = await Promise.all([api('/api/admin/rewards'), api('/api/admin/gift-codes')]);
+    const [{ settings: s, premiumModel, creatorPromo }, { codes }] = await Promise.all([api('/api/admin/rewards'), api('/api/admin/gift-codes')]);
     const f = $('#rewards-admin-form');
-    f.creatorMilestones.value = s.creatorMilestones.map((m) => `${m.people}:${m.coins}`).join(', ');
-    for (const k of ['inviteReward', 'inviteActiveMessages', 'inviteWindowDays', 'inviteDailyMax', 'specialCost', 'paidModelDays', 'unreviewedPublic']) f[k].value = String(s[k] ?? '');
+    f.creatorBonuses.value = s.creatorBonuses.map((m) => `${m.people}:${m.coins}`).join(', ');
+    f.creatorPromoStart.value = s.creatorPromoStart ? thaiDateInput(s.creatorPromoStart) : '';
+    $('#creator-promo-note').textContent = creatorPromoText(s, creatorPromo);
+    for (const k of [...CREATOR_NUM_KEYS, 'inviteReward', 'inviteActiveMessages', 'inviteWindowDays', 'inviteDailyMax', 'specialCost', 'paidModelDays', 'unreviewedPublic']) f[k].value = String(s[k] ?? '');
     $('#rewards-admin-note').textContent = premiumModel
       ? 'โมเดลพิเศษพร้อมใช้ (ตั้ง PREMIUM_MODELS ใน Cloudflare แล้ว)'
       : 'ยังไม่ได้ตั้ง PREMIUM_MODELS ใน Cloudflare ปุ่มโมเดลพิเศษจะยังไม่ขึ้นในแชท';
@@ -4588,11 +4590,23 @@ function renderGiftAdmin(codes) {
     : '<p class="muted" style="margin:0">ยังไม่มีโค้ด</p>';
 }
 
+const CREATOR_NUM_KEYS = ['creatorRatePeople', 'creatorRateCoins', 'creatorPromoCoins', 'creatorPromoDays', 'creatorPayoutMin'];
+// วันที่แบบ YYYY-MM-DD ตามเวลาไทย สำหรับช่องเลือกวัน
+const thaiDateInput = (t) => new Date(t + 7 * 3600000).toISOString().slice(0, 10);
+
+function creatorPromoText(s, w) {
+  if (!w || !s.creatorPromoCoins || !s.creatorPromoDays) return 'ตอนนี้ปิดโปรอยู่ (ใช้อัตราปกติอย่างเดียว)';
+  const d = (t) => new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
+  return `โปรช่วงนี้: ${d(w.start)} ถึง ${d(w.end - 1)}${s.creatorPromoStart ? '' : ' (เริ่มอัตโนมัติวันที่แคมเปญเปิดใช้)'}`;
+}
+
 async function saveRewardsAdmin(e) {
   e.preventDefault();
   const f = e.currentTarget;
-  const body = { creatorMilestones: f.creatorMilestones.value };
-  for (const k of ['inviteReward', 'inviteActiveMessages', 'inviteWindowDays', 'inviteDailyMax', 'specialCost', 'paidModelDays', 'unreviewedPublic']) body[k] = Number(f[k].value);
+  // วันเริ่มโปร: เที่ยงคืนเวลาไทยของวันที่เลือก (เว้นว่าง = เริ่มวันที่แคมเปญเปิดใช้)
+  const promoStart = f.creatorPromoStart.value ? Date.parse(`${f.creatorPromoStart.value}T00:00:00+07:00`) : 0;
+  const body = { creatorBonuses: f.creatorBonuses.value, creatorPromoStart: promoStart };
+  for (const k of [...CREATOR_NUM_KEYS, 'inviteReward', 'inviteActiveMessages', 'inviteWindowDays', 'inviteDailyMax', 'specialCost', 'paidModelDays', 'unreviewedPublic']) body[k] = Number(f[k].value);
   try {
     await api('/api/admin/rewards', { method: 'PUT', body });
     toast('บันทึกการตั้งค่ารางวัลแล้ว');
@@ -4697,11 +4711,18 @@ async function discardLabDraft() {
 }
 
 function labCreatorLine(b) {
-  if (!b.userMade || b.people === undefined || b.status === 'draft') return '';
+  const cr = b.creatorReward;
+  if (!b.userMade || !cr || b.status === 'draft') return '';
   if (b.visibility !== 'public' || b.status !== 'active') return `<div class="progress-line muted">${ic('coin')}เผยแพร่สาธารณะเพื่อรับรางวัลครีเอเตอร์</div>`;
-  if (!b.reviewed) return `<div class="progress-line muted">${ic('clock')}คนคุย ${b.people.toLocaleString()} คน · รอแอดมินตรวจ ผ่านแล้วถึงได้รางวัลครีเอเตอร์ (คนที่คุยระหว่างรอยังนับ)</div>`;
-  const nr = b.nextReward;
-  return `<div class="progress-line">${ic('user')}คนคุย ${b.people.toLocaleString()} คน${nr ? ` · อีก ${nr.left.toLocaleString()} คน รับ ${nr.coins} เหรียญ` : ' · รับรางวัลครีเอเตอร์ครบแล้ว'}</div>`;
+  const promo = cr.promo
+    ? `<div class="progress-line">${ic('gift')}โปรเดือนแรก: คนใหม่ 1 คน = ${cr.promo.coins} เหรียญ ถึง ${new Date(cr.promo.until).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}</div>`
+    : '';
+  if (!b.reviewed) return `<div class="progress-line muted">${ic('clock')}คนคุย ${cr.people.toLocaleString()} คน · รอแอดมินตรวจ ผ่านแล้วถึงได้รางวัลครีเอเตอร์ (คนที่คุยระหว่างรอยังนับ)</div>${promo}`;
+  const parts = [`คนคุย ${cr.people.toLocaleString()} คน`, `ได้แล้ว ${cr.earned.toLocaleString()} เหรียญ`];
+  if (cr.pending > 0) parts.push(`สะสมรอจ่าย ${cr.pending} เหรียญ (จ่ายเมื่อครบ ${cr.payoutMin})`);
+  if (cr.nextBonus) parts.push(`อีก ${cr.nextBonus.left.toLocaleString()} คน รับรางวัลต้อนรับ ${cr.nextBonus.coins} เหรียญ`);
+  else if (!cr.promo && cr.rate) parts.push(`ทุก ${cr.rate.people} คน = ${cr.rate.coins} เหรียญ`);
+  return `<div class="progress-line">${ic('user')}${parts.join(' · ')}</div>${promo}`;
 }
 
 /* ---------- Buddy Lab: ปั้นแบบง่าย ทีละขั้น ---------- */
