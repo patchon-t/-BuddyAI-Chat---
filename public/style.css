@@ -1298,3 +1298,74 @@ body[data-theme="ocean"] {
 .older-loader.on .lbl { font-size: 0; }
 .older-loader.on .lbl::after { font-size: 12.5px; }
 @media (prefers-reduced-motion: reduce) { .skel-bubble, .older-loader .spin { animation: none; } }
+
+/* ---------- ปั้นบัดดี้แบบง่าย (ทีละขั้น) ---------- */
+.wiz { max-width: 640px; margin: 0 auto; padding: 8px 16px 28px; }
+.wiz-skip { margin-left: auto; font-size: 13px; padding: 6px 12px; }
+.wiz-steps { display: flex; gap: 6px; margin: 4px 0 14px; overflow-x: auto; scrollbar-width: none; }
+.wiz-steps span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; flex: 1; min-width: max-content;
+  padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); }
+.wiz-steps i { font-style: normal; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--line); color: var(--ink); font-size: 11px; }
+.wiz-steps .now { border-color: var(--accent); color: var(--ink); }
+.wiz-steps .now i, .wiz-steps .done i { background: var(--accent); color: var(--on-accent); }
+.wiz-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 10px; }
+.wiz-card h2 { font-family: var(--f-display); font-size: 21px; margin: 0 0 4px; }
+.wiz-card .field-label { margin-top: 6px; }
+.wiz-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.wiz-nav .btn-primary { margin-left: auto; min-width: 120px; }
+.chip-row .chip.on, .chip-row .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.wiz-avatar { display: flex; gap: 14px; align-items: center; }
+.wiz-avatar .grow { flex: 1; display: flex; gap: 8px; }
+.wiz-avatar .grow .input:first-child { flex: 1; }
+.wiz-avatar .emoji-input { width: 64px; text-align: center; }
+.wiz-photo { position: relative; flex: none; width: 76px; height: 76px; border-radius: 22px; overflow: hidden; cursor: pointer;
+  display: grid; place-items: center; background: var(--field); border: 1px dashed var(--line-2, var(--line)); font-size: 34px; }
+.wiz-photo img { width: 100%; height: 100%; object-fit: cover; }
+.wiz-photo small { position: absolute; inset: auto 0 0; font-size: 10.5px; text-align: center; padding: 2px; background: rgba(0, 0, 0, .55); color: #fff; }
+.wiz-photo.big { width: 96px; height: 96px; font-size: 44px; cursor: default; border-style: solid; }
+.wiz-traits { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.wiz-trait, .wiz-rel { text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 11px 12px; border-radius: 16px;
+  border: 1px solid var(--line); background: var(--field); color: var(--ink); transition: border-color .15s, background .15s; }
+.wiz-trait small, .wiz-rel small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.wiz-trait.on, .wiz-rel.on { border-color: var(--accent); background: var(--accent-soft); }
+.wiz-rels { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.wiz-rel-ico .ico { width: 20px; height: 20px; color: var(--accent); }
+.wiz-preview { display: flex; gap: 14px; align-items: flex-start; }
+.wiz-pname { font-family: var(--f-display); font-size: 20px; }
+.wiz-preview .tagline { margin: 4px 0 8px; color: var(--muted); }
+.wiz-first { white-space: pre-wrap; background: var(--field); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; font-size: 14px; line-height: 1.6; }
+.wiz-done { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+
+/* ---------- Buddy Lab: แบบร่าง + ตัวละครเสริม ---------- */
+.draft-note { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 16px; padding: 12px 14px; margin-bottom: 14px; }
+.draft-note p { margin: 0 0 6px; font-size: 13.5px; }
+.draft-note p:last-child { margin: 0; }
+.lab-actions { display: flex; gap: 10px; }
+.lab-actions .btn { flex: 1; }
+.side-row { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--field); margin-bottom: 10px; }
+.side-row .two { display: grid; grid-template-columns: 1fr 140px; gap: 8px; }
+.side-row > .btn { align-self: flex-start; font-size: 12.5px; padding: 4px 10px; }
+
+/* ---------- โมเดลพิเศษในแชท ---------- */
+.special-chip.on { border-color: var(--ochre); color: var(--ochre); background: color-mix(in srgb, var(--ochre) 14%, transparent); }
+.special-chip.on .ico { color: var(--ochre); }
+
+/* ---------- เชิญเพื่อน + ใส่โค้ด ---------- */
+.invite-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.invite-code b { font-size: 24px; letter-spacing: .12em; padding: 6px 14px; border-radius: 14px; background: var(--field); border: 1px dashed var(--accent); color: var(--accent); }
+.redeem-form { display: flex; gap: 8px; margin-top: 10px; }
+.redeem-form .input { flex: 1; text-transform: uppercase; }
+
+/* ---------- แอดมิน: รางวัล + บัตรของขวัญ ---------- */
+.rewards-admin { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin: 10px 0 16px; }
+.rewards-admin label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.rewards-admin .wide, .rewards-admin .btn, .rewards-admin p { grid-column: 1 / -1; }
+.gift-admin-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.gift-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
+.gift-row.off { opacity: .55; }
+.gift-row .row-btns { margin-top: 0; flex: none; }
+@media (max-width: 520px) {
+  .wiz-avatar { flex-direction: column; align-items: stretch; }
+  .wiz-photo { align-self: center; }
+  .side-row .two { grid-template-columns: 1fr 100px; }
+}

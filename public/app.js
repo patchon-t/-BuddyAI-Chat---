@@ -229,8 +229,8 @@ async function restoreNav() {
     }
     return;
   }
-  if (['chats', 'lab', 'settings', 'editor'].includes(nav.view) && me) {
-    show(nav.view === 'editor' ? 'lab' : nav.view);
+  if (['chats', 'lab', 'settings', 'editor', 'wizard'].includes(nav.view) && me) {
+    show(nav.view === 'editor' || nav.view === 'wizard' ? 'lab' : nav.view);
     if (nav.y) setTimeout(() => window.scrollTo(0, nav.y), 120);
   }
 }
@@ -238,16 +238,16 @@ async function restoreNav() {
 /* ---------- การนำทาง ---------- */
 let currentView = 'home';
 function show(view) {
-  if ((view === 'chats' || view === 'lab') && !me) return openAuth('login', () => show(view));
+  if ((view === 'chats' || view === 'lab' || view === 'wizard') && !me) return openAuth('login', () => show(view));
   currentView = view;
   closeTray();
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
   document.body.classList.toggle('in-chat', view === 'chat');
   if (view === 'chats') loadChatList();
-  if (view === 'settings') { renderSettings(); loadMyProfile(); loadBugs(); }
+  if (view === 'settings') { renderSettings(); loadMyProfile(); loadBugs(); loadInvite(); }
   if (view === 'lab') renderLab();
   saveNav({ view, y: 0, ...(view === 'chat' ? {} : { chatId: null }) });
-  const navView = view === 'editor' ? 'lab' : view;
+  const navView = view === 'editor' || view === 'wizard' ? 'lab' : view;
   document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === navView));
   window.scrollTo(0, 0);
 }
@@ -268,6 +268,7 @@ function setMe(user) {
   $('#user-chip').classList.toggle('amazing', !!me?.perks?.active);
   applyTheme();
   renderWallet();
+  renderSpecialChip();
   applyLevel();
   renderSettings();
   loadBuddyLevels();
@@ -281,6 +282,7 @@ function setMe(user) {
     loadPersonas();
     loadShortcuts();
     loadBugs();
+    loadInvite();
     if (buddiesLoaded) refreshBuddies();
   }
 }
@@ -398,6 +400,7 @@ async function submitAuth(e) {
   const f = e.currentTarget;
   const body = { username: f.username.value.trim(), password: f.password.value };
   if (authMode === 'register') body.displayName = f.displayName.value.trim();
+  const invite = authMode === 'register' ? (f.invite.value.trim() || localStorage.getItem(INVITE_KEY) || '') : '';
   const btn = $('#auth-submit');
   btn.disabled = true;
   try {
@@ -408,6 +411,7 @@ async function submitAuth(e) {
     closeAuth();
     toast(authMode === 'register' ? `ยินดีต้อนรับ ${user.displayName}` : `ยินดีต้อนรับกลับ ${user.displayName}`);
     loadAccounts();
+    if (invite) await useStoredInvite(invite);
     await refreshChats();
     if (next) next();
   } catch (err) {
@@ -420,6 +424,8 @@ async function submitAuth(e) {
 
 /* ---------- ลานบัดดี้ ---------- */
 function cardBadge(b) {
+  if (b.mine && b.status === 'draft') return `<span class="badge">${ic('pen')}แบบร่าง</span>`;
+  if (b.mine && b.hasDraft) return `<span class="badge">${ic('pen')}มีแบบร่าง</span>`;
   if (b.status === 'hidden') return `<span class="badge">${ic('eye-off')}ถูกซ่อน</span>`;
   if (b.mine && b.status === 'pending') return `<span class="badge">${ic('clock')}รอแอดมินตรวจ</span>`;
   if (b.mine && b.status === 'rejected') return `<span class="badge">${ic('eye-off')}ไม่ผ่านการตรวจ</span>`;
@@ -467,7 +473,7 @@ const gridCache = new Map();
 function renderGrid({ animate = false } = {}) {
   const grid = $('#buddy-grid');
   const q = $('#search').value.trim().toLowerCase();
-  let list = buddies.filter((b) => !q || [b.name, b.job, b.tagline, ...b.tags].join(' ').toLowerCase().includes(q));
+  let list = buddies.filter((b) => b.status !== 'draft').filter((b) => !q || [b.name, b.job, b.tagline, ...b.tags].join(' ').toLowerCase().includes(q));
   list = sortBuddies(list, sortMode);
   const key = list.map((b) => b.id).join(',');
   const htmls = list.map(cardHtml);
@@ -1274,7 +1280,7 @@ async function saveEdit(resend) {
   if (resend) {
     current.chat.messages = current.chat.messages.slice(0, current.chat.messages.indexOf(m) + 1);
     m.content = text;
-    return runReply(() => api(url, { method: 'PUT', body: { text, resend: true } }));
+    return runReply(() => api(url, { method: 'PUT', body: { text, resend: true, ...specialBody() } }));
   }
   try {
     const data = await api(url, { method: 'PUT', body: { text } });
@@ -1318,6 +1324,7 @@ function applyReply(data) {
   current.chat = mergeChat(current.chat, data.chat);
   if (data.bond) onBond(data.bond);
   if (data.count) onCount(data.count);
+  onSpecialResult(data);
   const row = chats.find((c) => c.id === data.chat.id);
   if (row) { row.preview = data.chat.preview; row.updatedAt = data.chat.updatedAt; }
 }
@@ -1352,7 +1359,7 @@ async function runReply(request, { text = null, autoRegen = true } = {}) {
       $('#send').disabled = false;
       // ข้อความของเราถึงเซิร์ฟเวอร์แล้วแต่บัดดี้ยังไม่ตอบ: ให้ตอบใหม่เองหนึ่งครั้ง
       if (newest?.role === 'user' && (newest.id || 0) > sinceId && autoRegen) {
-        runReply(() => api(`/api/chats/${chatId}/regenerate`, { method: 'POST', body: { style: 'again' }, timeout: REPLY_TIMEOUT }), { autoRegen: false });
+        runReply(() => api(`/api/chats/${chatId}/regenerate`, { method: 'POST', body: { style: 'again', ...specialBody() }, timeout: REPLY_TIMEOUT }), { autoRegen: false });
         return;
       }
       // ข้อความไม่ถึงเซิร์ฟเวอร์: คืนข้อความไว้ในช่องพิมพ์ ส่งใหม่ได้ทันที
@@ -1365,6 +1372,21 @@ async function runReply(request, { text = null, autoRegen = true } = {}) {
       return;
     }
     sending = false;
+    if (e.code === 'special_coins' || e.code === 'special_paid_only') {
+      // ยังไม่ได้ส่งอะไรถึงเซิร์ฟเวอร์: เอาข้อความกลับคืนช่องพิมพ์ ปิดโมเดลพิเศษ แล้วส่งใหม่ได้เลย
+      const last = current.chat.messages[current.chat.messages.length - 1];
+      if (text && last?.role === 'user' && last.id == null) {
+        current.chat.messages.pop();
+        const input = $('#input');
+        if (!input.value.trim()) { input.value = text; autosize(); saveDraft(); }
+      }
+      localStorage.setItem(SPECIAL_KEY, '0');
+      renderSpecialChip();
+      renderMessages();
+      return toast(e.code === 'special_coins'
+        ? `เหรียญไม่พอใช้โมเดลพิเศษ (${me?.special?.cost || ''} เหรียญต่อคำตอบ) ปิดให้แล้ว ข้อความยังอยู่ในช่องพิมพ์ กดส่งได้เลย`
+        : `${e.message} ปิดโมเดลพิเศษให้แล้ว ข้อความยังอยู่ในช่องพิมพ์`);
+    }
     renderMessages(`<div class="msg error"><div class="bubble">ส่งไม่สำเร็จ: ${esc(e.message)}</div></div>
       <div class="msg-tools"><button type="button" data-act="retry">ลองอีกครั้ง</button></div>`);
   } finally {
@@ -1386,7 +1408,7 @@ function sendMessage(e) {
   autosize();
   // แสดงข้อความของเราทันที ระหว่างรอบัดดี้ตอบ
   current.chat.messages.push({ role: 'user', content: text });
-  runReply(() => api(`/api/chats/${current.chat.id}/messages`, { method: 'POST', body: { text }, timeout: REPLY_TIMEOUT }), { text });
+  runReply(() => api(`/api/chats/${current.chat.id}/messages`, { method: 'POST', body: { text, ...specialBody() }, timeout: REPLY_TIMEOUT }), { text });
 }
 
 /* ---------- เฟส 4: Buddy Bond + ยอดแชท ---------- */
@@ -1465,7 +1487,7 @@ function regenerate(style = 'again') {
   const old = msgs[msgs.length - 1]?.role === 'assistant' ? msgs.pop() : null;
   editingMsg = -1;
   selectedMsg = -1;
-  runReply(() => api(`/api/chats/${current.chat.id}/regenerate`, { method: 'POST', body: { style }, timeout: REPLY_TIMEOUT }).catch((e) => {
+  runReply(() => api(`/api/chats/${current.chat.id}/regenerate`, { method: 'POST', body: { style, ...specialBody() }, timeout: REPLY_TIMEOUT }).catch((e) => {
     if (old) msgs.push(old);
     throw e;
   }));
@@ -1581,7 +1603,7 @@ function renderLab() {
     ? mine.map((b) => `
       <button class="card" data-edit="${b.id}" type="button">
         <div class="card-img">${portrait(b, 'lab')}<span class="age">${b.age} ปี</span>${cardBadge(b)}</div>
-        <div class="card-body"><div class="card-name">${esc(b.name)}</div><div class="card-job">${ic('pen')}แตะเพื่อแก้ไข</div>${labProgress(b)}</div>
+        <div class="card-body"><div class="card-name">${esc(b.name)}</div><div class="card-job">${ic('pen')}แตะเพื่อแก้ไข</div>${b.status === 'draft' ? '' : labProgress(b)}${labCreatorLine(b)}</div>
       </button>`).join('')
     : '<p class="empty">ยังไม่มีบัดดี้ที่คุณปั้น กด "ปั้นบัดดี้ใหม่" ได้เลย</p>';
 }
@@ -1594,14 +1616,18 @@ function labProgress(b) {
     <div class="track"><i style="width:${pct}%"></i></div></div>`;
 }
 
-async function openEditor(id = null) {
-  if (!me) return openAuth('login', () => openEditor(id));
+async function openEditor(id = null, { full = false } = {}) {
+  if (!me) return openAuth('login', () => openEditor(id, { full }));
+  // ปั้นใหม่: เริ่มจากขั้นตอนง่ายก่อน (กด "แบบละเอียด" ได้ทุกเมื่อ)
+  if (!id && !full) return startWizard();
   const f = $('#lab-form');
   f.reset();
   editing = id;
   labImages = [];
   labAvatar = null;
   labBg = null;
+  labSides = [];
+  setDraftNote(null);
   $('#lab-error').hidden = true;
   $('#lab-review').hidden = true;
   $('#editor-title').textContent = id ? 'แก้ไขบัดดี้' : 'ปั้นบัดดี้ใหม่';
@@ -1619,6 +1645,8 @@ async function openEditor(id = null) {
       labAvatar = d.avatar;
       if (d.avatar && !labImages.some((g) => g.image === d.avatar)) labImages.unshift({ image: d.avatar, url: d.avatarUrl, caption: '' });
       if (d.background) labBg = { image: d.background, url: d.backgroundUrl };
+      labSides = (d.sideCharacters || []).map((c) => ({ ...c }));
+      setDraftNote(d);
       if (d.status === 'hidden') showLabError('บัดดี้ตัวนี้ถูกซ่อนเพราะมีคนรายงาน ผู้พัฒนาจะตรวจสอบ');
       if (d.status === 'pending') showLabError(`รอแอดมินตรวจอยู่ ยังไม่ขึ้นลานบัดดี้ (AI แจ้งว่า: ${d.reviewNote || '-'}) ถ้าแก้แล้วบันทึกใหม่ AI จะตรวจอีกรอบ`);
       if (d.status === 'rejected') showLabError(`${d.reviewNote || 'แอดมินไม่อนุมัติ'} — แก้ไขข้อมูลแล้วบันทึกใหม่ได้`);
@@ -1630,6 +1658,7 @@ async function openEditor(id = null) {
   }
   closeModal();
   renderLabImages();
+  renderSides();
   updateLabCounters();
   show('editor');
 }
@@ -1710,11 +1739,11 @@ function saveBuddy(e) {
   return submitBuddy(false);
 }
 
-async function submitBuddy(requestReview) {
+async function submitBuddy(requestReview, { draft = false, fromWizard = false } = {}) {
   const f = $('#lab-form');
   const v = (k) => f.elements[k].value;
   const body = {
-    name: v('name'), emoji: v('emoji'), gender: v('gender'), age: Number(v('age')), job: v('job'),
+    name: v('name'), emoji: v('emoji'), gender: v('gender'), age: draft && v('age') === '' ? null : Number(v('age')), job: v('job'),
     tags: v('tags'), tagline: v('tagline'), speechSelf: v('speechSelf'), speechYou: v('speechYou'),
     speechStyle: v('speechStyle'), statusLine: v('statusLine'), publicInfo: v('publicInfo'), personality: v('personality'), scene: v('scene'),
     firstMessage: v('firstMessage'), creatorNote: v('creatorNote'), systemPrompt: v('systemPrompt'),
@@ -1722,8 +1751,12 @@ async function submitBuddy(requestReview) {
     avatar: labAvatar,
     background: labBg?.image || null,
     gallery: labImages.map((g) => ({ image: g.image, caption: g.caption })),
+    sideCharacters: labSides.map((c) => ({ name: (c.name || '').trim(), relation: (c.relation || '').trim(), detail: (c.detail || '').trim(), age: c.age === '' || c.age == null ? null : Number(c.age) }))
+      .filter((c) => c.name || c.relation || c.detail),
     requestReview,
+    draft,
   };
+  if (draft) return saveLabDraft(body, fromWizard);
   const btn = $('#lab-save');
   btn.disabled = true;
   $('#lab-review-send').disabled = true;
@@ -1738,16 +1771,43 @@ async function submitBuddy(requestReview) {
     toast(status === 'pending' ? `ส่ง ${buddy.name} ให้แอดมินตรวจแล้ว ระหว่างรอจะเห็นแค่คุณ`
       : status === 'hidden' ? `บันทึก ${buddy.name} แล้ว (ยังถูกซ่อนอยู่จนกว่าผู้พัฒนาจะตรวจ)`
       : body.visibility === 'public' ? `เผยแพร่ ${buddy.name} แล้ว` : `บันทึก ${buddy.name} แล้ว`);
+    wiz = null;
     show('lab');
     if (!editing) showIdCard(buddy, status);
     else openBuddy(buddy.id);
   } catch (err) {
+    if (currentView === 'wizard') show('editor');
     if (err.code === 'needs_review') showReviewChoice(err.message);
     else showLabError(err.message);
   } finally {
     btn.disabled = false;
     $('#lab-review-send').disabled = false;
     btn.textContent = 'บันทึกบัดดี้';
+  }
+}
+
+// บันทึกแบบร่าง: ไม่ต้องกรอกครบ ไม่ผ่าน AI ตรวจ และไม่ขึ้นลานบัดดี้ (บัดดี้ที่เผยแพร่แล้ว คนอื่นยังคุยกับเวอร์ชันเดิม)
+async function saveLabDraft(body, fromWizard) {
+  const btn = $('#lab-draft');
+  btn.disabled = true;
+  $('#lab-error').hidden = true;
+  $('#lab-review').hidden = true;
+  try {
+    const { buddy, status } = editing
+      ? await api(`/api/lab/buddies/${editing}`, { method: 'PUT', body })
+      : await api('/api/lab/buddies', { method: 'POST', body });
+    editing = buddy.id;
+    $('#lab-delete').hidden = false;
+    $('#editor-title').textContent = 'แก้ไขบัดดี้';
+    setDraftNote(status === 'draft' ? { isDraft: true } : { hasDraft: true });
+    await refreshBuddies();
+    toast(status === 'draft' ? `บันทึกแบบร่าง ${buddy.name} แล้ว กลับมาแก้ต่อได้ที่ Buddy Lab` : `บันทึกแบบร่างแล้ว คนอื่นยังเห็น ${buddy.name} เวอร์ชันเดิมจนกว่าคุณจะกดบันทึกบัดดี้`);
+    if (fromWizard) { wiz = null; show('lab'); }
+  } catch (err) {
+    if (currentView === 'wizard') show('editor');
+    showLabError(err.message);
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -1895,6 +1955,7 @@ async function openCheckin() {
        ${w.checkedIn ? 'วันนี้เช็กอินแล้ว พรุ่งนี้มาใหม่นะ' : 'เช็กอินวันนี้'}</button>
      ${adsCfg && ad ? adOfferHtml(ad) : ''}
      ${topupCfg ? `<button class="btn topup-cta block" type="button" data-topup style="margin-top:10px">${ic('coin')}เติมเหรียญผ่านพร้อมเพย์${me.perks?.active ? ` <span class="amz-tag">${ic('spark')}Amazing ${me.perks.daysLeft} วัน</span>` : ''}</button>` : ''}
+     <button class="btn btn-ghost block" type="button" data-open-invite style="margin-top:10px">${ic('ticket')}เชิญเพื่อน / ใส่โค้ดบัตรของขวัญ</button>
      <button class="btn btn-ghost block" type="button" data-coin-history style="margin-top:10px">${ic('history')}ประวัติเหรียญ (ได้รับ / ใช้ไป)</button>`,
   );
 }
@@ -2539,6 +2600,7 @@ async function loadAdminStats() {
   panel.hidden = false;
   loadCoinAdmin();
   loadTopupAdmin();
+  loadRewardsAdmin();
   try {
     const s = await api('/api/admin/stats');
     $('#admin-stats').innerHTML = `
@@ -2742,6 +2804,7 @@ function bindEvents() {
       pre.textContent = err.message;
     }
   });
+  bindNewFeatures();
   $('#lab-new').addEventListener('click', () => openEditor());
   $('#lab-list').addEventListener('click', (e) => {
     const c = e.target.closest('[data-edit]');
@@ -2881,6 +2944,7 @@ function bindEvents() {
     const t = e.target.closest('button');
     if (!t) return;
     if (t.id === 'do-checkin') doCheckin();
+    else if (t.dataset.openInvite !== undefined) openInvitePanel();
     else if (t.id === 'watch-ad') watchAd();
     else if (t.dataset.gift) sendGift(t.dataset.gift);
     else if (t.dataset.profile) openProfile(t.dataset.profile);
@@ -3935,6 +3999,553 @@ async function openCoinHistory(tab = coinTab, more = false) {
   } catch (e) { toast(e.message); }
 }
 
+/* ---------- โมเดลพิเศษในแชท (Buddy Coin ต่อคำตอบ / ฟรีสำหรับคนที่เติมเงิน) ---------- */
+const SPECIAL_KEY = 'bai_special';
+const specialWanted = () => localStorage.getItem(SPECIAL_KEY) === '1';
+// ส่งไปกับข้อความเฉพาะคนที่ต้องจ่ายเหรียญ (คนเติมเงินได้โมเดลพิเศษอยู่แล้วทุกข้อความ)
+const specialBody = () => (me?.special?.available && !me.special.free && specialWanted() ? { special: true } : {});
+
+function renderSpecialChip() {
+  const chip = $('#special-chip');
+  if (!chip) return;
+  const sp = me?.special;
+  if (!sp?.available || (!sp.free && !sp.cost)) { chip.hidden = true; return; }
+  chip.hidden = false;
+  const on = sp.free || specialWanted();
+  chip.setAttribute('aria-pressed', String(on));
+  chip.classList.toggle('on', on);
+  chip.innerHTML = `${ic('spark')}โมเดลพิเศษ${sp.free ? ' · ฟรี' : on ? ` · ${sp.cost} เหรียญ` : ' · ปิด'}`;
+}
+
+function toggleSpecial() {
+  const sp = me?.special;
+  if (!sp) return openAuth('login');
+  if (sp.free) {
+    const days = me.perks?.modelDaysLeft || 0;
+    return openInfoSheet(`${ic('spark')}โมเดลพิเศษ`,
+      `<p class="hint">ตอนนี้คุณใช้โมเดลพิเศษฟรีทุกข้อความ${days ? ` อีก <b class="num">${days}</b> วัน` : ''} จากการเติมเหรียญ ไม่เสียเหรียญเพิ่ม</p>
+       <p class="muted">หมดสิทธิ์แล้วยังเปิดใช้ต่อได้ โดยจ่าย ${sp.cost} เหรียญต่อคำตอบ</p>`);
+  }
+  const on = !specialWanted();
+  localStorage.setItem(SPECIAL_KEY, on ? '1' : '0');
+  renderSpecialChip();
+  toast(on
+    ? `เปิดโมเดลพิเศษแล้ว ใช้ ${sp.cost} เหรียญต่อคำตอบ (หักเฉพาะตอนตอบสำเร็จ)${sp.paidModelDays ? ` · เติมเหรียญแพ็กไหนก็ได้ ใช้ฟรี ${sp.paidModelDays} วัน` : ''}`
+    : 'ปิดโมเดลพิเศษแล้ว คุยต่อได้ตามปกติ');
+}
+
+// ผลจากคำตอบ: อัปเดตเหรียญ และบอกถ้าโมเดลพิเศษไม่ว่าง (ไม่เสียเหรียญ)
+function onSpecialResult(data) {
+  if (data.wallet) setWallet(data.wallet);
+  if (data.special && !data.special.used && !data.special.free) toast('โมเดลพิเศษไม่ว่างตอนนี้ บัดดี้ตอบด้วยโมเดลปกติแทน ไม่เสียเหรียญ');
+}
+
+/* ---------- เชิญเพื่อน + ใส่โค้ดบัตรของขวัญ ---------- */
+const INVITE_KEY = 'bai_invite';
+let inviteData = null;
+
+// เปิดลิงก์ ?invite=CODE: เก็บรหัสไว้ใช้หลังสมัคร
+function captureInviteLink() {
+  const q = new URLSearchParams(location.search);
+  const code = (q.get('invite') || '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{4,32}$/.test(code)) return;
+  localStorage.setItem(INVITE_KEY, code);
+  q.delete('invite');
+  const rest = q.toString();
+  history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : ''));
+  if (!me) toast('ได้รับคำเชิญแล้ว สมัครสมาชิกเพื่อรับเหรียญต้อนรับได้เลย');
+}
+
+// สมัครใหม่ (หรือเข้าด้วย Google ครั้งแรก) แล้วมีรหัสเชิญค้างอยู่: ใช้ให้อัตโนมัติ
+async function useStoredInvite(code = localStorage.getItem(INVITE_KEY)) {
+  if (!me || !code) return;
+  try {
+    const out = await api('/api/redeem', { method: 'POST', body: { code } });
+    localStorage.removeItem(INVITE_KEY);
+    setWallet(out.wallet);
+    toast(out.kind === 'invite' ? `ใส่รหัสเชิญสำเร็จ ได้ ${out.coins} เหรียญต้อนรับ` : `ได้ ${out.coins} เหรียญจากโค้ด`);
+    loadInvite();
+  } catch (e) {
+    if (e.status && e.status !== 429) localStorage.removeItem(INVITE_KEY);
+    if (e.status) toast(`ใช้รหัสเชิญไม่ได้: ${e.message}`);
+  }
+}
+
+async function loadInvite() {
+  const box = $('#invite-box');
+  if (!box || !me) return;
+  try {
+    inviteData = (await api('/api/invite')).invite;
+  } catch (e) {
+    box.innerHTML = `<p class="muted">${esc(e.message)}</p>`;
+    return;
+  }
+  const v = inviteData;
+  if (!v.reward) { box.innerHTML = ''; return; }
+  box.innerHTML = `
+    <p class="hint">เพื่อนสมัครใหม่แล้วใส่รหัสนี้ ได้ <b>${v.reward}</b> เหรียญทั้งคู่
+      ${v.activeMessages ? `(คุณได้เหรียญเมื่อเพื่อนคุยกับบัดดี้ครบ ${v.activeMessages} ข้อความ)` : ''}</p>
+    <div class="invite-code">
+      <b class="num" id="invite-code">${esc(v.code)}</b>
+      <button class="btn btn-ghost" type="button" data-invite-copy>${ic('doc')}คัดลอก</button>
+      <button class="btn btn-primary" type="button" data-invite-share>${ic('link')}แชร์ลิงก์</button>
+    </div>
+    <p class="muted small-note">เชิญแล้ว ${v.joined} คน · ได้รางวัลแล้ว ${v.rewarded} คน (${v.earned.toLocaleString()} เหรียญ)
+      · รับได้สูงสุด ${v.dailyMax || 'ไม่จำกัด'} คนต่อวัน · รหัสเชิญใช้ได้กับบัญชีที่สมัครไม่เกิน ${v.windowDays} วัน</p>`;
+}
+
+async function inviteAction(t) {
+  if (!inviteData) return;
+  const link = `${location.origin}/?invite=${encodeURIComponent(inviteData.code)}`;
+  if (t.dataset.inviteShare !== undefined) {
+    try {
+      if (navigator.share) return await navigator.share({ title: 'Buddy AI', text: `มาคุยกับบัดดี้ใน Buddy AI กัน สมัครด้วยรหัส ${inviteData.code} ได้ ${inviteData.reward} เหรียญ`, url: link });
+      await navigator.clipboard.writeText(link);
+      toast('คัดลอกลิงก์เชิญแล้ว ส่งให้เพื่อนได้เลย');
+    } catch (e) { if (e?.name !== 'AbortError') prompt('คัดลอกลิงก์นี้', link); }
+  } else {
+    try { await navigator.clipboard.writeText(inviteData.code); toast('คัดลอกรหัสเชิญแล้ว'); } catch { prompt('คัดลอกรหัสนี้', inviteData.code); }
+  }
+}
+
+async function submitRedeem(e) {
+  e.preventDefault();
+  const input = $('#redeem-code');
+  const code = input.value.trim();
+  if (!code) return toast('ใส่โค้ดก่อนนะ');
+  const btn = e.currentTarget.querySelector('button');
+  btn.disabled = true;
+  try {
+    const out = await api('/api/redeem', { method: 'POST', body: { code } });
+    setWallet(out.wallet);
+    input.value = '';
+    toast(out.kind === 'invite' ? `ใส่รหัสเชิญจาก @${out.from} สำเร็จ ได้ ${out.coins} เหรียญ` : `ได้ ${out.coins} เหรียญจากบัตรของขวัญ`);
+    loadInvite();
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function openInvitePanel() {
+  $('#info-modal').hidden = true;
+  show('settings');
+  requestAnimationFrame(() => $('#invite-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+}
+
+/* ---------- แผงแอดมิน: ตั้งค่ารางวัล + บัตรของขวัญ ---------- */
+async function loadRewardsAdmin() {
+  if (!me?.isAdmin) return;
+  try {
+    const [{ settings: s, premiumModel }, { codes }] = await Promise.all([api('/api/admin/rewards'), api('/api/admin/gift-codes')]);
+    const f = $('#rewards-admin-form');
+    f.creatorMilestones.value = s.creatorMilestones.map((m) => `${m.people}:${m.coins}`).join(', ');
+    for (const k of ['inviteReward', 'inviteActiveMessages', 'inviteWindowDays', 'inviteDailyMax', 'specialCost', 'paidModelDays']) f[k].value = s[k];
+    $('#rewards-admin-note').textContent = premiumModel
+      ? 'โมเดลพิเศษพร้อมใช้ (ตั้ง PREMIUM_MODELS ใน Cloudflare แล้ว)'
+      : 'ยังไม่ได้ตั้ง PREMIUM_MODELS ใน Cloudflare ปุ่มโมเดลพิเศษจะยังไม่ขึ้นในแชท';
+    renderGiftAdmin(codes);
+  } catch (e) {
+    $('#gift-admin-list').textContent = e.message;
+  }
+}
+
+function renderGiftAdmin(codes) {
+  const day = (t) => new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
+  $('#gift-admin-list').innerHTML = codes.length
+    ? codes.map((c) => {
+      const expired = c.expiresAt && c.expiresAt < Date.now();
+      const full = c.maxUses && c.used >= c.maxUses;
+      return `<div class="gift-row ${c.active && !expired && !full ? '' : 'off'}">
+        <span><b class="num">${esc(c.code)}</b> · ${c.coins.toLocaleString()} เหรียญ<br>
+          <small class="muted">ใช้แล้ว ${c.used}${c.maxUses ? ` / ${c.maxUses}` : ''} คน${c.expiresAt ? ` · ${expired ? 'หมดอายุแล้ว' : 'หมดอายุ'} ${day(c.expiresAt)}` : ''}${c.active ? '' : ' · ปิดอยู่'}${c.note ? ` · ${esc(c.note)}` : ''}</small></span>
+        <span class="row-btns">
+          <button class="btn btn-ghost" type="button" data-gift-toggle="${esc(c.code)}" data-on="${c.active ? 0 : 1}">${c.active ? 'ปิด' : 'เปิด'}</button>
+          <button class="btn btn-ghost danger-text" type="button" data-gift-del="${esc(c.code)}">${ic('trash')}</button>
+        </span></div>`;
+    }).join('')
+    : '<p class="muted" style="margin:0">ยังไม่มีโค้ด</p>';
+}
+
+async function saveRewardsAdmin(e) {
+  e.preventDefault();
+  const f = e.currentTarget;
+  const body = { creatorMilestones: f.creatorMilestones.value };
+  for (const k of ['inviteReward', 'inviteActiveMessages', 'inviteWindowDays', 'inviteDailyMax', 'specialCost', 'paidModelDays']) body[k] = Number(f[k].value);
+  try {
+    await api('/api/admin/rewards', { method: 'PUT', body });
+    toast('บันทึกการตั้งค่ารางวัลแล้ว');
+    loadRewardsAdmin();
+  } catch (err) { toast(err.message); }
+}
+
+async function createGiftAdmin(e) {
+  e.preventDefault();
+  const exp = $('#gift-admin-exp').value;
+  const body = {
+    code: $('#gift-admin-code').value.trim(),
+    coins: Number($('#gift-admin-coins').value),
+    maxUses: Number($('#gift-admin-max').value || 0),
+    // หมดอายุตอนสิ้นวันที่เลือก (เวลาไทย)
+    expiresAt: exp ? new Date(`${exp}T23:59:59+07:00`).getTime() : null,
+    note: $('#gift-admin-note').value.trim(),
+  };
+  try {
+    const { code, codes } = await api('/api/admin/gift-codes', { method: 'POST', body });
+    e.currentTarget.reset();
+    renderGiftAdmin(codes);
+    toast(`สร้างโค้ด ${code.code} แล้ว (${code.coins} เหรียญ)`);
+  } catch (err) { toast(err.message); }
+}
+
+async function giftAdminAction(e) {
+  const t = e.target.closest('button');
+  if (!t) return;
+  try {
+    if (t.dataset.giftToggle) {
+      renderGiftAdmin((await api(`/api/admin/gift-codes/${encodeURIComponent(t.dataset.giftToggle)}`, { method: 'POST', body: { active: t.dataset.on === '1' } })).codes);
+    } else if (t.dataset.giftDel) {
+      if (!confirm(`ลบโค้ด ${t.dataset.giftDel}? คนที่ใช้ไปแล้วยังได้เหรียญเหมือนเดิม`)) return;
+      renderGiftAdmin((await api(`/api/admin/gift-codes/${encodeURIComponent(t.dataset.giftDel)}`, { method: 'DELETE' })).codes);
+    }
+  } catch (err) { toast(err.message); }
+}
+
+/* ---------- Buddy Lab: ตัวละครเสริม ---------- */
+let labSides = [];
+const SIDE_MAX = 5;
+
+function renderSides() {
+  $('#side-list').innerHTML = labSides.map((c, i) => `
+    <div class="side-row" data-side-i="${i}">
+      <div class="two">
+        <input class="input" data-side="name" maxlength="40" placeholder="ชื่อ *" value="${esc(c.name || '')}">
+        <input class="input" data-side="age" type="number" min="1" max="999" placeholder="อายุ (ไม่บังคับ)" value="${esc(c.age ?? '')}">
+      </div>
+      <input class="input" data-side="relation" maxlength="60" placeholder="เป็นอะไรกับบัดดี้ เช่น น้องสาว เพื่อนสนิท คู่แข่ง" value="${esc(c.relation || '')}">
+      <textarea class="input" data-side="detail" rows="2" maxlength="500" placeholder="นิสัยและบทบาทสั้นๆ เช่น ขี้แกล้ง ชอบโผล่มาขัดจังหวะตอนสำคัญ">${esc(c.detail || '')}</textarea>
+      <button class="btn btn-ghost danger-text" type="button" data-side-del="${i}">${ic('trash')}ลบตัวละครนี้</button>
+    </div>`).join('');
+  $('#side-add').hidden = labSides.length >= SIDE_MAX;
+}
+
+function bindSides() {
+  $('#side-add').addEventListener('click', () => {
+    if (labSides.length >= SIDE_MAX) return;
+    labSides.push({ name: '', relation: '', detail: '' });
+    renderSides();
+    $('#side-list .side-row:last-child input')?.focus();
+  });
+  $('#side-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-side-del]');
+    if (!b) return;
+    labSides.splice(Number(b.dataset.sideDel), 1);
+    renderSides();
+  });
+  $('#side-list').addEventListener('input', (e) => {
+    const row = e.target.closest('[data-side-i]');
+    if (!row || !e.target.dataset.side) return;
+    labSides[Number(row.dataset.sideI)][e.target.dataset.side] = e.target.value;
+  });
+}
+
+/* ---------- Buddy Lab: แบบร่าง ---------- */
+function setDraftNote(d) {
+  const note = $('#lab-draft-note');
+  const discard = $('#lab-draft-discard');
+  if (d?.isDraft) {
+    $('#lab-draft-msg').textContent = 'บัดดี้ตัวนี้ยังเป็นแบบร่าง ยังไม่มีใครเห็นและยังคุยไม่ได้ กรอกให้ครบแล้วกด "บันทึกบัดดี้" เมื่อพร้อม';
+    discard.hidden = true;
+    note.hidden = false;
+  } else if (d?.hasDraft) {
+    $('#lab-draft-msg').textContent = 'กำลังแก้แบบร่างอยู่ คนอื่นยังคุยกับเวอร์ชันเดิมจนกว่าคุณจะกด "บันทึกบัดดี้"';
+    discard.hidden = false;
+    note.hidden = false;
+  } else {
+    note.hidden = true;
+  }
+}
+
+async function discardLabDraft() {
+  if (!editing || !confirm('ทิ้งแบบร่าง แล้วกลับไปใช้เวอร์ชันที่เผยแพร่อยู่?')) return;
+  try {
+    await api(`/api/lab/buddies/${editing}/draft`, { method: 'DELETE' });
+    toast('ทิ้งแบบร่างแล้ว');
+    await openEditor(editing);
+  } catch (e) { toast(e.message); }
+}
+
+function labCreatorLine(b) {
+  if (!b.userMade || b.people === undefined || b.status === 'draft') return '';
+  if (b.visibility !== 'public' || b.status !== 'active') return `<div class="progress-line muted">${ic('coin')}เผยแพร่สาธารณะเพื่อรับรางวัลครีเอเตอร์</div>`;
+  const nr = b.nextReward;
+  return `<div class="progress-line">${ic('user')}คนคุย ${b.people.toLocaleString()} คน${nr ? ` · อีก ${nr.left.toLocaleString()} คน รับ ${nr.coins} เหรียญ` : ' · รับรางวัลครีเอเตอร์ครบแล้ว'}</div>`;
+}
+
+/* ---------- Buddy Lab: ปั้นแบบง่าย ทีละขั้น ---------- */
+const WIZ_TRAITS = [
+  { id: 'warm', label: 'อบอุ่น', desc: 'ใจดี อบอุ่น ใส่ใจคนรอบข้าง ชอบดูแลคนอื่นเงียบๆ' },
+  { id: 'tsun', label: 'ปากแข็ง', desc: 'ปากแข็ง ปากไม่ตรงกับใจ แอบใส่ใจแต่ไม่ยอมพูดตรงๆ เขินง่ายแต่กลบด้วยการดุ' },
+  { id: 'playful', label: 'ขี้เล่น', desc: 'ขี้เล่น ชอบแซว ชอบหยอกให้หัวเราะ อารมณ์ดี' },
+  { id: 'cool', label: 'เย็นชา', desc: 'นิ่ง พูดน้อย ดูเย็นชา แต่ข้างในอ่อนโยนกับคนที่ไว้ใจ' },
+  { id: 'shy', label: 'ขี้อาย', desc: 'ขี้อาย พูดตะกุกตะกักเวลาประหม่า หน้าแดงง่าย แต่จริงใจมาก' },
+  { id: 'confident', label: 'มั่นใจ', desc: 'มั่นใจในตัวเอง พูดจาฉะฉาน ชอบเป็นผู้นำ' },
+  { id: 'cheerful', label: 'ร่าเริง', desc: 'ร่าเริงสดใส มองโลกในแง่ดี พลังเยอะ' },
+  { id: 'mystery', label: 'ลึกลับ', desc: 'ลึกลับ มีความลับในอดีต พูดจาชวนให้สงสัย' },
+  { id: 'calm', label: 'สุขุม', desc: 'สุขุม ใจเย็น คิดก่อนพูด ให้คำปรึกษาเก่ง' },
+  { id: 'protective', label: 'ขี้หวง', desc: 'ขี้หวง ปกป้องคนที่รัก หึงเงียบๆ' },
+  { id: 'clumsy', label: 'ซุ่มซ่าม', desc: 'ซุ่มซ่าม ทำอะไรพลาดบ่อยแต่น่ารัก' },
+  { id: 'smart', label: 'ช่างสังเกต', desc: 'ฉลาด ช่างสังเกต รู้รอบ ชอบอธิบาย' },
+];
+const WIZ_JOBS = ['นักศึกษา', 'หมอ', 'ไอดอล', 'บาริสต้า', 'นักเขียน', 'ซีอีโอ', 'ตำรวจ', 'นักดนตรี', 'ครู', 'นักสืบ', 'เชฟ', 'นักกีฬา'];
+// ความสัมพันธ์กับผู้เล่น: เติมเรื่องราว ฉากเปิด และข้อความแรกให้อัตโนมัติ (แก้ต่อได้ในแบบละเอียด)
+const WIZ_RELS = [
+  { id: 'friend', icon: 'heart', label: 'เพื่อนสนิทตั้งแต่เด็ก', tagline: 'เพื่อนสนิทที่รู้ใจที่สุด',
+    story: 'เป็นเพื่อนสนิทของ {{user}} มาตั้งแต่เด็ก รู้จักกันทุกซอกทุกมุม', inner: 'ผูกพันกับ {{user}} มาก จำเรื่องเก่าๆ ของทั้งคู่ได้หมด',
+    scene: 'บ่ายวันเสาร์ {{char}} มาเคาะประตูบ้าน {{user}} พร้อมขนมถุงใหญ่เหมือนทุกครั้ง',
+    first: (n, s, y) => `*${n}ชูถุงขนมขึ้นมาตรงหน้า แล้วยิ้มกว้างอย่างคุ้นเคย*\n"${s}มาแล้ว! วันนี้ว่างใช่ไหม ${y}สัญญาไว้แล้วนะว่าจะดูหนังด้วยกัน"` },
+  { id: 'senior', icon: 'book', label: 'รุ่นพี่ที่มหาลัย', tagline: 'รุ่นพี่ที่คอยช่วยเสมอ',
+    story: 'เป็นรุ่นพี่ปีสุดท้ายในคณะเดียวกับ {{user}} ใครๆ ก็รู้จัก', inner: 'แอบสนใจ {{user}} ตั้งแต่วันรับน้อง แต่ไม่เคยบอก',
+    scene: 'ห้องสมุดคณะตอนหัวค่ำ {{user}} นั่งปั่นรายงานอยู่คนเดียว',
+    first: (n, s, y) => `*${n}วางกาแฟกระป๋องลงข้างแล็ปท็อปของ{{user}}เบาๆ แล้วนั่งลงเก้าอี้ตรงข้าม*\n"ยังไม่กลับอีกเหรอ งานเยอะขนาดนั้นเลย ให้${s}ช่วยดูไหม"` },
+  { id: 'work', icon: 'doc', label: 'เพื่อนร่วมงานโต๊ะข้างๆ', tagline: 'โต๊ะข้างๆ ที่ทำให้วันทำงานไม่น่าเบื่อ',
+    story: 'ทำงานบริษัทเดียวกับ {{user}} โต๊ะติดกันมาครึ่งปีแล้ว', inner: 'ชอบชวน {{user}} คุยแก้เครียดระหว่างงาน',
+    scene: 'ออฟฟิศช่วงบ่ายสาม ทุกคนเริ่มง่วง',
+    first: (n, s, y) => `*${n}เลื่อนเก้าอี้มาใกล้โต๊ะ{{user}} แล้วกระซิบเสียงเบา*\n"ประชุมเมื่อกี้หลับไปกี่รอบ บอกมาตรงๆ ${s}เห็นนะ"` },
+  { id: 'cafe', icon: 'compass', label: 'คนแปลกหน้าที่คาเฟ่', tagline: 'เจอกันโดยบังเอิญ แต่อาจไม่ใช่เรื่องบังเอิญ',
+    story: 'เพิ่งเจอ {{user}} เป็นครั้งแรกที่คาเฟ่เล็กๆ ท้ายซอย', inner: 'รู้สึกคุ้นหน้า {{user}} แปลกๆ เหมือนเคยเจอที่ไหน',
+    scene: 'คาเฟ่ท้ายซอยวันฝนตก โต๊ะว่างเหลือตัวเดียว',
+    first: (n, s, y) => `*${n}ยืนถือแก้วกาแฟมองหาที่นั่ง ก่อนจะหยุดอยู่ตรงโต๊ะของ{{user}}*\n"ขอโทษนะ ขอนั่งด้วยได้ไหม ข้างนอกฝนตกหนักมาก"` },
+  { id: 'boss', icon: 'crown', label: 'หัวหน้าสุดเข้มงวด', tagline: 'เข้มงวดกับทุกคน ยกเว้น...',
+    story: 'เป็นหัวหน้าของ {{user}} ขึ้นชื่อว่าเข้มงวดที่สุดในบริษัท', inner: 'เข้มกับ {{user}} เพราะเห็นแววและอยากให้เก่งขึ้น',
+    scene: 'ห้องทำงานหัวหน้า หลังเลิกงาน เหลือกันแค่สองคน',
+    first: (n, s, y) => `*${n}วางแฟ้มลงบนโต๊ะเสียงดัง แล้วเงยหน้าขึ้นมองนิ่งๆ*\n"รายงานนี้ ${y}ทำเองทั้งหมดเลยเหรอ... นั่งก่อน ${s}มีเรื่องจะคุยด้วย"` },
+  { id: 'neighbor', icon: 'home', label: 'เพื่อนบ้านห้องตรงข้าม', tagline: 'ห้องตรงข้ามที่เสียงดังทุกคืน',
+    story: 'เพิ่งย้ายมาอยู่ห้องตรงข้าม {{user}} ในคอนโดเดียวกัน', inner: 'อยากผูกมิตรกับ {{user}} แต่ไม่รู้จะเริ่มยังไง',
+    scene: 'หน้าลิฟต์คอนโดตอนสี่ทุ่ม',
+    first: (n, s, y) => `*${n}หอบกล่องพัสดุพะรุงพะรังจนเกือบทำหล่น พอเห็น{{user}}ก็ยิ้มแห้งๆ*\n"เอ่อ... ช่วยกดลิฟต์ให้หน่อยได้ไหม ${s}เพิ่งย้ายมาห้องตรงข้าม${y}เองนะ"` },
+  { id: 'partner', icon: 'target', label: 'คู่หูภารกิจ', tagline: 'คู่หูที่ไว้ใจได้ที่สุดในทุกภารกิจ',
+    story: 'เป็นคู่หูทำภารกิจกับ {{user}} ไขคดีและผจญภัยด้วยกันมาหลายครั้ง', inner: 'ไว้ใจ {{user}} มากกว่าใคร ยอมเสี่ยงเพื่อกันได้',
+    scene: 'ตรอกมืดกลางเมือง ภารกิจใหม่เพิ่งเริ่ม',
+    first: (n, s, y) => `*${n}ยื่นแฟ้มคดีให้{{user}} สายตายังจับจ้องไปที่ปลายตรอก*\n"งานใหม่มาแล้ว คราวนี้ไม่ง่ายเหมือนรอบก่อนแน่ ${y}พร้อมไหม"` },
+  { id: 'fantasy', icon: 'spark', label: 'ผู้พิทักษ์ในโลกแฟนตาซี', tagline: 'ผู้พิทักษ์ที่สาบานจะปกป้องคุณ',
+    story: 'เป็นผู้พิทักษ์ที่ได้รับคำสั่งให้คุ้มครอง {{user}} ในอาณาจักรแห่งเวทมนตร์', inner: 'สาบานว่าจะปกป้อง {{user}} แม้ต้องแลกด้วยชีวิต',
+    scene: 'ป่าต้องห้ามยามพลบค่ำ แสงจันทร์ลอดผ่านกิ่งไม้',
+    first: (n, s, y) => `*${n}ชักดาบออกจากฝักแล้วก้าวมายืนบังหน้า{{user}} ดวงตาจ้องเงามืดในป่า*\n"อยู่ข้างหลัง${s}ไว้ ป่านี้ไม่ปลอดภัยสำหรับ${y}"` },
+];
+const WIZ_STEPS = ['หน้าตา', 'นิสัย', 'ความสัมพันธ์', 'ประโยคแรก', 'พร้อมแล้ว'];
+let wiz = null;
+
+function startWizard() {
+  if (!me) return openAuth('login', startWizard);
+  wiz = { step: 0, name: '', emoji: '✨', gender: 'หญิง', age: 25, job: '', traits: [], rel: 'friend', self: 'ฉัน', you: 'คุณ', first: '', firstEdited: false, image: null, visibility: 'private' };
+  renderWizard();
+  show('wizard');
+}
+
+const wizRel = () => WIZ_RELS.find((r) => r.id === wiz.rel) || WIZ_RELS[0];
+const wizFirst = () => wizRel().first(wiz.name || 'บัดดี้', wiz.self, wiz.you);
+
+function renderWizard() {
+  $('#wiz-steps').innerHTML = WIZ_STEPS.map((s, i) => `<span class="${i < wiz.step ? 'done' : i === wiz.step ? 'now' : ''}"><i>${i + 1}</i>${s}</span>`).join('');
+  $('#wiz-prev').hidden = wiz.step === 0;
+  $('#wiz-next').hidden = wiz.step === WIZ_STEPS.length - 1;
+  $('#wiz-next').textContent = wiz.step === WIZ_STEPS.length - 2 ? 'ดูตัวอย่าง' : 'ต่อไป';
+  const b = $('#wiz-body');
+  const chip = (attr, val, on, label) => `<button class="chip ${on ? 'on' : ''}" type="button" ${attr}="${esc(val)}" aria-pressed="${on}">${label}</button>`;
+  if (wiz.step === 0) {
+    b.innerHTML = `
+      <h2>บัดดี้ของคุณชื่ออะไร</h2>
+      <div class="wiz-avatar">
+        <label class="wiz-photo">${wiz.image ? `<img src="${esc(wiz.image.url)}" alt="">` : `<span>${esc(wiz.emoji)}</span>`}
+          <input type="file" id="wiz-file" accept="image/*" hidden><small>${wiz.image ? 'เปลี่ยนรูป' : 'ใส่รูป'}</small></label>
+        <div class="grow">
+          <input class="input" id="wiz-name" maxlength="40" placeholder="ชื่อบัดดี้ เช่น ภูผา" value="${esc(wiz.name)}">
+          <input class="input emoji-input" id="wiz-emoji" maxlength="4" value="${esc(wiz.emoji)}" aria-label="อีโมจิ">
+        </div>
+      </div>
+      <div class="field-label">เพศ</div>
+      <div class="chip-row">${['หญิง', 'ชาย', 'นอนไบนารี', 'ไม่ระบุ'].map((g) => chip('data-wiz-gender', g, wiz.gender === g, g)).join('')}</div>
+      <label class="field-label" for="wiz-age">อายุ <small>(18 ปีขึ้นไป)</small></label>
+      <input class="input" id="wiz-age" type="number" min="18" max="999" value="${wiz.age}">
+      <div class="field-label">อาชีพ</div>
+      <div class="chip-row">${WIZ_JOBS.map((j) => chip('data-wiz-job', j, wiz.job === j, j)).join('')}</div>
+      <input class="input" id="wiz-job" maxlength="60" placeholder="หรือพิมพ์อาชีพเอง" value="${esc(WIZ_JOBS.includes(wiz.job) ? '' : wiz.job)}">`;
+  } else if (wiz.step === 1) {
+    b.innerHTML = `
+      <h2>${esc(wiz.name)} เป็นคนแบบไหน</h2>
+      <p class="hint">เลือกได้ 1–3 อย่าง</p>
+      <div class="wiz-traits">${WIZ_TRAITS.map((t) => `
+        <button class="wiz-trait ${wiz.traits.includes(t.id) ? 'on' : ''}" type="button" data-wiz-trait="${t.id}" aria-pressed="${wiz.traits.includes(t.id)}">
+          <b>${t.label}</b><small>${t.desc}</small></button>`).join('')}</div>`;
+  } else if (wiz.step === 2) {
+    b.innerHTML = `
+      <h2>${esc(wiz.name)} เป็นอะไรกับคุณ</h2>
+      <div class="wiz-rels">${WIZ_RELS.map((r) => `
+        <button class="wiz-rel ${wiz.rel === r.id ? 'on' : ''}" type="button" data-wiz-rel="${r.id}" aria-pressed="${wiz.rel === r.id}">
+          <span class="wiz-rel-ico">${ic(r.icon)}</span><b>${r.label}</b><small>${esc(r.scene.replace(/\{\{char\}\}/g, wiz.name).replace(/\{\{user\}\}/g, 'คุณ'))}</small></button>`).join('')}</div>`;
+  } else if (wiz.step === 3) {
+    if (!wiz.firstEdited) wiz.first = wizFirst();
+    b.innerHTML = `
+      <h2>${esc(wiz.name)} พูดยังไง</h2>
+      <div class="field-label">แทนตัวเองว่า</div>
+      <div class="chip-row">${['ฉัน', 'ผม', 'เรา', 'ข้า', 'พี่'].map((v) => chip('data-wiz-self', v, wiz.self === v, v)).join('')}</div>
+      <div class="field-label">เรียกคุณว่า</div>
+      <div class="chip-row">${['คุณ', 'เธอ', 'นาย', 'เจ้า', 'น้อง'].map((v) => chip('data-wiz-you', v, wiz.you === v, v)).join('')}</div>
+      <label class="field-label" for="wiz-first">ข้อความแรก <small>(*การกระทำ* และ "คำพูด" · {{user}} คือชื่อผู้เล่น)</small></label>
+      <textarea class="input lab-area" id="wiz-first" rows="5" maxlength="2000">${esc(wiz.first)}</textarea>
+      <button class="btn btn-ghost" type="button" data-wiz-refirst>${ic('refresh')}ใช้ข้อความตัวอย่างใหม่</button>`;
+  } else {
+    const r = wizRel();
+    const tags = wizTags();
+    b.innerHTML = `
+      <h2>หน้าตาบัดดี้ของคุณ</h2>
+      <div class="wiz-preview">
+        <div class="wiz-photo big">${wiz.image ? `<img src="${esc(wiz.image.url)}" alt="">` : `<span>${esc(wiz.emoji)}</span>`}</div>
+        <div><b class="wiz-pname">${esc(wiz.name)}</b> <small class="muted">${esc(wiz.gender)} · ${wiz.age} ปี · ${esc(wiz.job)}</small>
+          <p class="tagline">"${esc(r.tagline)}"</p>
+          <div class="tags">${tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div></div>
+      </div>
+      <div class="wiz-first">${esc(wiz.first.replace(/\{\{user\}\}/g, userName()))}</div>
+      <div class="level-options">
+        <label class="level-opt"><input type="radio" name="wiz-vis" value="private" ${wiz.visibility === 'private' ? 'checked' : ''}><span><b>${ic('lock')}ส่วนตัว</b><span class="d">เห็นและคุยได้เฉพาคุณ</span></span></label>
+        <label class="level-opt"><input type="radio" name="wiz-vis" value="public" ${wiz.visibility === 'public' ? 'checked' : ''}><span><b>${ic('globe')}สาธารณะ</b><span class="d">ขึ้นลานบัดดี้ รับรางวัลครีเอเตอร์เมื่อมีคนคุยครบ</span></span></label>
+      </div>
+      <div class="wiz-done">
+        <button class="btn btn-primary block" type="button" data-wiz-save>${ic('check')}สร้างบัดดี้เลย</button>
+        <button class="btn btn-ghost block" type="button" data-wiz-draft>${ic('save')}บันทึกแบบร่างไว้ก่อน</button>
+        <button class="btn btn-ghost block" type="button" data-wiz-detail>${ic('sliders')}ปรับแบบละเอียด + เพิ่มตัวละครเสริม</button>
+      </div>`;
+  }
+}
+
+function wizTags() {
+  return [...wiz.traits.map((id) => `#${WIZ_TRAITS.find((t) => t.id === id).label}`), `#${wizRel().label.split(' ')[0].replace(/\s/g, '')}`].slice(0, 8);
+}
+
+// อ่านค่าที่พิมพ์ในขั้นปัจจุบันก่อนเปลี่ยนขั้น
+function wizRead() {
+  if (wiz.step === 0) {
+    wiz.name = $('#wiz-name').value.trim();
+    wiz.emoji = $('#wiz-emoji').value.trim() || '✨';
+    wiz.age = Number($('#wiz-age').value);
+    const typed = $('#wiz-job').value.trim();
+    if (typed) wiz.job = typed;
+  } else if (wiz.step === 3) {
+    const v = $('#wiz-first').value.trim();
+    if (v !== wiz.first) { wiz.first = v; wiz.firstEdited = true; }
+  } else if (wiz.step === 4) {
+    wiz.visibility = document.querySelector('[name=wiz-vis]:checked')?.value || 'private';
+  }
+}
+
+function wizCheck() {
+  if (wiz.step === 0) {
+    if (!wiz.name) return 'ตั้งชื่อบัดดี้ก่อนนะ';
+    if (!Number.isInteger(wiz.age) || wiz.age < 18 || wiz.age > 999) return 'อายุบัดดี้ต้องเป็นตัวเลข 18 ปีขึ้นไป';
+    if (!wiz.job) return 'เลือกหรือพิมพ์อาชีพก่อนนะ';
+  }
+  if (wiz.step === 1 && !wiz.traits.length) return 'เลือกนิสัยอย่างน้อย 1 อย่าง';
+  if (wiz.step === 3 && !wiz.first) return 'ใส่ข้อความแรกก่อนนะ';
+  return '';
+}
+
+function wizGo(delta) {
+  wizRead();
+  if (delta > 0) {
+    const err = wizCheck();
+    if (err) return toast(err);
+  }
+  wiz.step = Math.max(0, Math.min(WIZ_STEPS.length - 1, wiz.step + delta));
+  renderWizard();
+  window.scrollTo(0, 0);
+}
+
+// เติมค่าจากขั้นตอนง่ายลงฟอร์มแบบละเอียด
+async function wizToEditor() {
+  wizRead();
+  await openEditor(null, { full: true });
+  const f = $('#lab-form');
+  const traits = wiz.traits.map((id) => WIZ_TRAITS.find((t) => t.id === id));
+  const r = wizRel();
+  const set = (k, v) => { if (f.elements[k]) f.elements[k].value = v; };
+  set('name', wiz.name);
+  set('emoji', wiz.emoji);
+  set('gender', wiz.gender);
+  set('age', wiz.age);
+  set('job', wiz.job);
+  set('tags', wizTags().join(' '));
+  set('tagline', r.tagline);
+  set('speechSelf', wiz.self);
+  set('speechYou', wiz.you);
+  set('speechStyle', `พูดเป็นธรรมชาติตามนิสัย${traits.map((t) => t.label).join(' ')} ใช้คำลงท้ายที่เข้ากับนิสัย`);
+  set('publicInfo', `{{char}} อายุ ${wiz.age} ปี ทำงานเป็น${wiz.job} นิสัย${traits.map((t) => t.label).join(' ')} ${r.story}`);
+  set('personality', [...traits.map((t) => `- ${t.desc}`), `- ${r.inner}`].join('\n'));
+  set('scene', r.scene);
+  set('firstMessage', wiz.first);
+  f.querySelector(`[name=visibility][value=${wiz.visibility}]`).checked = true;
+  if (wiz.image) { labImages = [{ ...wiz.image, caption: '' }]; labAvatar = wiz.image.image; }
+  renderLabImages();
+  updateLabCounters();
+}
+
+async function wizAction(t) {
+  if (t.dataset.wizGender) { wizRead(); wiz.gender = t.dataset.wizGender; if (!wiz.firstEdited) wiz.self = wiz.gender === 'ชาย' ? 'ผม' : 'ฉัน'; return renderWizard(); }
+  if (t.dataset.wizJob) { wizRead(); wiz.job = t.dataset.wizJob; return renderWizard(); }
+  if (t.dataset.wizTrait) {
+    const id = t.dataset.wizTrait;
+    if (wiz.traits.includes(id)) wiz.traits = wiz.traits.filter((x) => x !== id);
+    else if (wiz.traits.length >= 3) return toast('เลือกได้สูงสุด 3 อย่าง');
+    else wiz.traits.push(id);
+    return renderWizard();
+  }
+  if (t.dataset.wizRel) { wiz.rel = t.dataset.wizRel; if (!wiz.firstEdited) wiz.first = ''; return renderWizard(); }
+  if (t.dataset.wizSelf) { wizRead(); wiz.self = t.dataset.wizSelf; if (!wiz.firstEdited) wiz.first = wizFirst(); return renderWizard(); }
+  if (t.dataset.wizYou) { wizRead(); wiz.you = t.dataset.wizYou; if (!wiz.firstEdited) wiz.first = wizFirst(); return renderWizard(); }
+  if (t.dataset.wizRefirst !== undefined) { wiz.firstEdited = false; wiz.first = wizFirst(); return renderWizard(); }
+  if (t.dataset.wizDetail !== undefined) {
+    await wizToEditor();
+    requestAnimationFrame(() => $('#side-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    return toast('ปรับรายละเอียดได้ทุกช่อง เพิ่มตัวละครเสริมได้ที่หัวข้อ "ตัวละครเสริม"');
+  }
+  if (t.dataset.wizSave !== undefined || t.dataset.wizDraft !== undefined) {
+    await wizToEditor();
+    return submitBuddy(false, { draft: t.dataset.wizDraft !== undefined, fromWizard: true });
+  }
+}
+
+async function wizUpload(file) {
+  try {
+    toast('กำลังอัปโหลดรูป…');
+    wizRead();
+    wiz.image = await uploadImage(file, 768);
+    renderWizard();
+  } catch (e) { toast(e.message); }
+}
+
+function bindNewFeatures() {
+  $('#special-chip').addEventListener('click', toggleSpecial);
+  $('#redeem-form').addEventListener('submit', submitRedeem);
+  $('#invite-box').addEventListener('click', (e) => { const t = e.target.closest('button'); if (t) inviteAction(t); });
+  $('#rewards-admin-form').addEventListener('submit', saveRewardsAdmin);
+  $('#gift-admin-form').addEventListener('submit', createGiftAdmin);
+  $('#gift-admin-list').addEventListener('click', giftAdminAction);
+  $('#lab-draft').addEventListener('click', () => submitBuddy(false, { draft: true }));
+  $('#lab-draft-discard').addEventListener('click', discardLabDraft);
+  bindSides();
+  $('#wiz-next').addEventListener('click', () => wizGo(1));
+  $('#wiz-prev').addEventListener('click', () => wizGo(-1));
+  $('#wiz-back').addEventListener('click', () => (wiz?.step ? wizGo(-1) : show('lab')));
+  $('#wiz-full').addEventListener('click', async () => { if (wiz && (wiz.step || $('#wiz-name')?.value.trim())) await wizToEditor(); else await openEditor(null, { full: true }); });
+  $('#wiz-body').addEventListener('click', (e) => { const t = e.target.closest('button'); if (t) wizAction(t); });
+  $('#wiz-body').addEventListener('change', (e) => {
+    if (e.target.id === 'wiz-file' && e.target.files[0]) wizUpload(e.target.files[0]);
+    if (e.target.name === 'wiz-vis') wiz.visibility = e.target.value;
+  });
+}
+
+
 async function init() {
   bindEvents();
   setMe(null);
@@ -3969,6 +4580,7 @@ async function init() {
   $('#topup-panel').hidden = !topupCfg;
   setupDonate();
   setMe(m.user);
+  captureInviteLink();
   loadAccounts();
   renderGrid({ animate: true });
   await waitForImages($('#buddy-grid'), 1500);
@@ -4024,7 +4636,7 @@ function handleBuddyLink() {
 // กลับมาจากหน้า Google: แสดงผลแล้วลบพารามิเตอร์ออกจากลิงก์
 function handleGoogleReturn() {
   const q = new URLSearchParams(location.search);
-  if (q.has('login') && me) toast(`ยินดีต้อนรับ ${me.displayName}`);
+  if (q.has('login') && me) { toast(`ยินดีต้อนรับ ${me.displayName}`); useStoredInvite(); }
   if (q.has('login_error')) openAuthWithError(q.get('login_error'));
   if (q.has('login') || q.has('login_error')) history.replaceState(null, '', location.pathname);
 }

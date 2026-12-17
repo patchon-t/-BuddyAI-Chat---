@@ -7,6 +7,7 @@ import { getWallet, logCoins } from './economy.js';
 import { promptPayTarget, qrSvg } from './donate.js';
 import { getPerks, grantModelStmt, grantPerksStmt } from './perks.js';
 import { premiumProviders } from './providers.js';
+import { getSettings } from './settings.js';
 
 const httpError = (status, message, code) => Object.assign(new Error(message), { status, code });
 const HOUR = 60 * 60 * 1000;
@@ -35,9 +36,17 @@ export function premiumConfigured(env) {
   return premiumProviders(env).length > 0;
 }
 
-function packView(p, first) {
+// วันใช้โมเดลพิเศษที่แพ็กนี้ให้: ทุกแพ็กที่จ่ายเงินได้อย่างน้อย paidModelDays วัน (แอดมินตั้งได้ 0 = ใช้ตามแพ็กเดิม)
+// แพ็กที่มีสิทธิ์ Amazing ได้โมเดลพิเศษอยู่แล้วตลอดช่วงสิทธิ์
+export function packModelDays(p, paidModelDays = 0) {
+  const base = p.modelDays || 0;
+  if ((p.perkDays || 0) >= paidModelDays) return base;
+  return Math.max(base, paidModelDays);
+}
+
+function packView(p, first, paidModelDays) {
   const amount = Math.round(p.price * 100 * (first ? 1 - FIRST_DISCOUNT : 1));
-  return { id: p.id, coins: p.coins, price: p.price, pay: amount / 100, perkDays: p.perkDays || 0, modelDays: p.modelDays || 0 };
+  return { id: p.id, coins: p.coins, price: p.price, pay: amount / 100, perkDays: p.perkDays || 0, modelDays: packModelDays(p, paidModelDays) };
 }
 
 function orderView(o) {
@@ -67,6 +76,7 @@ async function expireOld(db, userId) {
 export async function topupInfo(db, env, userId) {
   const cfg = topupConfig(env);
   if (!cfg) return { enabled: false };
+  const settings = await getSettings(db);
   await expireOld(db, userId);
   const first = await firstEligible(db, userId);
   const { results } = await db
@@ -80,7 +90,7 @@ export async function topupInfo(db, env, userId) {
     premiumModel: cfg.premiumModel,
     firstDiscount: first,
     discountPercent: Math.round(FIRST_DISCOUNT * 100),
-    packs: TOPUP_PACKS.map((p) => packView(p, first)),
+    packs: TOPUP_PACKS.map((p) => packView(p, first, cfg.premiumModel ? (settings.paidModelDays || 0) : 0)),
     pending: pending ? orderView(pending) : null,
     orders: results.filter((o) => o.status !== 'expired' || o.trans_ref).map(orderView),
     perks: await getPerks(db, userId),
@@ -288,7 +298,8 @@ async function creditOrder(db, o, transRef, by) {
                 ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`).bind(o.user_id, o.coins),
   ];
   if (pack?.perkDays) stmts.push(grantPerksStmt(db, o.user_id, pack.perkDays));
-  if (pack?.modelDays) stmts.push(grantModelStmt(db, o.user_id, pack.modelDays));
+  const modelDays = pack ? packModelDays(pack, (await getSettings(db)).paidModelDays || 0) : 0;
+  if (modelDays) stmts.push(grantModelStmt(db, o.user_id, modelDays));
   try {
     await db.batch(stmts);
   } catch (e) {

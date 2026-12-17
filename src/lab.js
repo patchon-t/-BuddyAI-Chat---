@@ -34,19 +34,51 @@ const LABELS = {
 
 const clean = (v) => String(v ?? '').replace(/\r\n/g, '\n').replace(/[<>]/g, '').trim();
 
-export function validateBuddy(body) {
+export const MAX_SIDE_CHARACTERS = 5;
+const SIDE_LIMITS = { name: 40, relation: 60, detail: 500 };
+
+// ตัวละครเสริม: คนรอบตัวบัดดี้หลัก (เพื่อน ศัตรู ครอบครัว) ที่ AI ใส่เข้ามาในเรื่องได้
+function validateSideCharacters(list) {
+  const out = [];
+  for (const c of Array.isArray(list) ? list : []) {
+    const name = clean(c?.name);
+    const relation = clean(c?.relation);
+    const detail = clean(c?.detail);
+    if (!name && !relation && !detail) continue;
+    if (!name) throw httpError(400, 'ตัวละครเสริมทุกตัวต้องมีชื่อ');
+    for (const [k, v] of Object.entries({ name, relation, detail })) {
+      if (v.length > SIDE_LIMITS[k]) throw httpError(400, `ตัวละครเสริม ${name}: ข้อมูลยาวเกินไป`);
+    }
+    if (c?.age !== undefined && c?.age !== '' && c?.age !== null) {
+      const age = Number(c.age);
+      if (!Number.isInteger(age) || age < 1 || age > 999) throw httpError(400, `ตัวละครเสริม ${name}: อายุต้องเป็นตัวเลข`);
+      out.push({ name, relation, detail, age });
+    } else {
+      out.push({ name, relation, detail });
+    }
+  }
+  if (out.length > MAX_SIDE_CHARACTERS) throw httpError(400, `ใส่ตัวละครเสริมได้สูงสุด ${MAX_SIDE_CHARACTERS} ตัว`);
+  return out;
+}
+
+// draft = บันทึกแบบร่าง: ต้องมีแค่ชื่อ ช่องอื่นว่างได้ (ยังเผยแพร่และคุยไม่ได้จนกว่าจะกรอกครบ)
+export function validateBuddy(body, { draft = false } = {}) {
   const out = {};
   for (const [key, [min, max]] of Object.entries(LIMITS)) {
     const v = clean(body[key]);
-    if (v.length < min) throw httpError(400, `กรุณากรอก${LABELS[key]}`);
+    if (v.length < (draft && key !== 'name' ? 0 : min)) throw httpError(400, `กรุณากรอก${LABELS[key]}`);
     if (v.length > max) throw httpError(400, `${LABELS[key]}ยาวได้ไม่เกิน ${max.toLocaleString()} ตัวอักษร`);
     out[key] = v;
   }
   const age = Number(body.age);
-  if (!Number.isInteger(age) || age < 18 || age > 999) {
+  if (draft && (body.age === '' || body.age === null || body.age === undefined)) {
+    out.age = null;
+  } else if (!Number.isInteger(age) || age < 18 || age > 999) {
     throw httpError(400, 'อายุบัดดี้ต้องเป็นตัวเลข 18 ปีขึ้นไป (บัดดี้ทุกตัวต้องเป็นผู้ใหญ่)');
+  } else {
+    out.age = age;
   }
-  out.age = age;
+  out.sideCharacters = validateSideCharacters(body.sideCharacters);
   out.tags = (Array.isArray(body.tags) ? body.tags : String(body.tags || '').split(/[\s,]+/))
     .map((t) => clean(t).replace(/^#?/, '#'))
     .filter((t) => t.length > 1 && t.length <= 20)
@@ -92,6 +124,8 @@ function rowToBuddy(row, creatorName, creatorDisplay = '') {
     personality: d.personality,
     scene: d.scene || '',
     firstMessage: d.firstMessage,
+    sideCharacters: d.sideCharacters || [],
+    hasDraft: !!row.draft,
     systemPrompt: d.systemPrompt || '',
     speech: {
       self: d.speechSelf || (d.gender === 'หญิง' ? 'ฉัน' : 'ผม'),
@@ -150,7 +184,8 @@ const MODERATION_PROMPT = `คุณเป็นผู้ตรวจเนื�
 
 export async function moderateBuddy(env, data) {
   const text = [data.name, data.job, data.tagline, data.tags.join(' '), data.creatorNote, data.publicInfo,
-    data.personality, data.scene, data.firstMessage, data.systemPrompt, ...data.gallery.map((g) => g.caption)]
+    data.personality, data.scene, data.firstMessage, data.systemPrompt, ...data.gallery.map((g) => g.caption),
+    ...(data.sideCharacters || []).map((c) => [c.name, c.age ? `อายุ ${c.age}` : '', c.relation, c.detail].filter(Boolean).join(' '))]
     .filter(Boolean).join('\n');
   if (BANNED.test(text)) return { ok: false, reason: 'มีคำหรือเนื้อหาที่ไม่เหมาะสม (เนื้อหาทางเพศหรือเกี่ยวกับเด็ก)' };
   if (configuredProviders(env).length === 0) return { ok: true };
@@ -186,11 +221,13 @@ async function checkPublish(env, data, requestReview) {
 }
 
 export async function createBuddy(db, env, user, body) {
-  const data = validateBuddy(body);
+  const draft = body?.draft === true;
+  const data = validateBuddy(body, { draft });
   const { n } = await db.prepare('SELECT COUNT(*) AS n FROM buddies WHERE creator_id = ?').bind(user.id).first();
   if (n >= MAX_BUDDIES_PER_USER) throw httpError(400, `ปั้นบัดดี้ได้สูงสุด ${MAX_BUDDIES_PER_USER} ตัวต่อบัญชี`);
   await assertImagesOwned(db, user.id, data);
-  const review = await checkPublish(env, data, body?.requestReview === true);
+  // แบบร่างของบัดดี้ตัวใหม่: เก็บไว้ในสถานะ draft ไม่มีใครเห็นและยังคุยไม่ได้
+  const review = draft ? { status: 'draft', note: '' } : await checkPublish(env, data, body?.requestReview === true);
   const id = `b_${newId()}`;
   const t = now();
   const { visibility, ...rest } = data;
@@ -211,9 +248,20 @@ async function ownRow(db, env, user, id) {
 
 export async function getEditable(db, env, user, id) {
   const row = await ownRow(db, env, user, id);
-  const d = JSON.parse(row.data);
+  // มีแบบร่างที่ยังไม่เผยแพร่: เปิดแบบร่างขึ้นมาแก้ต่อ (ตัวที่เผยแพร่อยู่ยังเหมือนเดิม)
+  let d = JSON.parse(row.data);
+  let visibility = row.visibility;
+  if (row.draft) {
+    try {
+      const saved = JSON.parse(row.draft);
+      visibility = saved.visibility || visibility;
+      delete saved.visibility;
+      d = saved;
+    } catch { /* แบบร่างเสีย ใช้ตัวที่เผยแพร่อยู่ */ }
+  }
   return {
-    id: row.id, visibility: row.visibility, status: row.status, reviewNote: row.review_note || '', reportCount: row.report_count, ...d,
+    id: row.id, visibility, status: row.status, reviewNote: row.review_note || '', reportCount: row.report_count,
+    hasDraft: !!row.draft, isDraft: row.status === 'draft', ...d,
     avatarUrl: imgUrl(d.avatar), backgroundUrl: imgUrl(d.background),
     gallery: (d.gallery || []).map((g) => ({ ...g, url: imgUrl(g.image) })),
   };
@@ -221,17 +269,37 @@ export async function getEditable(db, env, user, id) {
 
 export async function updateBuddy(db, env, user, id, body) {
   const row = await ownRow(db, env, user, id);
-  const data = validateBuddy(body);
+  const draft = body?.draft === true;
+  const data = validateBuddy(body, { draft });
   await assertImagesOwned(db, row.creator_id, data);
+  if (draft) {
+    const { visibility, ...rest } = data;
+    if (row.status === 'draft') {
+      // ยังไม่เคยเผยแพร่: แก้ตัวแบบร่างตรงๆ
+      await db.prepare('UPDATE buddies SET data = ?, visibility = ?, updated_at = ? WHERE id = ?')
+        .bind(JSON.stringify(rest), visibility, now(), id).run();
+    } else {
+      // เผยแพร่อยู่แล้ว: เก็บการแก้ไว้เป็นแบบร่าง คนอื่นยังคุยกับตัวเดิมได้ตามปกติ
+      await db.prepare('UPDATE buddies SET draft = ? WHERE id = ?').bind(JSON.stringify(data), id).run();
+    }
+    return { status: row.status, draft: true };
+  }
   const review = await checkPublish(env, data, body?.requestReview === true);
   // บัดดี้ที่ถูกซ่อนเพราะโดนรายงาน ยังซ่อนอยู่จนกว่าแอดมินจะคืนสถานะ
   const status = row.status === 'hidden' ? 'hidden' : review.status;
   const { visibility, ...rest } = data;
   await db
-    .prepare('UPDATE buddies SET data = ?, visibility = ?, status = ?, review_note = ?, updated_at = ? WHERE id = ?')
+    .prepare("UPDATE buddies SET data = ?, visibility = ?, status = ?, review_note = ?, draft = '', updated_at = ? WHERE id = ?")
     .bind(JSON.stringify(rest), visibility, status, review.note, now(), id)
     .run();
   return { status };
+}
+
+// ทิ้งแบบร่าง กลับไปใช้ตัวที่เผยแพร่อยู่
+export async function discardDraft(db, env, user, id) {
+  const row = await ownRow(db, env, user, id);
+  if (row.status === 'draft') throw httpError(400, 'บัดดี้ตัวนี้ยังเป็นแบบร่างทั้งตัว ถ้าไม่ใช้แล้วให้ลบทิ้งแทน');
+  await db.prepare("UPDATE buddies SET draft = '' WHERE id = ?").bind(id).run();
 }
 
 export async function deleteBuddy(db, env, user, id) {
@@ -322,6 +390,7 @@ export async function listPendingBuddies(db) {
       tagline: d.tagline || '', creatorNote: d.creatorNote || '', publicInfo: d.publicInfo || '',
       personality: d.personality || '', scene: d.scene || '', firstMessage: d.firstMessage || '',
       systemPrompt: d.systemPrompt || '', speechStyle: d.speechStyle || '', statusLine: d.statusLine || '',
+      sideCharacters: d.sideCharacters || [],
       avatarUrl: imgUrl(d.avatar), backgroundUrl: imgUrl(d.background),
       gallery: (d.gallery || []).map((g) => ({ url: imgUrl(g.image), caption: g.caption || '' })),
     };
