@@ -893,7 +893,7 @@ export async function generateReply(env, buddy, userName, level, history, trunca
     if (!check(text).ok) text = forceFormat(text, buddy.name);
   }
   if (!isSafetyMessage(text)) {
-    text = thirdPersonActions(text, buddy.name, userName);
+    text = thirdPersonActions(text, buddy.name, userName, buddy.speech);
     if (statusOn) text = ensureStatusLine(text, statusFallback);
   }
   return { text, rel, provider: result.provider, model: result.model };
