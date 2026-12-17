@@ -1223,12 +1223,14 @@ function renderMessages(extraHtml = '', { keepScroll = false } = {}) {
       const body = editing ? editorHtml(m) : `<div class="bubble" data-msg="${i}">${rich(fillVars(text, buddy.name))}</div>`;
       html += `<div class="msg bot${editing ? ' editing' : ''}">${av}<div class="msg-col">${chip}${body}</div></div>`;
       if (editing) return;
-      if (i === lastIdx && i > 0 && !sending) {
+      if (i === lastIdx && !sending) {
+        // "เล่าต่อ" กดได้ทุกคำตอบล่าสุด รวมคำทักแรก ส่วนตอบใหม่ใช้ได้หลังผู้เล่นคุยแล้ว
         html += `<div class="msg-tools">
-          <button type="button" data-act="regen" data-style="again">${ic('refresh')}ตอบใหม่</button>
+          <button type="button" class="go-on" data-act="continue" title="ให้บัดดี้ดำเนินเรื่องต่อโดยไม่ต้องพิมพ์">${ic('send')}เล่าต่อ</button>
+          ${i > 0 ? `<button type="button" data-act="regen" data-style="again">${ic('refresh')}ตอบใหม่</button>
           <button type="button" data-act="regen" data-style="character">${ic('user')}ให้ตรงคาแรคเตอร์</button>
           <button type="button" data-act="regen" data-style="better">${ic('spark')}ตอบให้ดีกว่านี้</button>
-          ${canEdit ? `<button type="button" data-act="edit" data-i="${i}">${ic('pen')}แก้ไข</button>` : ''}
+          ${canEdit ? `<button type="button" data-act="edit" data-i="${i}">${ic('pen')}แก้ไข</button>` : ''}` : ''}
         </div>`;
       }
     } else {
@@ -1447,7 +1449,7 @@ function applyReply(data) {
   if (row) { row.preview = data.chat.preview; row.updatedAt = data.chat.updatedAt; }
 }
 
-async function runReply(request, { text = null, autoRegen = true } = {}) {
+async function runReply(request, { text = null, autoRegen = true, retry = 'retry' } = {}) {
   sending = true;
   $('#send').disabled = true;
   const chatId = current.chat.id;
@@ -1486,7 +1488,7 @@ async function runReply(request, { text = null, autoRegen = true } = {}) {
         if (!input.value.trim()) { input.value = text; autosize(); saveDraft(); }
       }
       renderMessages(`<div class="msg error"><div class="bubble">ยังติดต่อบัดดี้ไม่ได้ ${text ? 'ข้อความยังอยู่ในช่องพิมพ์ กดส่งใหม่ได้เลย' : 'ลองอีกครั้งนะ'}</div></div>
-        ${text ? '' : '<div class="msg-tools"><button type="button" data-act="retry">ลองอีกครั้ง</button></div>'}`);
+        ${text ? '' : `<div class="msg-tools"><button type="button" data-act="${retry}">ลองอีกครั้ง</button></div>`}`);
       return;
     }
     sending = false;
@@ -1501,12 +1503,13 @@ async function runReply(request, { text = null, autoRegen = true } = {}) {
       localStorage.setItem(SPECIAL_KEY, '0');
       renderSpecialChip();
       renderMessages();
+      const again = text ? 'ข้อความยังอยู่ในช่องพิมพ์ กดส่งได้เลย' : 'กดอีกครั้งได้เลย';
       return toast(e.code === 'special_coins'
-        ? `เหรียญไม่พอใช้โมเดลพิเศษ (${me?.special?.cost || ''} เหรียญต่อคำตอบ) ปิดให้แล้ว ข้อความยังอยู่ในช่องพิมพ์ กดส่งได้เลย`
-        : `${e.message} ปิดโมเดลพิเศษให้แล้ว ข้อความยังอยู่ในช่องพิมพ์`);
+        ? `เหรียญไม่พอใช้โมเดลพิเศษ (${me?.special?.cost || ''} เหรียญต่อคำตอบ) ปิดให้แล้ว ${again}`
+        : `${e.message} ปิดโมเดลพิเศษให้แล้ว ${again}`);
     }
     renderMessages(`<div class="msg error"><div class="bubble">ส่งไม่สำเร็จ: ${esc(e.message)}</div></div>
-      <div class="msg-tools"><button type="button" data-act="retry">ลองอีกครั้ง</button></div>`);
+      <div class="msg-tools"><button type="button" data-act="${retry}">ลองอีกครั้ง</button></div>`);
   } finally {
     if (!sending) $('#send').disabled = false;
   }
@@ -1609,6 +1612,17 @@ function regenerate(style = 'again') {
     if (old) msgs.push(old);
     throw e;
   }));
+}
+
+// ปุ่ม "เล่าต่อ": ให้บัดดี้ดำเนินเรื่องต่อโดยไม่ต้องพิมพ์ (ไม่มีข้อความของเราโผล่ในแชท)
+function continueStory() {
+  if (sending || !current) return;
+  if (current.chat.loading) return toast('กำลังโหลดแชท รอสักครู่นะ');
+  editingMsg = -1;
+  selectedMsg = -1;
+  hideReplyOpts();
+  closeTray();
+  runReply(() => api(`/api/chats/${current.chat.id}/continue`, { method: 'POST', body: { ...specialBody() }, timeout: REPLY_TIMEOUT }), { autoRegen: false, retry: 'continue' });
 }
 
 // ปุ่ม " ใส่ตัวเน้น
@@ -3389,6 +3403,7 @@ function bindEvents() {
     if (b) {
       if (b.dataset.act === 'edit') { editingMsg = Number(b.dataset.i); selectedMsg = -1; renderMessages(); return; }
       if (b.dataset.act === 'retry') { regenerate(); return; }
+      if (b.dataset.act === 'continue') { continueStory(); return; }
       regenerate(b.dataset.style || 'again');
       return;
     }

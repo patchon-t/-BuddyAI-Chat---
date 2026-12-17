@@ -318,6 +318,8 @@ body.in-chat .bottom-nav { display: none; }
   padding: 3px 12px; border-radius: 999px;
 }
 .msg-tools button:hover { color: var(--ink); border-color: var(--ink); }
+.msg-tools button.go-on { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.msg-tools button.go-on:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); }
 .msg.error .bubble { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, var(--card)); color: var(--bad); font-size: 13px; }
 
 .typing { display: inline-flex; gap: 4px; padding: 4px 2px; vertical-align: middle; }

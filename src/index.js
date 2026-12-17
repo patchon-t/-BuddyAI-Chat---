@@ -4,7 +4,7 @@ import {
   saveImage, serveImage, setBuddyStatus, updateBuddy,
   listPendingBuddies, discardDraft, loadBuddyRow, MAX_SIDE_CHARACTERS,
 } from './lab.js';
-import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, REGEN_STYLES } from './prompt.js';
+import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, continueNote, REGEN_STYLES } from './prompt.js';
 import { activeModel, chatWithFallback, configuredProviders, estimateTokens } from './providers.js';
 import { REL_MAX, check, extractRel, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, statusLineOf, statusTemplate, ensureStatusLine, stripTimeSkip, thirdPersonActions } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
@@ -681,7 +681,7 @@ async function handleApi(request, env, url) {
     return json({ chat: await chatWithMessages(db, id) }, 201);
   }
 
-  const chatMatch = path.match(/^\/api\/chats\/([a-f0-9]{24})(\/messages|\/regenerate|\/gift|\/wallet|\/suggest|\/messages\/(\d{1,15}))?$/);
+  const chatMatch = path.match(/^\/api\/chats\/([a-f0-9]{24})(\/messages|\/regenerate|\/continue|\/gift|\/wallet|\/suggest|\/messages\/(\d{1,15}))?$/);
   if (chatMatch) {
     const [, chatId, rawAction, msgId] = chatMatch;
     const action = msgId ? '/message' : rawAction;
@@ -809,6 +809,16 @@ async function handleApi(request, env, url) {
       return json({ chat: await chatWithMessages(db, chatId) });
     }
 
+    // ปุ่ม "เล่าต่อ": บัดดี้ดำเนินเรื่องต่อเองโดยผู้เล่นไม่ต้องพิมพ์ (ไม่บันทึกข้อความฝั่งผู้เล่น ไม่ได้แต้มความสัมพันธ์)
+    if (action === '/continue' && method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const newest = await db.prepare('SELECT role FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').bind(chatId).first();
+      if (newest?.role !== 'assistant') throw httpError(400, 'บัดดี้ยังไม่ได้ตอบข้อความล่าสุด ลองกดตอบใหม่ก่อนนะ');
+      await enforceDailyLimit(db, env, user.id);
+      const special = await specialPlan(db, env, user, body?.special === true);
+      return json(await replyAndSave(db, env, user, buddy, chatId, { continueStory: true, special }));
+    }
+
     if (action === '/regenerate' && method === 'POST') {
       const body = await request.json().catch(() => ({}));
       const style = REGEN_STYLES.includes(body?.style) ? body.style : 'again';
@@ -828,7 +838,9 @@ async function handleApi(request, env, url) {
       await enforceDailyLimit(db, env, user.id);
       const special = await specialPlan(db, env, user, body?.special === true);
       // ลบคำตอบเดิมหลังได้คำตอบใหม่แล้วเท่านั้น ถ้า AI ล่ม คำตอบเดิมยังอยู่
-      const out = await replyAndSave(db, env, user, buddy, chatId, { keepRel, hint: regenNote(style, buddy, previous), skipId: previous ? newest.id : 0, special });
+      // คำตอบเดิมเป็นการ "เล่าต่อ" (ก่อนหน้าเป็นคำตอบของบัดดี้เหมือนกัน): สุ่มใหม่แบบเล่าต่อ
+      const continueStory = !!previous && before.role === 'assistant';
+      const out = await replyAndSave(db, env, user, buddy, chatId, { keepRel, hint: regenNote(style, buddy, previous), skipId: previous ? newest.id : 0, special, continueStory });
       if (previous) {
         await db.prepare('DELETE FROM messages WHERE id = ?').bind(newest.id).run();
         out.chat = await chatWithMessages(db, chatId);
@@ -871,6 +883,8 @@ async function replyAndSave(db, env, user, buddy, chatId, opts = {}) {
   custom.memory = memorySection(mem.summary, buddy.name, userName);
   custom.hint = opts.hint || '';
   custom.premium = premium;
+  // เล่าต่อ: ข้อความผู้เล่นแบบซ่อน ส่งให้ AI อย่างเดียว ไม่บันทึกลงแชท
+  if (opts.continueStory) history.push({ role: 'user', content: continueNote(buddy, userName) });
   const reply = await generateReply(env, buddy, userName, level, history, results.length === MAX_HISTORY || keep < results.length, custom);
   // หักเหรียญเฉพาะเมื่อคำตอบมาจากโมเดลพิเศษจริง (ถ้าโมเดลพิเศษล่มแล้วสลับไปโมเดลปกติ ไม่เสียเหรียญ)
   let specialOut = null;
