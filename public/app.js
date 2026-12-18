@@ -1662,6 +1662,52 @@ function wrapMark(mark) {
 function insertEmphasis() { wrapMark('"'); }
 function insertAction() { wrapMark('*'); }
 
+/* ---------- ตัวลัดใต้ช่องข้อความในหน้าสร้างบัดดี้ ----------
+   แตะครั้งเดียวใส่ได้เลยตรงเคอร์เซอร์: เครื่องหมายครอบ (มีคำที่เลือกไว้ก็ครอบคำนั้น ไม่มีก็ใส่คู่แล้ววางเคอร์เซอร์ไว้ตรงกลาง)
+   หรือแทรกชื่อ {{user}} {{char}} */
+const INS_CHIPS = {
+  act: ['*', '*', '*การกระทำ*'],
+  say: ['"', '"', '"คำพูด"'],
+  emph: ['€', '€', '€ตัวเน้น€'],
+  user: ['{{user}}', '', '{{user}}'],
+  char: ['{{char}}', '', '{{char}}'],
+};
+const INS_FULL = ['act', 'say', 'emph', 'user', 'char'];
+const INS_BASIC = ['act', 'user', 'char'];
+function insChips(keys = INS_BASIC) {
+  return `<div class="ins-row" role="toolbar" aria-label="ตัวลัด">${keys.map((k) => `<button class="ins" type="button" data-ins="${k}">${esc(INS_CHIPS[k][2])}</button>`).join('')}</div>`;
+}
+function insertInto(ta, key) {
+  const [open, close] = INS_CHIPS[key];
+  const { selectionStart: s, selectionEnd: e, value } = ta;
+  const picked = value.slice(s, e);
+  const text = close ? open + picked + close : open;
+  if (value.length - picked.length + text.length > ta.maxLength && ta.maxLength > 0) return toast('ข้อความยาวเต็มช่องแล้ว');
+  ta.focus();
+  ta.setRangeText(text, s, e, 'end');
+  // ไม่ได้เลือกคำ: วางเคอร์เซอร์ไว้ระหว่างเครื่องหมายคู่ พิมพ์ต่อได้ทันที
+  if (close && !picked) { const pos = s + open.length; ta.setSelectionRange(pos, pos); }
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+function bindInsChips() {
+  // กดค้างที่ปุ่มแล้วช่องพิมพ์ไม่หลุดโฟกัส คีย์บอร์ดมือถือจึงไม่ปิดลง
+  document.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-ins]')) e.preventDefault(); });
+  document.addEventListener('mousedown', (e) => { if (e.target.closest('[data-ins]')) e.preventDefault(); });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ins]');
+    if (!b) return;
+    const ta = b.closest('.ins-row')?.previousElementSibling;
+    if (ta && (ta.tagName === 'TEXTAREA' || ta.tagName === 'INPUT')) insertInto(ta, b.dataset.ins);
+  });
+  // ฟอร์มแบบละเอียด: ข้อความแรกแสดงเหมือนแชท จึงมีครบทุกตัว
+  // ช่องที่คนอื่นเห็นเป็นตัวหนังสือธรรมดา (* กับ € จะขึ้นตามที่พิมพ์) มีแค่ชื่อ ช่องที่ส่งให้ AI มีการกระทำกับชื่อ
+  const NAMES = ['user', 'char'];
+  const KEYS = { firstMessage: INS_FULL, scene: NAMES, publicInfo: NAMES, creatorNote: NAMES };
+  for (const name of ['publicInfo', 'personality', 'scene', 'firstMessage', 'creatorNote', 'systemPrompt']) {
+    $('#lab-form').elements[name]?.insertAdjacentHTML('afterend', insChips(KEYS[name]));
+  }
+}
+
 function autosize() {
   const t = $('#input');
   t.style.height = 'auto';
@@ -3271,6 +3317,7 @@ function bindTypingMode() {
 
 function bindEvents() {
   bindTypingMode();
+  bindInsChips();
   $('#prompt-buddy-select').addEventListener('change', showBuddyPrompt);
   $('#prompt-global').addEventListener('input', updateCounters);
   $('#prompt-buddy').addEventListener('input', updateCounters);
@@ -4774,6 +4821,7 @@ function renderSides() {
       </div>
       <input class="input" data-side="relation" maxlength="60" placeholder="เป็นอะไรกับบัดดี้ เช่น น้องสาว เพื่อนสนิท คู่แข่ง" value="${esc(c.relation || '')}">
       <textarea class="input" data-side="detail" rows="2" spellcheck="false" maxlength="500" placeholder="นิสัยและบทบาทสั้นๆ เช่น ขี้แกล้ง ชอบโผล่มาขัดจังหวะตอนสำคัญ">${esc(c.detail || '')}</textarea>
+      ${insChips()}
       <button class="btn btn-ghost danger-text" type="button" data-side-del="${i}">${ic('trash')}ลบตัวละครนี้</button>
     </div>`).join('');
   $('#side-add').hidden = labSides.length >= SIDE_MAX;
@@ -4952,6 +5000,7 @@ function renderWizard() {
       <div class="chip-row">${['คุณ', 'เธอ', 'นาย', 'เจ้า', 'น้อง'].map((v) => chip('data-wiz-you', v, wiz.you === v, v)).join('')}</div>
       <label class="field-label" for="wiz-first">ข้อความแรก <small>(*การกระทำ* และ "คำพูด" · {{user}} คือชื่อผู้เล่น)</small></label>
       <textarea class="input lab-area" id="wiz-first" rows="5" maxlength="2000" spellcheck="false">${esc(wiz.first)}</textarea>
+      ${insChips(INS_FULL)}
       <button class="btn btn-ghost" type="button" data-wiz-refirst>${ic('refresh')}ใช้ข้อความตัวอย่างใหม่</button>`;
   } else {
     const r = wizRel();
