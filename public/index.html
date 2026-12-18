@@ -228,7 +228,7 @@
             <div><label class="field-label" for="f-speechYou">เรียกผู้เล่นว่า</label><input class="input" id="f-speechYou" name="speechYou" maxlength="12" placeholder="คุณ / นาย / เธอ"></div>
           </div>
           <label class="field-label" for="f-speechStyle">สไตล์การพูด <small>(เขียนอิสระได้ทั้งน้ำเสียง คำลงท้าย และรูปแบบคำตอบ)</small></label>
-          <textarea class="input lab-area" id="f-speechStyle" name="speechStyle" rows="3" maxlength="600" placeholder="เช่น พูดเร็ว ร่าเริง ชอบลงท้ายด้วย นะ ตอบสั้นๆ 2-3 บรรทัด ใช้คำแสลงวัยรุ่น"></textarea>
+          <textarea class="input lab-area" spellcheck="false" id="f-speechStyle" name="speechStyle" rows="3" maxlength="600" placeholder="เช่น พูดเร็ว ร่าเริง ชอบลงท้ายด้วย นะ ตอบสั้นๆ 2-3 บรรทัด ใช้คำแสลงวัยรุ่น"></textarea>
           <div class="counter" data-count="speechStyle"></div>
           <label class="field-label" for="f-statusLine">บรรทัดสถานะ <small>(ไม่บังคับ บัดดี้จะขึ้นบรรทัดนี้ก่อนทุกคำตอบ แล้วเติมค่าให้ตรงกับเรื่อง)</small></label>
           <input class="input" id="f-statusLine" name="statusLine" maxlength="200" placeholder="[วัน | เวลา | สถานที่]">
@@ -243,19 +243,19 @@
         <div class="panel">
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>เรื่องราว <small>ใช้ {{user}} แทนผู้เล่น และ {{char}} แทนบัดดี้ได้</small></div>
           <label class="field-label" for="f-publicInfo">ข้อมูลสาธารณะ * <small>(ทุกคนเห็น)</small></label>
-          <textarea class="input lab-area" id="f-publicInfo" name="publicInfo" rows="4" maxlength="3000" required></textarea>
+          <textarea class="input lab-area" spellcheck="false" id="f-publicInfo" name="publicInfo" rows="4" maxlength="3000" required></textarea>
           <div class="counter" data-count="publicInfo"></div>
           <label class="field-label" for="f-personality">นิสัยใจคอ * <small>(ผู้เล่นไม่เห็น ใช้บอก AI)</small></label>
-          <textarea class="input lab-area" id="f-personality" name="personality" rows="6" maxlength="15000" required></textarea>
+          <textarea class="input lab-area" spellcheck="false" id="f-personality" name="personality" rows="6" maxlength="15000" required></textarea>
           <div class="counter" data-count="personality"></div>
           <label class="field-label" for="f-scene">ฉากเปิด <small>(แสดงก่อนเริ่มคุย)</small></label>
-          <textarea class="input lab-area" id="f-scene" name="scene" rows="3" maxlength="1000"></textarea>
+          <textarea class="input lab-area" spellcheck="false" id="f-scene" name="scene" rows="3" maxlength="1000"></textarea>
           <div class="counter" data-count="scene"></div>
           <label class="field-label" for="f-firstMessage">ข้อความแรก * <small>(ใช้ *การกระทำ* และ "คำพูด")</small></label>
-          <textarea class="input lab-area" id="f-firstMessage" name="firstMessage" rows="4" maxlength="2000" required></textarea>
+          <textarea class="input lab-area" spellcheck="false" id="f-firstMessage" name="firstMessage" rows="4" maxlength="2000" required></textarea>
           <div class="counter" data-count="firstMessage"></div>
           <label class="field-label" for="f-creatorNote">โน้ตจากผู้ปั้น</label>
-          <textarea class="input lab-area" id="f-creatorNote" name="creatorNote" rows="2" maxlength="500"></textarea>
+          <textarea class="input lab-area" spellcheck="false" id="f-creatorNote" name="creatorNote" rows="2" maxlength="500"></textarea>
           <div class="counter" data-count="creatorNote"></div>
         </div>
         <div class="panel" id="side-panel">
@@ -266,7 +266,7 @@
         <details class="panel">
           <summary class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg>System Prompt <small>(ไม่ใส่ก็ได้ · คำสั่งเพิ่มให้ AI)</small></summary>
           <label class="field-label" for="f-systemPrompt">คำสั่งเพิ่มเติม <small>(กฎความปลอดภัยของ Buddy AI ใช้เสมอ)</small></label>
-          <textarea class="input lab-area" id="f-systemPrompt" name="systemPrompt" rows="5" maxlength="8000"></textarea>
+          <textarea class="input lab-area" spellcheck="false" id="f-systemPrompt" name="systemPrompt" rows="5" maxlength="8000"></textarea>
           <div class="counter" data-count="systemPrompt"></div>
         </details>
         <div class="panel">

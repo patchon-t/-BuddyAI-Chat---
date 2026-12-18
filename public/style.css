@@ -70,7 +70,8 @@ input, textarea, select { font: inherit; color: inherit; }
 
 .app { max-width: 720px; margin: 0 auto; min-height: 100%; position: relative; }
 .view { display: none; padding: 0 18px calc(var(--nav-h) + 28px); }
-.view.active { display: block; animation: rise .18s ease-out both; }
+/* backwards ไม่ใช่ both: พอแอนิเมชันจบ หน้าจะไม่ค้างเป็นเลเยอร์ใหญ่ ทำให้พิมพ์ในหน้ายาวๆ ลื่นขึ้นบนมือถือ */
+.view.active { display: block; animation: rise .18s ease-out backwards; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* ส่วนหัว */
@@ -280,6 +281,12 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .bottom-nav button { z-index: 0; }
 body.in-chat .bottom-nav { display: none; }
+/* จอสัมผัส (มือถือ): เบลอฉากหลังของแถบเมนูกินเครื่องมาก ใช้พื้นทึบแทน แทบดูไม่ออกเพราะเดิมทึบ 90% อยู่แล้ว
+   และตอนพิมพ์ คีย์บอร์ดบังแถบเมนูอยู่แล้ว ซ่อนไปเลยจะได้ไม่ต้องวาดแถบลอยทับฟอร์มทุกครั้งที่พิมพ์ */
+@media (hover: none) {
+  .bottom-nav { backdrop-filter: none; -webkit-backdrop-filter: none; background: color-mix(in srgb, var(--card) 97%, transparent); }
+  body.typing .bottom-nav { display: none; }
+}
 
 /* ห้องแชท */
 .view-chat.active { display: flex; flex-direction: column; height: 100dvh; padding: 0; animation: none; }
@@ -580,6 +587,8 @@ select.input option { background: var(--card); color: var(--ink); }
 .lab-form .input + .field-label, .lab-form .counter + .field-label { margin-top: 14px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .lab-area { resize: vertical; line-height: 1.55; }
+/* ฟอร์มสร้างบัดดี้ยาวมาก: แผงที่อยู่นอกจอไม่ต้องวาด พิมพ์ในแผงที่เห็นอยู่จะลื่นกว่า */
+.lab-form > .panel { content-visibility: auto; contain-intrinsic-size: auto 420px; }
 .counter { font-family: var(--f-mono); font-size: 11px; color: var(--muted); text-align: right; margin-top: 2px; }
 .lab-gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; }
 .lab-gallery:empty { display: none; }
@@ -1257,24 +1266,29 @@ mark.emph {
 .topup-adm .row-btns { margin-top: 6px; }
 
 /* ธีมพิเศษ (สิทธิ์ Amazing) — เปลี่ยนพื้นหลัง สีหลักยังตามระดับการคุย */
-body[data-theme] { background-attachment: fixed; }
+/* พื้นหลังธีมวาดบนเลเยอร์ fixed แยก แทน background-attachment: fixed
+   (แบบเดิมทำให้มือถือต้องวาดใหม่ทั้งจอทุกครั้งที่เลื่อนหรือพิมพ์) */
+body[data-theme]::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image: var(--theme-bg, none); background-size: var(--theme-bg-size, auto);
+}
 body[data-theme="galaxy"] {
   --paper: #0d0b24; --paper-2: #151236; --card: #1b1742; --field: #131033; --line: #2c2763; --line-2: #3d3683; --muted: #9a94cf;
-  background-image: radial-gradient(1px 1px at 20% 30%, #fff8, transparent), radial-gradient(1px 1px at 70% 60%, #fff6, transparent),
+  --theme-bg: radial-gradient(1px 1px at 20% 30%, #fff8, transparent), radial-gradient(1px 1px at 70% 60%, #fff6, transparent),
     radial-gradient(1.5px 1.5px at 40% 80%, #fff7, transparent), radial-gradient(60% 40% at 80% 0%, #4b2fd055, transparent);
-  background-size: 180px 180px, 240px 240px, 300px 300px, 100% 100%;
+  --theme-bg-size: 180px 180px, 240px 240px, 300px 300px, 100% 100%;
 }
 body[data-theme="sakura"] {
   --paper: #1d1219; --paper-2: #271821; --card: #301e2a; --field: #23151e; --line: #48293b; --line-2: #613850; --muted: #c09bb0;
-  background-image: radial-gradient(50% 35% at 100% 0%, #ff8fbf33, transparent), radial-gradient(40% 30% at 0% 100%, #ffc2d633, transparent);
+  --theme-bg: radial-gradient(50% 35% at 100% 0%, #ff8fbf33, transparent), radial-gradient(40% 30% at 0% 100%, #ffc2d633, transparent);
 }
 body[data-theme="gold"] {
   --paper: #16120a; --paper-2: #1f190e; --card: #282012; --field: #1b160c; --line: #3d321b; --line-2: #554626; --muted: #bba77c;
-  background-image: radial-gradient(55% 35% at 50% 0%, #ffcf5c2e, transparent);
+  --theme-bg: radial-gradient(55% 35% at 50% 0%, #ffcf5c2e, transparent);
 }
 body[data-theme="ocean"] {
   --paper: #08161f; --paper-2: #0d1f2b; --card: #112837; --field: #0b1c27; --line: #1c3a4d; --line-2: #285068; --muted: #8fb4c8;
-  background-image: radial-gradient(60% 40% at 0% 0%, #2fb8ff2b, transparent), radial-gradient(50% 30% at 100% 100%, #2fffd41f, transparent);
+  --theme-bg: radial-gradient(60% 40% at 0% 0%, #2fb8ff2b, transparent), radial-gradient(50% 30% at 100% 100%, #2fffd41f, transparent);
 }
 
 /* รูปปกโปรไฟล์ของตัวเอง */
