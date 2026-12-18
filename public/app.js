@@ -1830,10 +1830,30 @@ function renderLabImages() {
   $('#remove-bg').hidden = !labBg;
 }
 
+function setLabCounter(el) {
+  const ta = $('#lab-form').elements[el.dataset.count];
+  if (!ta) return;
+  const text = `${ta.value.length.toLocaleString()} / ${Number(ta.maxLength).toLocaleString()}`;
+  if (el.textContent !== text) el.textContent = text;
+}
 function updateLabCounters() {
-  document.querySelectorAll('[data-count]').forEach((el) => {
-    const ta = $('#lab-form').elements[el.dataset.count];
-    el.textContent = `${ta.value.length.toLocaleString()} / ${Number(ta.maxLength).toLocaleString()}`;
+  document.querySelectorAll('#lab-form [data-count]').forEach(setLabCounter);
+}
+// ตอนพิมพ์: อัปเดตแค่ตัวนับของช่องที่กำลังพิมพ์ และรวมเป็นครั้งเดียวต่อเฟรม
+// (เดิมอ่านค่าทุกช่องแล้วเขียนตัวนับทุกตัวทุกครั้งที่กดแป้น ทำให้มือถือหน่วง)
+const labCountQueue = new Set();
+let labCountFrame = 0;
+function queueLabCounter(name) {
+  if (!name) return;
+  labCountQueue.add(name);
+  if (labCountFrame) return;
+  labCountFrame = requestAnimationFrame(() => {
+    labCountFrame = 0;
+    for (const n of labCountQueue) {
+      const el = document.querySelector(`#lab-form [data-count="${n}"]`);
+      if (el) setLabCounter(el);
+    }
+    labCountQueue.clear();
   });
 }
 
@@ -3231,7 +3251,26 @@ async function updateMe(patch, okMsg) {
 }
 
 /* ---------- เริ่มทำงาน ---------- */
+// ตอนพิมพ์ในช่องข้อความ ซ่อนแถบเมนูล่าง (คีย์บอร์ดบังอยู่แล้ว) ให้มือถือไม่ต้องวาดแถบลอยทับฟอร์มทุกครั้งที่พิมพ์
+const NOT_TYPING = new Set(['checkbox', 'radio', 'file', 'range', 'color', 'button', 'submit', 'reset']);
+function isTypingField(el) {
+  if (!el) return false;
+  if (el.tagName === 'TEXTAREA') return true;
+  return el.tagName === 'INPUT' && !NOT_TYPING.has(el.type);
+}
+function bindTypingMode() {
+  document.addEventListener('focusin', (e) => {
+    if (isTypingField(e.target)) document.body.classList.add('typing');
+  });
+  document.addEventListener('focusout', () => {
+    setTimeout(() => {
+      if (!isTypingField(document.activeElement)) document.body.classList.remove('typing');
+    }, 0);
+  });
+}
+
 function bindEvents() {
+  bindTypingMode();
   $('#prompt-buddy-select').addEventListener('change', showBuddyPrompt);
   $('#prompt-global').addEventListener('input', updateCounters);
   $('#prompt-buddy').addEventListener('input', updateCounters);
@@ -3264,7 +3303,7 @@ function bindEvents() {
   });
   $('#lab-form').addEventListener('input', (e) => {
     if (e.target.dataset.caption !== undefined) labImages[Number(e.target.dataset.caption)].caption = e.target.value;
-    else updateLabCounters();
+    else queueLabCounter(e.target.name);
   });
   $('#lab-gallery').addEventListener('click', (e) => {
     const star = e.target.closest('[data-star]');
@@ -4734,7 +4773,7 @@ function renderSides() {
         <input class="input" data-side="age" type="number" min="1" max="999" placeholder="อายุ (ไม่บังคับ)" value="${esc(c.age ?? '')}">
       </div>
       <input class="input" data-side="relation" maxlength="60" placeholder="เป็นอะไรกับบัดดี้ เช่น น้องสาว เพื่อนสนิท คู่แข่ง" value="${esc(c.relation || '')}">
-      <textarea class="input" data-side="detail" rows="2" maxlength="500" placeholder="นิสัยและบทบาทสั้นๆ เช่น ขี้แกล้ง ชอบโผล่มาขัดจังหวะตอนสำคัญ">${esc(c.detail || '')}</textarea>
+      <textarea class="input" data-side="detail" rows="2" spellcheck="false" maxlength="500" placeholder="นิสัยและบทบาทสั้นๆ เช่น ขี้แกล้ง ชอบโผล่มาขัดจังหวะตอนสำคัญ">${esc(c.detail || '')}</textarea>
       <button class="btn btn-ghost danger-text" type="button" data-side-del="${i}">${ic('trash')}ลบตัวละครนี้</button>
     </div>`).join('');
   $('#side-add').hidden = labSides.length >= SIDE_MAX;
@@ -4912,7 +4951,7 @@ function renderWizard() {
       <div class="field-label">เรียกคุณว่า</div>
       <div class="chip-row">${['คุณ', 'เธอ', 'นาย', 'เจ้า', 'น้อง'].map((v) => chip('data-wiz-you', v, wiz.you === v, v)).join('')}</div>
       <label class="field-label" for="wiz-first">ข้อความแรก <small>(*การกระทำ* และ "คำพูด" · {{user}} คือชื่อผู้เล่น)</small></label>
-      <textarea class="input lab-area" id="wiz-first" rows="5" maxlength="2000">${esc(wiz.first)}</textarea>
+      <textarea class="input lab-area" id="wiz-first" rows="5" maxlength="2000" spellcheck="false">${esc(wiz.first)}</textarea>
       <button class="btn btn-ghost" type="button" data-wiz-refirst>${ic('refresh')}ใช้ข้อความตัวอย่างใหม่</button>`;
   } else {
     const r = wizRel();
