@@ -2,6 +2,39 @@
 
 const SAFETY = /1323/;
 
+// อักษรของภาษาอื่นที่โมเดลบางตัวหลุดพูดออกมา (จีน ญี่ปุ่น เกาหลี รัสเซีย อาหรับ ฮินดี ฮีบรู ลาว เขมร พม่า)
+// ไม่รวมอักษรอังกฤษ เพราะคนไทยใช้คำทับศัพท์และชื่อเฉพาะเป็นปกติ
+const FOREIGN_CHARS = '\\u0400-\\u04ff\\u0590-\\u05ff\\u0600-\\u06ff\\u0900-\\u097f\\u0e80-\\u0eff\\u1000-\\u109f\\u1100-\\u11ff\\u1780-\\u17ff' +
+  '\\u3000-\\u303f\\u3040-\\u30ff\\u3130-\\u318f\\u3400-\\u4dbf\\u4e00-\\u9fff\\uac00-\\ud7af\\uf900-\\ufaff\\uff00-\\uffef';
+const FOREIGN = new RegExp(`[${FOREIGN_CHARS}]`);
+const FOREIGN_RUN = new RegExp(`[${FOREIGN_CHARS}]+(?:[ \\t]*[${FOREIGN_CHARS}]+)*`, 'g');
+
+export function hasForeignScript(text) {
+  return FOREIGN.test(String(text || ''));
+}
+
+// ผู้สร้างตั้งใจให้บัดดี้พูดภาษาอื่น (เช่น เขียนนิสัยหรือข้อความแรกเป็นภาษาญี่ปุ่น) ก็ไม่ต้องตัดทิ้ง
+export function allowsForeign(buddy) {
+  const b = buddy || {};
+  return hasForeignScript([b.personality, b.publicInfo, b.firstMessage, b.systemPrompt, b.speech?.style, b.speech?.self, b.speech?.you].join(' '));
+}
+
+// ตัดคำภาษาอื่นที่หลุดมาออก และลบบรรทัดที่เหลือแต่เครื่องหมายเปล่า
+export function stripForeign(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    if (!hasForeignScript(line)) { out.push(line); continue; }   // บรรทัดว่าง (เว้นย่อหน้า) คงไว้ตามเดิม
+    const l = line
+      .replace(FOREIGN_RUN, '\u0001')
+      .replace(/(["*])[ \t]*\u0001[ \t]*/g, '$1')
+      .replace(/[ \t]*\u0001[ \t]*(["*])/g, '$1')
+      .replace(/[ \t]*\u0001[ \t]*/g, ' ')
+      .replace(/\*\s*\*/g, '').replace(/"\s*"/g, '').trim();
+    if (/[\p{L}\p{N}]/u.test(l)) out.push(l);
+  }
+  return out.join('\n');
+}
+
 // ปรับเครื่องหมายต่างๆ ให้เป็นแบบเดียวกัน และตัดสิ่งที่โมเดลชอบใส่เกินมา
 export function normalize(text, charName) {
   let t = String(text || '');
