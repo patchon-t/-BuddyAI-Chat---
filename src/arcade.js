@@ -2,7 +2,10 @@
 // สถานะเกม (รวมคำตอบที่ซ่อนไว้) เก็บที่เซิร์ฟเวอร์ในตาราง arcade_sessions หน้าเว็บเห็นเฉพาะส่วนที่เปิดเผยได้
 import { now, newId } from './db.js';
 import { playerName } from './personas.js';
-import { chatWithFallback, configuredProviders } from './providers.js';
+import { chatTemperature, chatWithFallback, configuredProviders } from './providers.js';
+import { gameVoice } from './prompt.js';
+import { hasForeignScript, stripForeign } from './format.js';
+import { loadPrompts } from './prompts-store.js';
 import { addCoins, thaiDay } from './economy.js';
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
@@ -55,29 +58,38 @@ const SAFETY = `กฎที่ห้ามละเมิด:
 - ความรุนแรงเป็นเรื่องแต่ง ไม่สยดสยอง ห้ามสอนวิธีทำอันตรายในโลกจริง
 - ถ้าผู้เล่นดูมีความทุกข์จริงจัง ให้พูดด้วยความห่วงใยและแนะนำสายด่วนสุขภาพจิต 1323 (โทรฟรี 24 ชั่วโมง)`;
 
+// ตัวตนและวิธีพูดชุดเดียวกับแชท (รวมคำสั่งจากผู้สร้าง) บัดดี้จะได้พูดเหมือนกันทั้งในแชทและในเกม
 function persona(buddy, userName) {
-  const sp = buddy.speech || { self: 'ฉัน', you: 'คุณ', style: 'เป็นธรรมชาติ' };
-  const cut = (t, n) => String(t || '').slice(0, n);
-  return `คุณคือ "${buddy.name}" (${buddy.gender} อายุ ${buddy.age} ปี อาชีพ ${buddy.job}) บัดดี้บนแอป Buddy AI กำลังเล่นเกมกับ "${userName}"
-นิสัย: ${cut(buddy.personality, 1200)}
-เรื่องราว: ${cut(buddy.publicInfo, 600)}
-วิธีพูด: แทนตัวเองว่า "${sp.self}" เรียก ${userName} ว่า "${sp.you}" สไตล์ ${sp.style}
-ใช้ภาษาไทยที่เป็นธรรมชาติ
-${SAFETY}`;
+  return `${gameVoice(buddy, userName, buddy.creatorPrompt)}\n${SAFETY}`;
+}
+
+// คำสั่งที่ผู้สร้างเขียนให้บัดดี้ ชุดเดียวกับที่แชทใช้
+async function withCreatorPrompt(db, buddy) {
+  let saved = '';
+  try { saved = (await loadPrompts(db, buddy.id)).buddy; } catch { /* ไม่มีก็ใช้แค่จาก Buddy Lab */ }
+  return { ...buddy, creatorPrompt: [buddy.systemPrompt, saved].filter(Boolean).join('\n\n') };
+}
+
+// ตัดภาษาจีน ญี่ปุ่น ฯลฯ ที่โมเดลหลุดมา ถ้าผู้สร้างไม่ได้ตั้งใจให้บัดดี้พูดภาษาอื่น
+// (ข้อความระบบมีนิสัยของบัดดี้อยู่ ถ้ามีอักษรภาษาอื่นในนั้นแปลว่าผู้สร้างตั้งใจ)
+function thaiOnly(system, text) {
+  const t = String(text || '');
+  return hasForeignScript(system) || !hasForeignScript(t) ? t : stripForeign(t);
 }
 
 async function askJson(env, system, user, fallback) {
   if (configuredProviders(env).length === 0) return fallback();
   const res = await chatWithFallback(env, system, [{ role: 'user', content: user }], { temperature: 0.9, maxTokens: 2500 });
-  const m = String(res.text || '').match(/\{[\s\S]*\}/);
+  const m = thaiOnly(system, res.text).match(/\{[\s\S]*\}/);
   if (!m) throw new Error('AI ไม่ได้ตอบเป็น JSON');
   return JSON.parse(m[0]);
 }
 
 async function askText(env, system, user, fallback) {
   if (configuredProviders(env).length === 0) return fallback();
-  const res = await chatWithFallback(env, system, [{ role: 'user', content: user }], { temperature: 0.9, maxTokens: 2000 });
-  return String(res.text || '').trim();
+  // ข้อความที่บัดดี้พูด ใช้ความ "สุ่ม" เท่ากับในแชท ให้น้ำเสียงเหมือนกัน
+  const res = await chatWithFallback(env, system, [{ role: 'user', content: user }], { temperature: chatTemperature(env), maxTokens: 2000 });
+  return thaiOnly(system, res.text).trim();
 }
 
 const str = (v, n = 400) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -191,7 +203,7 @@ async function togetherStep(env, buddy, userName, st) {
   const j = await askJson(
     env,
     persona(buddy, userName),
-    `ตอนนี้คุณกับ ${userName} กำลัง "${st.name}" ด้วยกัน (${st.scene}) บรรยากาศอบอุ่น ใส่ใจกัน ` +
+    `ตอนนี้คุณกับ ${userName} กำลัง "${st.name}" ด้วยกัน (${st.scene}) ทำตัวตามนิสัยของคุณ (ถ้าเย็นชาหรือปากร้ายก็ยังเป็นแบบนั้น แสดงความใส่ใจในแบบของตัวเอง) ` +
       `ความใกล้ชิดทำได้แค่ จับมือ กอด ซบไหล่ ป้อนอาหาร หยอกกันเบาๆ\n` +
       (past ? `ที่ผ่านมา:\n${past}\n` : '') +
       (last
@@ -287,7 +299,7 @@ async function storyPart(env, buddy, userName, st, ending) {
     persona(buddy, userName),
     `เล่นเกม "แต่งนิทานด้วยกัน" ผลัดกันแต่งคนละท่อน ธีม: ${st.theme}\nเรื่องที่ผ่านมา:\n${so}\n` +
       (ending
-        ? `เขียนตอนจบของนิทานต่อจากท่อนล่าสุดของ ${userName} 3-5 ประโยค ให้จบอย่างอบอุ่นหรือหักมุมน่ารัก แล้วชมคนร่วมแต่งสั้นๆ ตามสไตล์คุณ ตอบเฉพาะข้อความ`
+        ? `เขียนตอนจบของนิทานต่อจากท่อนล่าสุดของ ${userName} 3-5 ประโยค ให้จบแบบที่เข้ากับนิสัยของคุณ แล้วพูดถึงคนร่วมแต่งสั้นๆ ตามสไตล์คุณ ตอบเฉพาะข้อความ`
         : `แต่งท่อนต่อไป 2-3 ประโยคที่รับลูกจากท่อนล่าสุดของ ${userName} และเปิดทางให้แต่งต่อ ตอบเฉพาะเนื้อเรื่อง`),
     () => (ending
       ? `และแล้วทุกคนก็กลับบ้านอย่างปลอดภัย เรื่องนี้จบอย่างมีความสุข แต่งเก่งนะ ${userName}`
@@ -380,6 +392,7 @@ export function sessionView(s) {
 export async function startGame(db, env, user, buddy, gameId, body = {}) {
   const game = findGame(gameId);
   if (!game) throw httpError(400, 'ไม่พบเกมนี้');
+  buddy = await withCreatorPrompt(db, buddy);
   const userName = await playerName(db, user);
   let letter = '';
   if (game.id === 'letter') {
@@ -416,8 +429,8 @@ export async function startGame(db, env, user, buddy, gameId, body = {}) {
         env,
         persona(buddy, userName),
         `${userName} เขียนจดหมายลับถึงคุณ:\n"""\n${letter}\n"""\n` +
-          `เขียนจดหมายตอบกลับด้วยน้ำเสียงของคุณ อบอุ่นและจริงใจ 6-12 บรรทัด ขึ้นต้นด้วย "ถึง ${userName}" ลงท้ายด้วยชื่อคุณ ` +
-          `ถ้าในจดหมายมีเรื่องที่ทำไม่ได้ตามกฎ ให้เลี่ยงอย่างนุ่มนวล ตอบเฉพาะเนื้อจดหมาย`,
+          `เขียนจดหมายตอบกลับด้วยน้ำเสียงและนิสัยของคุณเหมือนตอนคุยในแชท (ถ้าเย็นชา ปากร้าย หรือขี้แกล้ง ก็เขียนแบบนั้น ห้ามหวานกว่านิสัยจริง) 6-12 บรรทัด ขึ้นต้นด้วย "ถึง ${userName}" ลงท้ายด้วยชื่อคุณ ` +
+          `ถ้าในจดหมายมีเรื่องที่ทำไม่ได้ตามกฎ ให้เลี่ยงตามนิสัยของคุณ ตอบเฉพาะเนื้อจดหมาย`,
         () => `ถึง ${userName}\n\nได้รับจดหมายแล้วนะ อ่านแล้วยิ้มทั้งวันเลย\nขอบคุณที่เล่าเรื่องให้ฟัง\n\n${buddy.name}`,
       );
       if (!reply) throw new Error('ไม่มีจดหมายตอบ');
@@ -439,6 +452,7 @@ export async function playGame(db, env, user, buddy, s, body = {}) {
   if (s.status !== 'playing') throw httpError(400, 'เกมนี้จบไปแล้ว');
   const game = findGame(s.game);
   const st = s.state;
+  buddy = await withCreatorPrompt(db, buddy);
   const userName = await playerName(db, user);
   let finished = 0;
 

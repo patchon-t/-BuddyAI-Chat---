@@ -423,6 +423,14 @@ export async function aiFailureReport(db, hours = 24) {
 }
 
 // ประมาณจำนวน token แบบเผื่อไว้ (ภาษาไทยกิน token เยอะ ราว 1 token ต่อ 1–2 ตัวอักษร)
+// ความ "สุ่ม" ของคำพูดบัดดี้ ใช้ค่าเดียวกันทั้งแชทและเกม ตั้งเองได้ด้วย env CHAT_TEMPERATURE (0–2)
+export const CHAT_TEMPERATURE = 0.7;
+export function chatTemperature(env) {
+  const raw = String(env?.CHAT_TEMPERATURE ?? '').trim();
+  const t = Number(raw);
+  return raw && t >= 0 && t <= 2 ? t : CHAT_TEMPERATURE;
+}
+
 export function estimateTokens(text) {
   const s = String(text || '');
   const thai = (s.match(/[\u0E00-\u0E7F]/g) || []).length;

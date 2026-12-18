@@ -5,8 +5,8 @@ import {
   listPendingBuddies, discardDraft, loadBuddyRow, MAX_SIDE_CHARACTERS,
 } from './lab.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, continueNote, REGEN_STYLES } from './prompt.js';
-import { activeModel, aiFailureReport, chatWithFallback, configuredProviders, estimateTokens } from './providers.js';
-import { REL_MAX, check, extractRel, forceFormat, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, statusLineOf, statusTemplate, ensureStatusLine, stripTimeSkip, thirdPersonActions } from './format.js';
+import { activeModel, aiFailureReport, chatTemperature, chatWithFallback, configuredProviders, estimateTokens } from './providers.js';
+import { REL_MAX, allowsForeign, check, extractRel, forceFormat, hasForeignScript, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, statusLineOf, statusTemplate, ensureStatusLine, stripForeign, stripTimeSkip, thirdPersonActions } from './format.js';
 import { ensureSchema, newId, now } from './db.js';
 import {
   BOND_LEVELS, BADGES, COUNT_PER_WINDOW, addBond, badgeFor, bondPromptSection, bondView, countChat, getBond, getBonds,
@@ -43,7 +43,6 @@ import {
 
 const MAX_HISTORY = 16;          // ส่งให้ AI เฉพาะข้อความล่าสุด ส่วนที่เก่ากว่านี้ระบบความจำสรุปไว้ให้แล้ว
 const HISTORY_TOKENS = 4000;     // งบ token ของประวัติแชทต่อครั้ง (ภาษาไทยกิน token เยอะ ส่งยาวเกินจะเปลืองโควตา)
-const CHAT_TEMPERATURE = 0.7;    // คำตอบในแชท: ต่ำกว่าเดิม (0.9) ภาษาเรียบร้อยขึ้นและหลุดบทน้อยลง ตั้งเองได้ด้วย CHAT_TEMPERATURE
 const MAX_MESSAGE_LEN = 2000;
 const MAX_EDIT_LEN = 6000;         // แก้คำตอบของบัดดี้ได้ยาวสุดเท่านี้
 const DEFAULT_DAILY_LIMIT = 300; // จำนวนข้อความต่อผู้ใช้ต่อ 24 ชม. (กันโควตา AI หมด)
@@ -967,8 +966,10 @@ export async function generateReply(env, buddy, userName, level, history, trunca
 
   // หลุดบท ข้ามเวลาเอง หรือสั้นเกินไป: ขอคำตอบใหม่ 1 ครั้ง
   const userText = history[history.length - 1]?.role === 'user' ? history[history.length - 1].content : '';
+  const foreignOk = allowsForeign(buddy);
   const problem = (t) =>
     isSafetyMessage(t) ? null
+      : !foreignOk && hasForeignScript(t) ? 'lang'
       : isOutOfCharacter(t) ? 'ooc'
       : isUnwantedTimeSkip(t, userText) ? 'skip'
       : isTooShort(t) ? 'short'
@@ -984,10 +985,13 @@ export async function generateReply(env, buddy, userName, level, history, trunca
       const better = !left || (reason !== 'short' && left === 'short');
       if (better) { result = again; text = candidate; }
       if (problem(text) === 'skip') text = stripTimeSkip(text);
+      if (problem(text) === 'lang') text = stripForeign(text);
     } catch {
       // ใช้คำตอบแรกต่อไป
     }
   }
+  // ยังมีภาษาอื่นหลุดมา (ขอใหม่ไม่ทัน หรือขอใหม่แล้วก็ยังติด): ตัดคำนั้นทิ้ง
+  if (!foreignOk && !isSafetyMessage(text) && hasForeignScript(text)) text = stripForeign(text);
 
   // คำตอบหลุดรูปแบบ: ให้ AI จัดรูปแบบใหม่ 1 ครั้ง ถ้ายังไม่ผ่านค่อยซ่อมเอง
   if (!check(text).ok && !isSafetyMessage(text)) {
@@ -1026,11 +1030,6 @@ function specialInfo(env, settings, perks) {
   return { available, cost: settings.specialCost, free: !!perks?.model, paidModelDays: settings.paidModelDays };
 }
 
-function chatTemperature(env) {
-  const raw = String(env.CHAT_TEMPERATURE ?? '').trim();
-  const t = Number(raw);
-  return raw && t >= 0 && t <= 2 ? t : CHAT_TEMPERATURE;
-}
 
 // คำสั่งเพิ่มเติม: Prompt หลัก + Prompt ของบัดดี้ (จากฟอร์ม Buddy Lab และ/หรือจากหน้าตั้งค่าของผู้พัฒนา)
 async function customPrompts(db, buddy) {
