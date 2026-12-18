@@ -2424,7 +2424,7 @@ async function openCheckin() {
      <p class="muted" style="text-align:center;margin:0 0 10px">สตรีคตอนนี้ <b class="num">${w.streak}</b> วัน</p>
      <button class="btn btn-primary block" id="do-checkin" type="button" ${w.checkedIn ? 'disabled' : ''}>
        ${w.checkedIn ? 'วันนี้เช็กอินแล้ว พรุ่งนี้มาใหม่นะ' : 'เช็กอินวันนี้'}</button>
-     ${adsCfg && ad ? adOfferHtml(ad) : ''}
+     ${adsCfg && ad ? adOfferHtml(ad, 'checkin') : ''}
      ${topupCfg ? `<button class="btn topup-cta block" type="button" data-topup style="margin-top:10px">${ic('coin')}เติมเหรียญผ่านพร้อมเพย์${me.perks?.active ? ` <span class="amz-tag">${ic('spark')}Amazing ${me.perks.daysLeft} วัน</span>` : ''}</button>` : ''}
      <button class="btn btn-ghost block" type="button" data-open-invite style="margin-top:10px">${ic('ticket')}เชิญเพื่อน / ใส่โค้ดบัตรของขวัญ</button>
      <button class="btn btn-ghost block" type="button" data-coin-history style="margin-top:10px">${ic('history')}ประวัติเหรียญ (ได้รับ / ใช้ไป)</button>`,
@@ -2500,18 +2500,111 @@ async function saveDonateQr() {
   }
 }
 
-/* ---------- ดูโฆษณาแลกเหรียญ (Google Ad Manager · Rewarded) ---------- */
+/* ---------- ดูโฆษณาแลกเหรียญ (Rewarded) ---------- */
+// ดูได้วันละ adsCfg.perDay ครั้ง ได้ครั้งละ adsCfg.reward เหรียญ (5 ครั้ง × 5 เหรียญ = 25 เหรียญ)
+// โหมด adsense ใช้ Ad Placement API ของ AdSense (adBreak แบบ reward) ผ่านสคริปต์ AdSense ที่อยู่ใน <head> แล้ว
+// โหมด gpt ใช้ Google Ad Manager (ต้องมี ad unit แบบ Rewarded)
 
-function adOfferHtml(ad) {
+let adStat = null;   // { used, left } ล่าสุดของผู้ใช้คนนี้
+let adHost = null;   // ชีตที่แสดงปุ่มอยู่: 'checkin' หรือ 'topup' ใช้วาดใหม่หลังดูจบ
+let adBusy = false;
+
+function adOfferHtml(ad, host) {
+  adStat = ad;
+  adHost = host;
+  const { perDay, reward } = adsCfg;
   const left = ad.left;
+  const sense = adsCfg.mode === 'adsense';
+  // เตรียมโฆษณาไว้ก่อน (ถ้ารอบก่อนหาไม่เจอ รอให้ผู้ใช้กดหาใหม่เอง ไม่วนหาเรื่อย ๆ)
+  if (sense && left > 0 && !adBusy && !adPrep.failed) prepareAdsenseReward();
+  const waiting = sense && left > 0 && !adBusy && !adPrep.ready;
+  let label = 'ดูเลย';
+  if (left <= 0) label = 'ครบแล้ว';
+  else if (adBusy) label = 'กำลังเล่น…';
+  else if (waiting) label = adPrep.failed ? 'หาโฆษณาใหม่' : 'กำลังหาโฆษณา…';
+  const enabled = left > 0 && !adBusy && (!waiting || adPrep.failed);
+  const dots = Array.from({ length: perDay }, (_, i) => `<i class="${i < ad.used ? 'on' : ''}"></i>`).join('');
   return `<div class="ad-offer">
-    <div><b>${ic('play')}ดูโฆษณารับ ${adsCfg.reward} เหรียญ</b>
-      <small>เหลือ <span class="num">${left}/${adsCfg.perDay}</span> ครั้งวันนี้ · ดูให้จบจึงได้เหรียญ</small></div>
-    <button class="btn" id="watch-ad" type="button" ${left > 0 && !adBusy ? '' : 'disabled'}>${left > 0 ? 'ดูเลย' : 'ครบแล้ว'}</button>
+    <div><b>${ic('play')}ดูโฆษณา ${perDay} ครั้ง รับ ${(perDay * reward).toLocaleString()} เหรียญ</b>
+      <span class="ad-dots" role="img" aria-label="วันนี้ดูแล้ว ${ad.used} จาก ${perDay} ครั้ง">${dots}</span>
+      <small>${left > 0 ? `ได้ครั้งละ ${reward} เหรียญ · ดูให้จบจึงได้เหรียญ` : 'วันนี้ครบแล้ว พรุ่งนี้มาดูใหม่ได้'}${waiting && adPrep.failed ? ' · ตอนนี้ยังไม่มีโฆษณา' : ''}</small></div>
+    <button class="btn" id="watch-ad" type="button" ${enabled ? '' : 'disabled'}>${label}</button>
   </div>`;
 }
 
-let adBusy = false;
+// วาดกล่องโฆษณาใหม่ในชีตที่เปิดอยู่ (ไม่ต้องปิดเปิดชีต)
+function refreshAdOffer() {
+  const box = $('#info-body .ad-offer');
+  if (box && adStat && adsCfg) box.outerHTML = adOfferHtml(adStat, adHost);
+}
+
+// หลังดูจบ: วาดชีตเดิมใหม่ให้ตัวเลขเหรียญตรง
+function refreshAdHost() {
+  if (!$('#watch-ad')) return;
+  if (adHost === 'topup' && topupData) renderTopupPacks();
+  else openCheckin();
+}
+
+/* AdSense · Ad Placement API: ต้องเรียก adBreak ไว้ก่อน แล้วเล่นโฆษณาตอนผู้ใช้กดปุ่ม (showAdFn ต้องถูกเรียกจากการกดโดยตรง) */
+const adPrep = { pending: false, ready: false, failed: false, show: null, run: null, timer: 0 };
+let adsenseSetUp = false;
+function adsenseQ(o) { (window.adsbygoogle = window.adsbygoogle || []).push(o); }
+
+function prepareAdsenseReward() {
+  if (adPrep.pending || adPrep.ready) return;
+  if (!adsenseSetUp) { adsenseSetUp = true; adsenseQ({ preloadAdBreaks: 'on', sound: 'on' }); }
+  const run = { viewed: false, shown: false };
+  Object.assign(adPrep, { pending: true, ready: false, failed: false, show: null, run });
+  clearTimeout(adPrep.timer);
+  // หาโฆษณาไม่เจอในเวลาที่กำหนด (เช่น บัญชียังไม่เปิดโฆษณาแบบนี้ หรือมีตัวบล็อกโฆษณา) ให้กดหาใหม่ได้
+  adPrep.timer = setTimeout(() => {
+    if (adPrep.run === run && !adPrep.ready) { adPrep.pending = false; adPrep.failed = true; adPrep.run = null; refreshAdOffer(); }
+  }, 12000);
+  adsenseQ({
+    type: 'reward',
+    name: 'buddy-coins',
+    beforeReward: (showAdFn) => {
+      if (adPrep.run !== run) return;
+      clearTimeout(adPrep.timer);
+      Object.assign(adPrep, { pending: false, ready: true, failed: false, show: showAdFn });
+      refreshAdOffer();
+    },
+    adViewed: () => { run.viewed = true; },
+    adDismissed: () => {},
+    adBreakDone: (info) => {
+      if (info?.breakStatus === 'viewed') run.viewed = true;
+      if (adPrep.run === run) { clearTimeout(adPrep.timer); Object.assign(adPrep, { pending: false, ready: false, show: null, run: null }); }
+      if (run.shown) finishAd(run.viewed ? null : 'ต้องดูโฆษณาให้จบถึงจะได้เหรียญนะ');
+      else { adPrep.failed = true; refreshAdOffer(); }
+    },
+  });
+}
+
+function watchAd() {
+  if (adBusy || !adsCfg) return;
+  if (adsCfg.mode === 'adsense') return watchAdsense();
+  return watchGpt();
+}
+
+function watchAdsense() {
+  if (!adPrep.ready || !adPrep.show) {
+    adPrep.failed = false;
+    prepareAdsenseReward();
+    return refreshAdOffer();
+  }
+  const run = adPrep.run;
+  const show = adPrep.show;
+  run.shown = true;
+  adBusy = true;
+  const cur = { mode: 'adsense', run, startedAt: Date.now(), token: null };
+  cur.tokenP = api('/api/ads/start', { method: 'POST' });
+  cur.tokenP.catch(() => {}); // ข้อผิดพลาดแจ้งตอนรับเหรียญ (finishAd)
+  adCurrent = cur;
+  show(); // เล่นโฆษณาทันทีในจังหวะที่ผู้ใช้กด
+  refreshAdOffer();
+}
+
+/* Google Ad Manager (GPT) */
 let gptReady = null;
 function loadGpt() {
   if (gptReady) return gptReady;
@@ -2543,8 +2636,7 @@ function hookGpt(gt) {
   gt.enableServices();
 }
 
-async function watchAd() {
-  if (adBusy || !adsCfg) return;
+async function watchGpt() {
   adBusy = true;
   const btn = $('#watch-ad');
   if (btn) { btn.disabled = true; btn.textContent = 'กำลังโหลด…'; }
@@ -2556,7 +2648,7 @@ async function watchAd() {
       const slot = gt.defineOutOfPageSlot(adsCfg.unit, gt.enums.OutOfPageFormat.REWARDED);
       if (!slot) return finishAd('อุปกรณ์หรือเบราว์เซอร์นี้ยังดูโฆษณาแลกเหรียญไม่ได้');
       slot.addService(gt.pubads());
-      adCurrent = { slot, token: start.token, startedAt: Date.now(), granted: false, ready: false };
+      adCurrent = { mode: 'gpt', slot, token: start.token, startedAt: Date.now(), granted: false, ready: false };
       // ถ้าโหลดนานเกินไปให้ยกเลิก
       adCurrent.timer = setTimeout(() => { if (adCurrent && !adCurrent.ready) finishAd('ตอนนี้ยังไม่มีโฆษณา ลองใหม่ทีหลังนะ'); }, 15000);
       gt.display(slot);
@@ -2564,7 +2656,7 @@ async function watchAd() {
   } catch (e) {
     adBusy = false;
     toast(e.message);
-    if ($('#watch-ad')) openCheckin();
+    refreshAdHost();
   }
 }
 
@@ -2573,21 +2665,26 @@ async function finishAd(msg) {
   adCurrent = null;
   if (!cur) return;
   clearTimeout(cur.timer);
-  try { window.googletag.destroySlots([cur.slot]); } catch {}
-  if (cur.granted) {
-    // เซิร์ฟเวอร์ให้เหรียญหลังเริ่มไปแล้วอย่างน้อย 15 วิ
-    const wait = 15500 - (Date.now() - cur.startedAt);
-    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  if (cur.mode === 'gpt') { try { window.googletag.destroySlots([cur.slot]); } catch {} }
+  const granted = cur.mode === 'adsense' ? cur.run.viewed : cur.granted;
+  if (granted) {
     try {
-      const out = await api('/api/ads/claim', { method: 'POST', body: { token: cur.token } });
+      const token = cur.token || (await cur.tokenP).token;
+      // เซิร์ฟเวอร์ให้เหรียญหลังเริ่มไปแล้วอย่างน้อย 15 วิ
+      const wait = 15500 - (Date.now() - cur.startedAt);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      const out = await api('/api/ads/claim', { method: 'POST', body: { token } });
       setWallet(out.wallet);
-      toast(`ขอบคุณที่ดูโฆษณา +${out.reward} เหรียญ`);
+      if (typeof out.left === 'number') adStat = { used: out.used, left: out.left };
+      toast(out.left > 0
+        ? `ขอบคุณที่ดูโฆษณา +${out.reward} เหรียญ · ดูอีก ${out.left} ครั้ง รับเพิ่มอีก ${out.left * out.reward} เหรียญ`
+        : `ขอบคุณที่ดูโฆษณา +${out.reward} เหรียญ · วันนี้ดูครบแล้ว`);
     } catch (e) { toast(e.message); }
   } else {
     toast(msg || 'ต้องดูโฆษณาให้จบถึงจะได้เหรียญนะ');
   }
   adBusy = false;
-  if ($('#watch-ad')) openCheckin();
+  refreshAdHost();
 }
 
 async function doCheckin() {
@@ -4055,7 +4152,9 @@ async function openTopup() {
   if (!topupCfg) return toast('ยังไม่เปิดระบบเติมเหรียญ');
   openInfoSheet(`${ic('coin')}เติมเหรียญบัดดี้`, '<div class="reply-skel"></div><div class="reply-skel" style="margin-top:8px"></div>');
   try {
-    topupData = await api('/api/topup');
+    let ad;
+    [topupData, ad] = await Promise.all([api('/api/topup'), adsCfg ? api('/api/ads/status').catch(() => null) : null]);
+    if (ad) adStat = ad;
   } catch (e) {
     $('#info-modal').hidden = true;
     return toast(e.message);
@@ -4084,6 +4183,7 @@ function renderTopupPacks() {
   const picked = d.packs.find((p) => p.id === topupPick);
   openInfoSheet(`${ic('coin')}เติมเหรียญบัดดี้ <span class="num">${(me.wallet?.coins ?? 0).toLocaleString()}</span>`, `
     ${perk}
+    ${adsCfg && adStat ? adOfferHtml(adStat, 'topup') : ''}
     ${d.firstDiscount ? `<div class="first-deal">${ic('gift')}<b>ซื้อครั้งแรกลด ${d.discountPercent}%</b> ทุกแพ็ก</div>` : ''}
     <div class="pack-grid">${cards}</div>
     ${picked?.perkDays ? perkList(picked, { ...d, perkDaily: d.perkDaily }) : ''}

@@ -1,4 +1,8 @@
-// ดูโฆษณาแลกเหรียญ (Rewarded Ads ของ Google Ad Manager)
+// ดูโฆษณาแลกเหรียญ (Rewarded Ads)
+// ใช้ได้ 2 แบบ:
+//   - AdSense: ใช้โค้ด AdSense ตัวเดียวกับที่ใส่ไว้ในหน้าเว็บ ผ่าน Ad Placement API (adBreak แบบ reward)
+//     เปิดด้วยตัวแปร ADS_REWARDED = "adsense" (ต้องมี ADS_PUBLISHER_ID ด้วย)
+//   - Google Ad Manager: ใส่ ADS_REWARDED_UNIT เป็นรหัส ad unit แบบ Rewarded (เช่น /1234/buddy_rewarded)
 // ผู้ใช้กดดูเอง → ขอ token จากเซิร์ฟเวอร์ → ดูจบแล้วส่ง token กลับมารับเหรียญ
 // เว็บไม่มีระบบให้ Google ยืนยันกับเซิร์ฟเวอร์โดยตรง จึงกันโกงด้วย token ใช้ครั้งเดียว + ต้องรอเวลาขั้นต่ำ + จำกัดต่อวัน
 import { newId, now } from './db.js';
@@ -6,17 +10,21 @@ import { addCoins, thaiDay } from './economy.js';
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-export const AD_REWARD = 10;        // เหรียญต่อการดู 1 ครั้ง
-export const AD_DAILY_CAP = 5;      // ครั้งต่อวัน (นับเฉพาะที่รับเหรียญแล้ว)
+// ดูครบ 5 ครั้งต่อวัน ได้ทั้งหมด 25 เหรียญ (ได้ทีละ 5 เหรียญทุกครั้งที่ดูจบ ไม่ต้องรอครบ 5 ครั้ง)
+export const AD_REWARD = 5;         // เหรียญต่อการดู 1 ครั้ง
+export const AD_DAILY_CAP = 5;      // ครั้งต่อวัน (นับเฉพาะที่รับเหรียญแล้ว) รีเซ็ตเที่ยงคืนเวลาไทย
 export const MIN_WATCH_MS = 15000;  // ต้องผ่านไปอย่างน้อยเท่านี้หลังเริ่ม ถึงจะรับเหรียญได้
 const TOKEN_TTL_MS = 30 * 60 * 1000;
 
 // ค่าที่หน้าเว็บต้องใช้ (null = ยังไม่ได้ตั้งค่า ปุ่มจะไม่แสดง)
 export function adsConfig(env) {
   const publisher = String(env.ADS_PUBLISHER_ID || '').trim();
+  if (!/^pub-\d{6,20}$/.test(publisher)) return null;
+  const base = { publisher, reward: AD_REWARD, perDay: AD_DAILY_CAP };
   const unit = String(env.ADS_REWARDED_UNIT || '').trim();
-  if (!/^pub-\d{6,20}$/.test(publisher) || !/^\/\d+(\/[\w.-]+)+$/.test(unit)) return null;
-  return { publisher, unit, reward: AD_REWARD, perDay: AD_DAILY_CAP };
+  if (/^\/\d+(\/[\w.-]+)+$/.test(unit)) return { ...base, mode: 'gpt', unit };
+  if (String(env.ADS_REWARDED || '').trim().toLowerCase() === 'adsense') return { ...base, mode: 'adsense' };
+  return null;
 }
 
 // ไฟล์ ads.txt ที่ Google ใช้ยืนยันว่าเว็บนี้เป็นของเจ้าของบัญชีโฆษณา

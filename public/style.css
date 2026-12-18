@@ -237,6 +237,9 @@ input, textarea, select { font: inherit; color: inherit; }
 .ad-offer b { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .ad-offer small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .ad-offer .btn { flex: none; }
+.ad-dots { display: flex; gap: 5px; margin-top: 6px; }
+.ad-dots i { width: 18px; height: 6px; border-radius: 999px; background: var(--line); }
+.ad-dots i.on { background: var(--accent); }
 .danger-text { color: var(--bad); }
 
 /* ปุ่ม */
