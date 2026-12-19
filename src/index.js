@@ -4,6 +4,7 @@ import {
   saveImage, serveImage, setBuddyStatus, updateBuddy,
   listPendingBuddies, discardDraft, loadBuddyRow, MAX_SIDE_CHARACTERS,
 } from './lab.js';
+import { loadCore, refreshCore } from './character.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, continueNote, REGEN_STYLES } from './prompt.js';
 import { activeModel, aiFailureReport, chatTemperature, chatWithFallback, configuredProviders, estimateTokens } from './providers.js';
 import { REL_MAX, allowsForeign, check, extractRel, forceFormat, hasForeignScript, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, statusLineOf, statusTemplate, ensureStatusLine, stripForeign, stripTimeSkip, thirdPersonActions } from './format.js';
@@ -665,6 +666,7 @@ async function handleApi(request, env, url, ctx) {
     const custom = await customPrompts(db, buddy);
     const persona = await getActivePersona(db, user.id);
     custom.persona = personaSection(persona);
+    custom.core = await loadCore(db, buddy, custom.buddy);
     return json({ prompt: buildSystemPrompt(buddy, persona?.name || user.display_name, await levelFor(db, user, buddy.id), custom) });
   }
 
@@ -938,6 +940,8 @@ async function replyAndSave(db, env, user, buddy, chat, opts = {}) {
   custom.hasStory = Boolean(String(mem.summary || '').trim());
   custom.hint = opts.hint || '';
   custom.premium = premium;
+  // แก่นนิสัยที่ย่อไว้ (ยังไม่มีหรือผู้สร้างเพิ่งแก้: ใช้ต้นข้อความนิสัยไปก่อน แล้วย่อใหม่หลังตอบ)
+  custom.core = await loadCore(db, buddy, custom.buddy).catch(() => '');
   // เล่าต่อ: ข้อความผู้เล่นแบบซ่อน ส่งให้ AI อย่างเดียว ไม่บันทึกลงแชท
   if (opts.continueStory) history.push({ role: 'user', content: continueNote(buddy, userName) });
   const reply = await generateReply(env, buddy, userName, level, history, results.length === MAX_HISTORY || keep < results.length, custom);
@@ -970,8 +974,13 @@ async function replyAndSave(db, env, user, buddy, chat, opts = {}) {
   // จดความจำ (พลาดได้ ไม่กระทบคำตอบ) บน Cloudflare ทำต่อหลังส่งคำตอบแล้ว ผู้เล่นไม่ต้องรอ
   const memoryJob = updateMemory(db, env, { chat, buddy, userName, personaId: persona?.id, oldestSentId })
     .catch((e) => console.error('memory', e));
-  if (opts.bg) opts.bg(memoryJob);
-  else await memoryJob;
+  const coreJob = custom.core ? null : refreshCore(db, env, buddy, custom.buddy).catch((e) => console.error('character core', e));
+  if (opts.bg) {
+    opts.bg(memoryJob);
+    if (coreJob) opts.bg(coreJob);
+  } else {
+    await Promise.all([memoryJob, coreJob]);
+  }
   const out = { reply: reply.text, rel: shown, provider: reply.provider, model: reply.model, chat: await chatWithMessages(db, chatId) };
   if (bond) out.bond = bond;
   if (specialOut) {
@@ -1007,7 +1016,7 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   const statusFallback = statusOn ? lastStatus || statusTemplate(fill(buddy.speech.status)) : '';
 
   const last = messages[messages.length - 1];
-  if (last.role === 'user') last.content += formatReminder(buddy, userName, lastStatus) + (custom.memoryHint || '') + (custom.hint || '');
+  if (last.role === 'user') last.content += formatReminder(buddy, userName, lastStatus, custom.core) + (custom.memoryHint || '') + (custom.hint || '');
 
   const system = buildSystemPrompt(buddy, userName, level, custom);
   const ai = { temperature: chatTemperature(env), purpose: 'chat', ...(custom.premium ? { premium: true } : {}) };

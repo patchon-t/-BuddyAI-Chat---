@@ -338,6 +338,13 @@ const SCHEMA = [
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, buddy_id, persona_id)
   )`,
+  // แก่นนิสัยของบัดดี้ที่ AI ย่อไว้ ใส่ทุกข้อความแชท (src = hash ของข้อมูลตั้งต้น ผู้สร้างแก้แล้วย่อใหม่)
+  `CREATE TABLE IF NOT EXISTS buddy_core (
+    buddy_id TEXT PRIMARY KEY,
+    src TEXT NOT NULL,
+    core TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
   // ค่าที่แอดมินตั้งจากหน้าเว็บ (รางวัลครีเอเตอร์ เชิญเพื่อน โมเดลพิเศษ)
   `CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
