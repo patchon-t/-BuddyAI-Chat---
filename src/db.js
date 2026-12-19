@@ -320,11 +320,23 @@ const SCHEMA = [
     until INTEGER NOT NULL,
     theme TEXT NOT NULL DEFAULT ''
   )`,
+  // ความจำต่อแชท: summary = เรื่องราวในแชทนี้, upto = id ข้อความล่าสุดที่จดแล้ว
+  // state = JSON { facts, persona, snapshots } ใช้ย้อนความจำเมื่อผู้เล่นแก้หรือลบข้อความที่จดไปแล้ว
   `CREATE TABLE IF NOT EXISTS chat_memory (
     chat_id TEXT PRIMARY KEY,
     summary TEXT NOT NULL,
     upto INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT '{}'
+  )`,
+  // สิ่งที่บัดดี้รู้เกี่ยวกับผู้เล่น ใช้ร่วมกันทุกแชทกับบัดดี้ตัวนั้น แยกตามตัวตน (persona_id = '' ถ้าไม่ได้ใช้ตัวตน)
+  `CREATE TABLE IF NOT EXISTS buddy_memory (
+    user_id TEXT NOT NULL,
+    buddy_id TEXT NOT NULL,
+    persona_id TEXT NOT NULL DEFAULT '',
+    facts TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, buddy_id, persona_id)
   )`,
   // ค่าที่แอดมินตั้งจากหน้าเว็บ (รางวัลครีเอเตอร์ เชิญเพื่อน โมเดลพิเศษ)
   `CREATE TABLE IF NOT EXISTS settings (
@@ -473,6 +485,8 @@ export function ensureSchema(db) {
         "ALTER TABLE buddies ADD COLUMN draft TEXT NOT NULL DEFAULT ''",
         // เวลาที่แอดมินตรวจผ่าน (0 = ยังไม่ผ่านการตรวจ ยังไม่ได้รางวัลครีเอเตอร์)
         'ALTER TABLE buddies ADD COLUMN reviewed_at INTEGER NOT NULL DEFAULT 0',
+        // ความจำแบบใหม่: เก็บสำเนาไว้ย้อนกลับ
+        "ALTER TABLE chat_memory ADD COLUMN state TEXT NOT NULL DEFAULT '{}'",
       ].map((sql) => db.prepare(sql).run().catch(() => {})));
       await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
       await removeDemoBuddies(db);
