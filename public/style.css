@@ -704,6 +704,14 @@ select.input option { background: var(--card); color: var(--ink); }
 .thread .icon-btn { align-self: center; color: var(--muted); }
 .thread .icon-btn:hover { color: var(--bad); }
 
+/* ความจำของบัดดี้ */
+.mem-open { margin-top: 8px; }
+.mem-list { display: grid; gap: 6px; margin: 8px 0 12px; }
+.mem-item { display: flex; gap: 6px; align-items: center; background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font-size: 14px; }
+.mem-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mem-item .icon-btn { color: var(--muted); flex: none; }
+.mem-item .icon-btn:hover { color: var(--bad); }
+
 /* ลานเกม: เกมค้าง ประวัติ สถิติ */
 .hist-list { display: grid; gap: 0; margin-bottom: 14px; }
 .hist-row {

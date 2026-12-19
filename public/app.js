@@ -1749,8 +1749,9 @@ async function openThreads() {
   const list = chats.filter((c) => c.buddyId === b.id);
   openInfoSheet(
     `แชทกับ ${esc(b.name)}`,
-    `<p class="hint">แชททุกเรื่องกับ ${esc(b.name)} อยู่ที่นี่ แต่ละแชทเป็นเรื่องแยกกัน ความสนิทใช้ร่วมกันทุกแชท</p>
+    `<p class="hint">แชททุกเรื่องกับ ${esc(b.name)} อยู่ที่นี่ แต่ละแชทเป็นเรื่องแยกกัน ความสนิทและสิ่งที่ ${esc(b.name)} จำเกี่ยวกับคุณใช้ร่วมกันทุกแชท</p>
      <button class="btn btn-primary block" type="button" data-thread-new>${ic('plus')}เริ่มแชทใหม่กับ ${esc(b.name)}</button>
+     <button class="btn btn-ghost block mem-open" type="button" data-memory-open>${ic('book')}สิ่งที่ ${esc(b.name)} จำได้</button>
      <div class="thread-list">${list.map((c, i) => `
        <div class="thread ${c.id === current.chat.id ? 'now' : ''}">
          <button class="thread-main" type="button" data-thread-open="${c.id}">
@@ -1761,6 +1762,47 @@ async function openThreads() {
          <button class="icon-btn" type="button" data-thread-del="${c.id}" aria-label="ลบแชทนี้" title="ลบแชทนี้">${ic('trash')}</button>
        </div>`).join('')}</div>`,
   );
+}
+
+// ความจำของบัดดี้: ดูสิ่งที่บัดดี้จำเกี่ยวกับเรา (ใช้ทุกแชท) และเรื่องราวในแชทนี้ สั่งลืมทีละข้อหรือทั้งหมดได้
+async function openMemory() {
+  if (!current) return;
+  const b = current.buddy;
+  let m;
+  try {
+    m = await api(`/api/chats/${current.chat.id}/memory`);
+  } catch (e) {
+    return toast(e.message);
+  }
+  const facts = String(m.facts || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const story = String(m.story || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const item = (l) => esc(l.replace(/^-\s*/, ''));
+  openInfoSheet(
+    `สิ่งที่ ${esc(b.name)} จำได้`,
+    `<p class="hint">${esc(b.name)} จดเรื่องสำคัญไว้เองระหว่างคุย (ทุกๆ 2–3 รอบ) จะได้ไม่ลืมและไม่ถามซ้ำ ความจำเกี่ยวกับ ${esc(m.player)} ใช้ร่วมกันทุกแชทกับ ${esc(b.name)} และไม่มีใครเห็นนอกจากคุณ</p>
+     <div class="field-label">${ic('user')}เกี่ยวกับ ${esc(m.player)}</div>
+     ${facts.length
+       ? `<div class="mem-list">${facts.map((l) => `<div class="mem-item"><span>${item(l)}</span>
+           <button class="icon-btn" type="button" data-memory-forget="${esc(l)}" aria-label="ให้ลืมข้อนี้" title="ให้ลืมข้อนี้">${ic('trash')}</button></div>`).join('')}</div>
+          <button class="btn btn-ghost block" type="button" data-memory-forget-all>${ic('trash')}ให้ ${esc(b.name)} ลืมเรื่องของคุณทั้งหมด</button>`
+       : `<p class="hint">ยังไม่ได้จดอะไร คุยกันอีกสักพักแล้ว ${esc(b.name)} จะเริ่มจำเอง</p>`}
+     <div class="field-label" style="margin-top:16px">${ic('book')}เรื่องราวในแชทนี้</div>
+     ${story.length
+       ? `<div class="mem-list">${story.map((l) => `<div class="mem-item"><span>${item(l)}</span></div>`).join('')}</div>`
+       : '<p class="hint">ยังไม่ได้จด</p>'}`,
+  );
+}
+
+async function forgetMemory(line) {
+  const name = current?.buddy?.name || 'บัดดี้';
+  if (!line && !confirm(`ให้ ${name} ลืมทุกอย่างที่จดไว้เกี่ยวกับคุณ? (ข้อความในแชทยังอยู่)`)) return;
+  try {
+    await api(`/api/chats/${current.chat.id}/memory/forget`, { method: 'POST', body: line ? { line } : {} });
+    toast(line ? `${name} ลืมข้อนั้นแล้ว` : `${name} ลืมเรื่องของคุณแล้ว`);
+    openMemory();
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function deleteThread(id) {
@@ -3598,6 +3640,9 @@ function bindEvents() {
       if (t.dataset.threadOpen !== current?.chat.id) openChat(t.dataset.threadOpen);
     } else if (t.dataset.threadNew !== undefined) { $('#info-modal').hidden = true; startNewChat(current.buddy.id); }
     else if (t.dataset.threadDel) deleteThread(t.dataset.threadDel);
+    else if (t.dataset.memoryOpen !== undefined) openMemory();
+    else if (t.dataset.memoryForget !== undefined) forgetMemory(t.dataset.memoryForget);
+    else if (t.dataset.memoryForgetAll !== undefined) forgetMemory('');
     else if (t.dataset.openBuddy) {
       if (!buddies.some((b) => b.id === t.dataset.openBuddy)) return toast('บัดดี้ตัวนี้เปิดดูไม่ได้');
       $('#info-modal').hidden = true;
