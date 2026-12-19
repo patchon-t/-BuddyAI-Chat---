@@ -240,6 +240,7 @@ async function restoreNav() {
 let currentView = 'home';
 function show(view) {
   if ((view === 'chats' || view === 'lab' || view === 'wizard') && !me) return openAuth('login', () => show(view));
+  if (view !== 'chat') stopPicking({ render: false });
   currentView = view;
   closeTray();
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
@@ -1159,6 +1160,7 @@ async function loadOlder() {
 function enterChat(chat, fallback = null, bond = null) {
   const buddy = buddies.find((x) => x.id === chat.buddyId) || fallback;
   if (!buddy) return toast('ไม่พบบัดดี้ตัวนี้');
+  stopPicking({ render: false });
   current = { buddy, chat, bond: bond || null };
   hideReplyOpts();
   renderBond(bond || buddy.bond || { points: 0, emoji: '👋', name: 'คนรู้จัก' });
@@ -1184,6 +1186,8 @@ function enterChat(chat, fallback = null, bond = null) {
 
 let selectedMsg = -1;   // ข้อความที่เปิดเมนูกดค้างไว้ (ไม่เลื่อนจอระหว่างนั้น)
 let editingMsg = -1;    // ข้อความที่กำลังแก้
+let picking = null;     // โหมดเลือกหลายข้อความ: Set ของ id ข้อความที่เลือกไว้ (null = ไม่ได้เลือก)
+const MAX_PICK = 200;   // ลบพร้อมกันได้ครั้งละไม่เกินเท่านี้ (ตรงกับฝั่งเซิร์ฟเวอร์)
 
 function editorHtml(m) {
   const text = m.role === 'assistant' ? splitRel(m.content).text : m.content;
@@ -1197,6 +1201,19 @@ function editorHtml(m) {
     </div>
     ${isUser ? '<p class="hint">"บันทึกแล้วให้ตอบใหม่" จะลบข้อความที่อยู่หลังจากนี้ แล้วให้บัดดี้ตอบใหม่จากข้อความที่แก้</p>' : ''}
   </form>`;
+}
+
+// วงกลมติ๊กเลือกหน้าข้อความ (เฉพาะตอนอยู่ในโหมดเลือกหลายข้อความ)
+function pickCls(m) {
+  if (!picking) return '';
+  if (m.id == null) return ' no-pick';
+  return picking.has(m.id) ? ' picked' : '';
+}
+function pickAttr(m) {
+  return picking && m.id != null ? ` data-pick="${m.id}" role="checkbox" aria-checked="${picking.has(m.id)}"` : '';
+}
+function pickBox(m) {
+  return picking && m.id != null ? `<span class="pick" aria-hidden="true">${ic('check')}</span>` : '';
 }
 
 function renderMessages(extraHtml = '', { keepScroll = false } = {}) {
@@ -1216,15 +1233,15 @@ function renderMessages(extraHtml = '', { keepScroll = false } = {}) {
     ? `<button type="button" class="older-loader${loadingOlder ? ' on' : ''}" id="older-loader" data-load-older><span class="spin"></span><span class="lbl">ดูข้อความก่อนหน้า</span></button>`
     : buddy.scene ? `<div class="scene"><span class="scene-label">ฉากเปิด</span>${esc(fillVars(buddy.scene, buddy.name))}</div>` : '';
   msgs.forEach((m, i) => {
-    const canEdit = !sending && m.id != null;
+    const canEdit = !sending && !picking && m.id != null;
     const editing = canEdit && i === editingMsg;
     if (m.role === 'assistant') {
       const { rel, text } = splitRel(m.content);
       const chip = rel ? `<span class="rel-chip ${rel > 0 ? 'up' : 'down'}${i === lastIdx ? ' new' : ''}">${ic('heart')}ความสัมพันธ์ ${rel > 0 ? '+' : ''}${rel}</span>` : '';
       const body = editing ? editorHtml(m) : `<div class="bubble" data-msg="${i}">${rich(fillVars(text, buddy.name))}</div>`;
-      html += `<div class="msg bot${editing ? ' editing' : ''}">${av}<div class="msg-col">${chip}${body}</div></div>`;
+      html += `<div class="msg bot${editing ? ' editing' : ''}${pickCls(m)}"${pickAttr(m)}>${pickBox(m)}${av}<div class="msg-col">${chip}${body}</div></div>`;
       if (editing) return;
-      if (i === lastIdx && !sending) {
+      if (i === lastIdx && !sending && !picking) {
         // "เล่าต่อ" กดได้ทุกคำตอบล่าสุด รวมคำทักแรก ส่วนตอบใหม่ใช้ได้หลังผู้เล่นคุยแล้ว
         html += `<div class="msg-tools">
           <button type="button" class="go-on" data-act="continue" title="ให้บัดดี้ดำเนินเรื่องต่อโดยไม่ต้องพิมพ์">${ic('send')}เล่าต่อ</button>
@@ -1237,14 +1254,14 @@ function renderMessages(extraHtml = '', { keepScroll = false } = {}) {
     } else {
       html += editing
         ? `<div class="msg user editing">${editorHtml(m)}</div>`
-        : `<div class="msg user"><div class="bubble" data-msg="${i}">${rich(m.content, true)}</div></div>`;
+        : `<div class="msg user${pickCls(m)}"${pickAttr(m)}><div class="bubble" data-msg="${i}">${rich(m.content, true)}</div>${pickBox(m)}</div>`;
     }
   });
   $('#chat-messages').innerHTML = html + extraHtml;
   if (!sending) cacheCurrentChat();
   const ta = $('#chat-messages [data-edit-form] textarea');
   if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); return; }
-  if (selectedMsg >= 0 || keepScroll) return; // แตะเลือกข้อความ / โหลดของเก่า: ไม่เลื่อนจอ
+  if (selectedMsg >= 0 || picking || keepScroll) return; // แตะเลือกข้อความ / โหลดของเก่า: ไม่เลื่อนจอ
   const sc = $('#chat-scroll');
   sc.scrollTop = sc.scrollHeight;
 }
@@ -1298,6 +1315,7 @@ function openMsgMenu(bubble, x, y) {
   menu.innerHTML = `
     <button type="button" role="menuitem" data-menu="copy">${ic('doc')}คัดลอก</button>
     ${m.id != null ? `<button type="button" role="menuitem" data-menu="edit">${ic('pen')}แก้ไข</button>
+      <button type="button" role="menuitem" data-menu="pick">${ic('check')}เลือก</button>
       <button type="button" role="menuitem" data-menu="delete" class="danger-text">${ic('trash')}ลบ</button>` : ''}`;
   menu.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-menu]');
@@ -1311,6 +1329,7 @@ function openMsgMenu(bubble, x, y) {
     closeMsgMenu();
     if (act === 'edit') { editingMsg = i; renderMessages(); }
     if (act === 'delete') deleteMessage(m);
+    if (act === 'pick') startPicking(m);
   });
   document.body.appendChild(menu);
   // วางเมนูเหนือข้อความใกล้จุดที่กด แต่ไม่ให้ล้นจอ
@@ -1336,7 +1355,7 @@ function bindLongPress() {
   };
   box.addEventListener('pointerdown', (e) => {
     const bubble = e.target.closest('[data-msg]');
-    if (!bubble || sending || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!bubble || sending || picking || (e.pointerType === 'mouse' && e.button !== 0)) return;
     fired = false;
     start = { x: e.clientX, y: e.clientY };
     bubble.classList.add('holding');
@@ -1357,7 +1376,7 @@ function bindLongPress() {
     const bubble = e.target.closest('[data-msg]');
     if (!bubble) return;
     e.preventDefault();
-    if (!fired) openMsgMenu(bubble, e.clientX, e.clientY);
+    if (!fired && !picking) openMsgMenu(bubble, e.clientX, e.clientY);
   });
   // กันคลิกที่ตามหลังการกดค้าง
   box.addEventListener('click', (e) => { if (fired) { e.stopPropagation(); fired = false; } }, true);
@@ -1383,6 +1402,79 @@ async function deleteMessage(m) {
     haptic(8);
     toast('ลบข้อความแล้ว');
   } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ---------- เลือกหลายข้อความแล้วลบพร้อมกัน ---------- */
+function startPicking(m) {
+  if (!current || sending || m?.id == null) return;
+  picking = new Set([m.id]);
+  editingMsg = -1;
+  selectedMsg = -1;
+  hideReplyOpts();
+  closeTray();
+  $('#input').blur();
+  $('#view-chat').classList.add('picking');
+  $('#select-bar').hidden = false;
+  renderMessages('', { keepScroll: true });
+  updatePickBar();
+}
+
+function stopPicking({ render = true } = {}) {
+  if (!picking) return;
+  picking = null;
+  $('#view-chat').classList.remove('picking');
+  $('#select-bar').hidden = true;
+  if (render && current) renderMessages('', { keepScroll: true });
+}
+
+function updatePickBar() {
+  const n = picking?.size || 0;
+  $('#select-count').textContent = n ? `เลือกแล้ว ${n} ข้อความ` : 'แตะข้อความที่จะลบ';
+  const del = $('#select-delete');
+  del.disabled = !n;
+  del.lastChild.textContent = n ? `ลบ ${n}` : 'ลบ';
+}
+
+// แตะข้อความ: เลือก/เลิกเลือก (เปลี่ยนแค่ class ไม่วาดใหม่ทั้งแชท จอจะได้ไม่เด้ง)
+function togglePick(row) {
+  const id = Number(row.dataset.pick);
+  if (picking.has(id)) picking.delete(id);
+  else if (picking.size >= MAX_PICK) return toast(`เลือกได้ครั้งละไม่เกิน ${MAX_PICK} ข้อความ`);
+  else picking.add(id);
+  const on = picking.has(id);
+  row.classList.toggle('picked', on);
+  row.setAttribute('aria-checked', String(on));
+  haptic(6);
+  updatePickBar();
+}
+
+async function deletePicked() {
+  if (!current || !picking?.size || sending) return;
+  const ids = [...picking];
+  const saved = current.chat.messages.filter((x) => x.id != null);
+  if (!current.chat.hasMore && saved.every((x) => picking.has(x.id))) {
+    return toast('ลบทุกข้อความในแชทไม่ได้ ต้องเหลืออย่างน้อย 1 ข้อความ ถ้าไม่อยากเก็บไว้ ลบทั้งแชทแทนได้');
+  }
+  if (!confirm(`ลบ ${ids.length} ข้อความที่เลือกไหม? ลบแล้วกู้คืนไม่ได้`)) return;
+  const btn = $('#select-delete');
+  btn.disabled = true;
+  try {
+    const chatId = current.chat.id;
+    const data = await api(`/api/chats/${chatId}/messages/delete`, { method: 'POST', body: { ids } });
+    if (!current || current.chat.id !== chatId) return;
+    const gone = new Set(ids);
+    current.chat.messages = current.chat.messages.filter((x) => !gone.has(x.id));
+    current.chat = mergeChat(current.chat, data.chat);
+    const row = chats.find((c) => c.id === data.chat.id);
+    if (row) row.preview = data.chat.preview;
+    stopPicking({ render: false });
+    renderMessages('', { keepScroll: true });
+    haptic(8);
+    toast(`ลบ ${data.deleted || ids.length} ข้อความแล้ว`);
+  } catch (e) {
+    btn.disabled = false;
     toast(e.message);
   }
 }
@@ -3686,6 +3778,11 @@ function bindEvents() {
   });
   $('#insert-emph').addEventListener('click', insertEmphasis);
   $('#chat-messages').addEventListener('click', (e) => {
+    if (picking) {
+      const row = e.target.closest('[data-pick]');
+      if (row) { e.preventDefault(); togglePick(row); }
+      return;
+    }
     if (e.target.closest('[data-edit-cancel]')) { editingMsg = -1; renderMessages(); return; }
     if (e.target.closest('[data-edit-resend]')) { saveEdit(true); return; }
     if (e.target.closest('[data-edit-form]')) return;
@@ -3699,6 +3796,9 @@ function bindEvents() {
     }
   });
   bindLongPress();
+  $('#select-cancel').addEventListener('click', () => stopPicking());
+  $('#select-delete').addEventListener('click', deletePicked);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && picking) stopPicking(); });
   $('#chat-messages').addEventListener('submit', (e) => {
     if (!e.target.matches('[data-edit-form]')) return;
     e.preventDefault();

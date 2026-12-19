@@ -1490,3 +1490,26 @@ body[data-theme="ocean"] {
 #view-editor .lab-shot .tools button { box-shadow: none; }
 #view-editor .input:focus, #view-wizard .input:focus { box-shadow: none; }
 #view-editor .btn-primary:not(:disabled):hover, #view-wizard .btn-primary:not(:disabled):hover { transform: none; filter: none; box-shadow: none; }
+
+/* ---------- เลือกหลายข้อความเพื่อลบพร้อมกัน ---------- */
+.btn-danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+.btn-danger:not(:disabled):hover { filter: brightness(1.05); }
+.btn-danger .ico { width: 16px; height: 16px; margin-right: 4px; }
+.select-bar {
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line); background: var(--card);
+}
+.select-bar[hidden] { display: none; }
+.select-count { flex: 1; text-align: center; font-weight: 600; font-size: 14px; color: var(--ink-2); }
+.view-chat.picking .persona-bar, .view-chat.picking .reply-opts, .view-chat.picking .plus-tray, .view-chat.picking .composer { display: none; }
+.view-chat.picking .msg[data-pick] { cursor: pointer; align-items: center; }
+.view-chat.picking .msg-tools { display: none; }
+.pick {
+  width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  border: 2px solid var(--line-2); background: var(--card); color: transparent; transition: background .15s ease, border-color .15s ease;
+}
+.pick .ico { width: 15px; height: 15px; margin: 0; stroke-width: 3; }
+.msg.picked .pick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.msg.picked .bubble { box-shadow: 0 0 0 2px var(--accent), var(--shadow-sm); }
+.msg.no-pick { opacity: .55; }
+@media (prefers-reduced-motion: reduce) { .pick { transition: none; } }
