@@ -3395,6 +3395,7 @@ async function updateMe(patch, okMsg) {
 
 /* ---------- เริ่มทำงาน ---------- */
 // ตอนพิมพ์ในช่องข้อความ ซ่อนแถบเมนูล่าง (คีย์บอร์ดบังอยู่แล้ว) ให้มือถือไม่ต้องวาดแถบลอยทับฟอร์มทุกครั้งที่พิมพ์
+// ชื่อคลาสต้องเป็น is-typing ไม่ใช่ typing: .typing เป็นสไตล์จุดกำลังพิมพ์ในแชท (inline-flex) ถ้าใส่ที่ body ทั้งหน้าจะเปลี่ยนเลย์เอาต์
 const NOT_TYPING = new Set(['checkbox', 'radio', 'file', 'range', 'color', 'button', 'submit', 'reset']);
 function isTypingField(el) {
   if (!el) return false;
@@ -3403,11 +3404,11 @@ function isTypingField(el) {
 }
 function bindTypingMode() {
   document.addEventListener('focusin', (e) => {
-    if (isTypingField(e.target)) document.body.classList.add('typing');
+    if (isTypingField(e.target)) document.body.classList.add('is-typing');
   });
   document.addEventListener('focusout', () => {
     setTimeout(() => {
-      if (!isTypingField(document.activeElement)) document.body.classList.remove('typing');
+      if (!isTypingField(document.activeElement)) document.body.classList.remove('is-typing');
     }, 0);
   });
 }
