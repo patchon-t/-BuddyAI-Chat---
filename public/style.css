@@ -288,7 +288,7 @@ body.in-chat .bottom-nav { display: none; }
    และตอนพิมพ์ คีย์บอร์ดบังแถบเมนูอยู่แล้ว ซ่อนไปเลยจะได้ไม่ต้องวาดแถบลอยทับฟอร์มทุกครั้งที่พิมพ์ */
 @media (hover: none) {
   .bottom-nav { backdrop-filter: none; -webkit-backdrop-filter: none; background: color-mix(in srgb, var(--card) 97%, transparent); }
-  body.typing .bottom-nav { display: none; }
+  body.is-typing .bottom-nav { display: none; }
 }
 
 /* ห้องแชท */
@@ -590,8 +590,8 @@ select.input option { background: var(--card); color: var(--ink); }
 .lab-form .input + .field-label, .lab-form .counter + .field-label { margin-top: 14px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .lab-area { resize: vertical; line-height: 1.55; }
-/* ฟอร์มสร้างบัดดี้ยาวมาก: แผงที่อยู่นอกจอไม่ต้องวาด พิมพ์ในแผงที่เห็นอยู่จะลื่นกว่า */
-.lab-form > .panel { content-visibility: auto; contain-intrinsic-size: auto 420px; }
+/* ไม่ใช้ content-visibility กับแผงฟอร์มสร้างบัดดี้: Safari บน iOS วาดเนื้อในแผงไม่ขึ้น (เหลือแต่กรอบเปล่า)
+   ตอนแตะช่องพิมพ์แล้วคีย์บอร์ดเด้งขึ้น */
 .counter { font-family: var(--f-mono); font-size: 11px; color: var(--muted); text-align: right; margin-top: 2px; }
 .lab-gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; }
 .lab-gallery:empty { display: none; }
