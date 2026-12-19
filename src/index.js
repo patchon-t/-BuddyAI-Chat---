@@ -45,6 +45,7 @@ const MAX_HISTORY = 16;          // ส่งให้ AI เฉพาะข้�
 const HISTORY_TOKENS = 4000;     // งบ token ของประวัติแชทต่อครั้ง (ภาษาไทยกิน token เยอะ ส่งยาวเกินจะเปลืองโควตา)
 const MAX_MESSAGE_LEN = 2000;
 const MAX_EDIT_LEN = 6000;         // แก้คำตอบของบัดดี้ได้ยาวสุดเท่านี้
+const MAX_BULK_DELETE = 200;       // ลบหลายข้อความพร้อมกันได้ครั้งละไม่เกินเท่านี้
 const DEFAULT_DAILY_LIMIT = 300; // จำนวนข้อความต่อผู้ใช้ต่อ 24 ชม. (กันโควตา AI หมด)
 
 export default {
@@ -692,7 +693,7 @@ async function handleApi(request, env, url, ctx) {
     return json({ chat: await chatWithMessages(db, id) }, 201);
   }
 
-  const chatMatch = path.match(/^\/api\/chats\/([a-f0-9]{24})(\/messages|\/regenerate|\/continue|\/gift|\/wallet|\/suggest|\/memory|\/memory\/forget|\/messages\/(\d{1,15}))?$/);
+  const chatMatch = path.match(/^\/api\/chats\/([a-f0-9]{24})(\/messages|\/regenerate|\/continue|\/gift|\/wallet|\/suggest|\/memory|\/memory\/forget|\/messages\/delete|\/messages\/(\d{1,15}))?$/);
   if (chatMatch) {
     const [, chatId, rawAction, msgId] = chatMatch;
     const action = msgId ? '/message' : rawAction;
@@ -834,6 +835,28 @@ async function handleApi(request, env, url, ctx) {
       const last = await db.prepare('SELECT content FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').bind(chatId).first();
       if (last) await db.prepare('UPDATE chats SET preview = ? WHERE id = ?').bind(preview(extractRel(last.content).text), chatId).run();
       return json({ chat: await chatWithMessages(db, chatId) });
+    }
+
+    // ลบหลายข้อความพร้อมกัน (แตะเลือกในแชท) — ค่าความสัมพันธ์ที่ได้ไปแล้วไม่เปลี่ยน
+    // ความจำของบัดดี้ย้อนกลับไปก่อนข้อความแรกที่ลบ แล้วค่อยจดใหม่จากข้อความที่เหลือ (เหมือนลบทีละข้อความ)
+    if (action === '/messages/delete' && method === 'POST') {
+      const body = await readJson(request);
+      const ids = [...new Set((Array.isArray(body?.ids) ? body.ids : []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
+      if (!ids.length) throw httpError(400, 'เลือกข้อความที่จะลบก่อน');
+      if (ids.length > MAX_BULK_DELETE) throw httpError(400, `ลบได้ครั้งละไม่เกิน ${MAX_BULK_DELETE} ข้อความ`);
+      const list = JSON.stringify(ids);
+      const [found, left] = await Promise.all([
+        db.prepare('SELECT id FROM messages WHERE chat_id = ? AND id IN (SELECT value FROM json_each(?))').bind(chatId, list).all(),
+        db.prepare('SELECT COUNT(*) AS n FROM messages WHERE chat_id = ?').bind(chatId).first(),
+      ]);
+      const hit = found.results.map((r) => r.id);
+      if (!hit.length) throw httpError(404, 'ไม่พบข้อความที่เลือก อาจถูกลบไปแล้ว');
+      if ((left?.n || 0) - hit.length < 1) throw httpError(400, 'ลบทุกข้อความในแชทไม่ได้ ต้องเหลืออย่างน้อย 1 ข้อความ ถ้าไม่อยากเก็บไว้ ลบทั้งแชทแทนได้');
+      await rewindMemory(db, chat, Math.min(...hit));
+      await db.prepare('DELETE FROM messages WHERE chat_id = ? AND id IN (SELECT value FROM json_each(?))').bind(chatId, JSON.stringify(hit)).run();
+      const last = await db.prepare('SELECT content FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').bind(chatId).first();
+      if (last) await db.prepare('UPDATE chats SET preview = ? WHERE id = ?').bind(preview(extractRel(last.content).text), chatId).run();
+      return json({ chat: await chatWithMessages(db, chatId), deleted: hit.length });
     }
 
     // ปุ่ม "เล่าต่อ": บัดดี้ดำเนินเรื่องต่อเองโดยผู้เล่นไม่ต้องพิมพ์ (ไม่บันทึกข้อความฝั่งผู้เล่น ไม่ได้แต้มความสัมพันธ์)

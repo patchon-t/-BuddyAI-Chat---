@@ -593,6 +593,12 @@
         <button class="tool" id="tool-wallet" type="button"><span class="tool-ico"><svg class="ico" aria-hidden="true"><use href="#i-wallet"/></svg></span>กระเป๋าบัดดี้<small class="cost">10 เหรียญ</small></button>
         <button class="tool" id="tool-bug" type="button"><span class="tool-ico"><svg class="ico" aria-hidden="true"><use href="#i-bug"/></svg></span>รายงานปัญหา</button>
       </div>
+      <!-- โหมดเลือกหลายข้อความ: แตะข้อความเพื่อเลือก แล้วลบพร้อมกัน -->
+      <div class="select-bar" id="select-bar" hidden>
+        <button class="btn btn-ghost" id="select-cancel" type="button">ยกเลิก</button>
+        <span class="select-count" id="select-count" aria-live="polite">แตะข้อความที่จะลบ</span>
+        <button class="btn btn-danger" id="select-delete" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg>ลบ</button>
+      </div>
       <form class="composer" id="composer">
         <button class="icon-btn plus-btn" id="plus-btn" type="button" aria-label="เครื่องมือเพิ่มเติม" aria-expanded="false" aria-controls="plus-tray"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button>
         <textarea id="input" rows="1" placeholder="พิมพ์ข้อความ…" maxlength="2000"></textarea>
