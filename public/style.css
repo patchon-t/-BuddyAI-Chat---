@@ -313,6 +313,10 @@ body.in-chat .bottom-nav { display: none; }
 .msg { display: flex; gap: 8px; max-width: 90%; }
 .msg .av { width: 30px; height: 30px; border-radius: 50%; overflow: hidden; flex: none; margin-top: 2px; box-shadow: 0 0 0 1px var(--line-2); }
 .msg .av svg { width: 100%; height: 100%; }
+/* รูปโปรไฟล์ข้างข้อความบัดดี้เป็นปุ่ม แตะแล้วเปิดหน้าแนะนำตัวละคร */
+.msg button.av { border: 0; padding: 0; background: none; cursor: pointer; display: block; -webkit-tap-highlight-color: transparent; transition: transform .12s; }
+.msg button.av:active { transform: scale(.92); }
+.msg button.av:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .bubble {
   padding: 11px 16px; border-radius: 6px 20px 20px 20px; background: var(--card); box-shadow: var(--shadow-sm);
   border: 1px solid var(--line); white-space: normal; word-break: break-word;
@@ -433,6 +437,20 @@ body.in-chat .toast { bottom: 90px; }
   .modal { place-items: center; }
   .sheet { border-radius: 28px; box-shadow: var(--shadow); max-height: 88dvh; }
 }
+
+/* หน้าแนะนำบัดดี้เป็นแบบเต็มจอ ทั้งมือถือและคอม เนื้อหาอยู่กลางจอ กว้างไม่เกิน 680px */
+#buddy-modal { place-items: stretch; }
+#buddy-modal .sheet {
+  max-width: none; width: 100%; height: 100vh; height: 100dvh; max-height: none;
+  border-radius: 0; box-shadow: none;
+}
+#buddy-modal .sheet-body {
+  --px: max(20px, calc((100vw - 680px) / 2));
+  padding: 18px var(--px) 24px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+#buddy-modal .sheet-hero { margin: -18px calc(-1 * var(--px)) 18px; }
+#buddy-modal .sheet-close { top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); }
+#buddy-modal .sheet-actions { padding-left: max(20px, calc((100vw - 680px) / 2)); padding-right: max(20px, calc((100vw - 680px) / 2)); }
 
 /* บัญชีผู้ใช้ */
 .head-right { display: flex; align-items: center; gap: 8px; }
