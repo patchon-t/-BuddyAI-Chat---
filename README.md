@@ -123,7 +123,7 @@
 | `SLIP_VERIFY_URL` | Variable (ไม่บังคับ) | endpoint ตรวจสลิป ค่าเริ่มต้น `https://developer.easyslip.com/api/v1/verify` |
 | `TOPUP_RECEIVER_NAME` | Variable (ไม่บังคับ) | ชื่อเจ้าของพร้อมเพย์ ใช้เทียบชื่อผู้รับในสลิป |
 | `TOPUP_RECEIVER_ACCOUNT` | Variable (ไม่บังคับ) | เลขบัญชีธนาคารที่ผูกพร้อมเพย์ ใช้เทียบเลขท้ายในสลิป |
-| `PREMIUM_MODELS` | Variable (ไม่บังคับ) | โมเดลที่ดีขึ้นสำหรับแพ็ก 99 บาทขึ้นไป เช่น `openrouter:deepseek/deepseek-chat-v3-0324:free` หรือ `groq:openai/gpt-oss-120b` (ต้องมี key ของเจ้านั้นแล้ว · ไม่ตั้ง = ไม่แสดงสิทธิ์นี้) |
+| `PREMIUM_MODELS` | Variable (ตั้งไว้ใน `wrangler.toml`) | โมเดลที่ดีขึ้นสำหรับสายเติม ตอนนี้ `openrouter:z-ai/glm-5.3:free` (ต้องมี `OPENROUTER_API_KEY` · ไม่มี key ของเจ้านั้น = ไม่แสดงสิทธิ์นี้) |
 
 ระบบตรวจ: เลขอ้างอิงสลิปใช้ซ้ำไม่ได้ · ยอดต้องตรง · ต้องโอนหลังสร้างรายการ · ผู้รับต้องตรงกับพร้อมเพย์ของเว็บ
 กรณีไม่แน่ใจ (ผู้รับไม่ตรง โอนเกิน บริการตรวจสลิปล่ม) รายการจะไปรอที่ **ตั้งค่า → แผงแอดมิน → สลิปเติมเหรียญรอตรวจ**
@@ -156,6 +156,8 @@ npm run dev                      # เปิด http://localhost:8787
 | Mistral | console.mistral.ai | `MISTRAL_API_KEY` |
 
 ใส่หลายเจ้าได้ ระบบจะใช้ตามลำดับ `PROVIDER_ORDER` ใน `wrangler.toml` ถ้าเจ้าแรกเกินโควตาจะข้ามไปเจ้าถัดไปเอง
+ตอนนี้แชทใช้ **OpenRouter ก่อน แล้ว Groq** · สายฟรีได้ `openai/gpt-oss-120b:free` · สายเติมได้ `z-ai/glm-5.3:free` ก่อน (ใช้ไม่ได้ก็กลับไปลำดับปกติและไม่หักเหรียญ)
+งานเบื้องหลัง (ให้แต้ม สรุปความจำ ย่อนิสัย ซ่อมรูปแบบ ตรวจเนื้อหา) เรียงตาม `AUX_PROVIDER_ORDER` ซึ่งให้ Groq ก่อน เพื่อเก็บโควตาฟรีของ OpenRouter (ราว 50 ครั้ง/วันต่อบัญชี หรือ 1,000 ถ้าเคยเติมเครดิต $10) ไว้ตอบแชท
 เปลี่ยนโมเดลได้ด้วยตัวแปร `<เจ้า>_MODEL` เช่น `GEMINI_MODEL=gemini-2.5-flash`
 ความสร้างสรรค์ของคำตอบในแชทและคำพูดของบัดดี้ในลานเกม (temperature) ตั้งได้ด้วย `CHAT_TEMPERATURE` (ค่าเริ่มต้น 0.7 · สูงขึ้น = แปลกใหม่ขึ้นแต่หลุดบทง่ายขึ้น)
 
@@ -167,7 +169,7 @@ npm run dev                      # เปิด http://localhost:8787
 ระบบใช้ key แรกก่อน ถ้าโมเดลนั้นเต็ม (429) จะลองโมเดลเดิมกับ key ถัดไปก่อน แล้วจึงลดไปโมเดลถัดไป · key ที่ผิด (401/403) ถูกข้าม
 ตรวจเงื่อนไขของผู้ให้บริการก่อนใช้หลายบัญชี (บางเจ้าห้ามใช้หลายบัญชีเพื่อเลี่ยงลิมิต)
 
-**โมเดลสำรองค่าเริ่มต้นของเจ้าอื่น:** Gemini `gemini-2.5-flash, gemini-3.1-flash-lite, gemini-2.5-flash-lite` (3.1-flash-lite ฟรีราว 500 ครั้ง/วัน) · OpenRouter `z-ai/glm-5.3:free, nvidia/nemotron-3-ultra-550b-a55b:free, nvidia/nemotron-3.5-super-vl:free` · โมเดลที่เจ้าบอกว่าไม่มีแล้วจะถูกข้ามไป 6 ชั่วโมง
+**โมเดลสำรองค่าเริ่มต้นของเจ้าอื่น:** Gemini `gemini-2.5-flash, gemini-3.1-flash-lite, gemini-2.5-flash-lite` (3.1-flash-lite ฟรีราว 500 ครั้ง/วัน) · OpenRouter `openai/gpt-oss-120b:free, nvidia/nemotron-3-ultra-550b-a55b:free, nvidia/nemotron-3.5-super-vl:free` · โมเดลที่เจ้าบอกว่าไม่มีแล้วจะถูกข้ามไป 6 ชั่วโมง
 
 **ตัวสำรองสุดท้าย: Cloudflare Workers AI** (binding `AI` ใน `wrangler.toml`, ไม่ต้องมี key) ใช้เมื่อเจ้าอื่นเต็มหมด แผนฟรีได้ 10,000 neuron/วัน (ราว 150–300 คำตอบ) ใช้ครบแล้วแค่ใช้ไม่ได้จนเที่ยงคืน UTC ไม่มีค่าใช้จ่าย
 โมเดล: `@cf/google/gemma-4-26b-a4b-it` → `@cf/aisingapore/gemma-sea-lion-v4-27b-it` → `@cf/qwen/qwen3-30b-a3b-fp8` เปลี่ยนได้ด้วย `WORKERSAI_MODEL` / `WORKERSAI_FALLBACK_MODELS` · ปิดด้วย `WORKERS_AI=off`

@@ -2,7 +2,8 @@
 export const PROVIDERS = [
   { id: 'gemini',     name: 'Google Gemini', key: 'GEMINI_API_KEY',     type: 'gemini', model: 'gemini-2.5-flash' },
   { id: 'groq',       name: 'Groq',          key: 'GROQ_API_KEY',       type: 'openai', base: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b' },
-  { id: 'openrouter', name: 'OpenRouter',    key: 'OPENROUTER_API_KEY', type: 'openai', base: 'https://openrouter.ai/api/v1', model: 'z-ai/glm-5.3:free' },
+  // สายฟรีใช้ gpt-oss-120b ตัวเดียวกับที่เคยตอบจาก Groq (รุ่นฟรีของ OpenRouter) ส่วนสายเติมได้ GLM 5.3 ผ่าน PREMIUM_MODELS
+  { id: 'openrouter', name: 'OpenRouter',    key: 'OPENROUTER_API_KEY', type: 'openai', base: 'https://openrouter.ai/api/v1', model: 'openai/gpt-oss-120b:free' },
   { id: 'cerebras',   name: 'Cerebras',      key: 'CEREBRAS_API_KEY',   type: 'openai', base: 'https://api.cerebras.ai/v1', model: 'llama-3.3-70b' },
   { id: 'mistral',    name: 'Mistral',       key: 'MISTRAL_API_KEY',    type: 'openai', base: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
   { id: 'openai',     name: 'OpenAI',        key: 'OPENAI_API_KEY',     type: 'openai', base: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
@@ -29,9 +30,11 @@ const NOT_CHAT = /whisper|tts|speech|audio|guard|safeguard|embed|moderation|imag
 const CHAT_PREFS = [/gpt-oss-120b/, /llama-4-maverick/, /kimi-k2/, /qwen3?.*-(235|72|32|27)b/, /llama-3\.3-70b/, /deepseek/, /70b/, /gpt-oss/, /mistral-(medium|small)/, /gpt-4o-mini|gpt-4\.1-mini|gpt-5-mini/];
 
 // คืนรายชื่อเจ้าที่ตั้ง key ไว้แล้ว เรียงตาม PROVIDER_ORDER (ถ้ามี)
+// งานเสริม (aux) เรียงตาม AUX_PROVIDER_ORDER ถ้าตั้งไว้ เช่น ให้ Groq ทำงานเบื้องหลังก่อน
+// เพื่อเก็บโควตาฟรีรายวันของ OpenRouter (ราว 50 ครั้งต่อบัญชี) ไว้ตอบแชทจริง
 // key สำรองของเจ้าเดียวกัน: GROQ_API_KEY_2, GROQ_API_KEY_3 … (สูงสุด 5 อัน)
 export const MAX_KEYS = 5;
-export function configuredProviders(env) {
+export function configuredProviders(env, { aux = false } = {}) {
   const list = PROVIDERS.flatMap((p) => {
     const upper = p.id.toUpperCase();
     if (p.type === 'workersai') {
@@ -56,13 +59,13 @@ export function configuredProviders(env) {
     }));
   }).filter((p) => p.apiKey && p.model && (p.type !== 'openai' || p.base));
 
-  const order = (env.PROVIDER_ORDER || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const order = ((aux && env.AUX_PROVIDER_ORDER) || env.PROVIDER_ORDER || '').split(',').map((s) => s.trim()).filter(Boolean);
   if (!order.length) return list;
   const rank = (id) => (order.indexOf(id) === -1 ? 999 : order.indexOf(id));
   return list.sort((a, b) => rank(a.id) - rank(b.id));
 }
 
-// โมเดลที่ดีขึ้นสำหรับผู้ที่มีสิทธิ์ Amazing: PREMIUM_MODELS="groq:openai/gpt-oss-120b,gemini:gemini-2.5-pro"
+// โมเดลที่ดีขึ้นสำหรับผู้ที่มีสิทธิ์ Amazing: PREMIUM_MODELS="openrouter:z-ai/glm-5.3:free,gemini:gemini-2.5-pro"
 // ลองตามลำดับนี้ก่อน ถ้าใช้ไม่ได้ค่อยกลับไปใช้โมเดลปกติ
 export function premiumProviders(env) {
   const base = configuredProviders(env);
@@ -88,7 +91,8 @@ const DEFAULT_FALLBACKS = {
   // Gemini ฟรี: 2.5-flash ได้ราว 20 ครั้ง/วัน ส่วน 3.1-flash-lite ได้ราว 500 ครั้ง/วัน
   gemini: ['gemini-2.5-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'],
   // OpenRouter ฟรี: โควตารวมราว 50 ครั้ง/วันต่อบัญชี (1,000 ถ้าเคยเติมเครดิต $10) โมเดลฟรีเปลี่ยนบ่อย ตัวไหนหายไประบบข้ามเอง
-  openrouter: ['z-ai/glm-5.3:free', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'nvidia/nemotron-3.5-super-vl:free'],
+  // ไม่ใส่ z-ai/glm-5.3:free ไว้ที่นี่ เพราะเป็นโมเดลของสายเติม (PREMIUM_MODELS) สายฟรีจะได้ไม่ได้โมเดลเดียวกัน
+  openrouter: ['openai/gpt-oss-120b:free', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'nvidia/nemotron-3.5-super-vl:free'],
   workersai: WORKERS_AI_MODELS,
 };
 
@@ -136,7 +140,8 @@ function groupByProvider(list) {
 
 export async function chatWithFallback(env, system, messages, opts = {}) {
   const aux = !!opts.aux;
-  let providers = opts.premium ? [...premiumProviders(env), ...configuredProviders(env)] : configuredProviders(env);
+  const regular = configuredProviders(env, { aux });
+  let providers = opts.premium ? [...premiumProviders(env), ...regular] : regular;
   // งานเสริมมีทางสำรองของตัวเองอยู่แล้ว (ให้แต้มด้วยกฎง่ายๆ ซ่อมรูปแบบเอง ฯลฯ) ไม่ใช้ Workers AI
   // เก็บ neuron ฟรีรายวันไว้ตอบแชทจริงอย่างเดียว
   if (aux && !opts.lastResort && providers.some((p) => !isInternal(p))) providers = providers.filter((p) => !isInternal(p));
@@ -605,7 +610,8 @@ async function callOpenAICompatible(p, model, system, messages, opts, timeout = 
       temperature: opts.temperature ?? 0.9,
       max_tokens: opts.maxTokens ?? 2048,
       // โมเดลที่ "คิดก่อนตอบ" (gpt-oss) นับ token ที่ใช้คิดด้วย: ให้คิดน้อยๆ พอ ประหยัดโควตามาก
-      ...(/gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}),
+      // OpenRouter ใช้ช่อง reasoning ของตัวเอง (และไม่ส่งข้อความที่คิดกลับมา)
+      ...(/gpt-oss/.test(model) ? (p.id === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } } : { reasoning_effort: 'low' }) : {}),
     }),
     signal: AbortSignal.timeout(timeout),
   });
