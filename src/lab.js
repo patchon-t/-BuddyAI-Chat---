@@ -231,7 +231,7 @@ export async function createBuddy(db, env, user, body) {
   return { id, status: review.status, reviewed: false };
 }
 
-async function ownRow(db, env, user, id) {
+export async function ownRow(db, env, user, id) {
   if (!ID_RE.test(String(id || ''))) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
   const row = await db.prepare('SELECT * FROM buddies WHERE id = ?').bind(id).first();
   if (!row) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');

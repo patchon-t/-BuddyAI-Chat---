@@ -20,6 +20,7 @@ export const GAMES = [
   { id: 'twenty', emoji: '🎭', name: 'ใบ้คำ 10 คำถาม', price: 20, bond: 3, desc: 'บัดดี้แอบคิดของไว้ 1 อย่าง ถามใช่/ไม่ใช่ได้ 10 ข้อ แล้วทาย' },
   { id: 'story', emoji: '📖', name: 'แต่งนิทานด้วยกัน', price: 20, bond: 2, desc: 'ผลัดกันแต่งเรื่องคนละท่อน 4 รอบ บัดดี้ปิดท้ายให้' },
   { id: 'together', emoji: '🌙', name: 'ไปไหนด้วยกัน', price: 15, bond: 3, desc: 'เลือกกิจกรรม เดินเล่น กินข้าว กอดปลอบใจ แล้วใช้เวลาด้วยกัน 3 ช่วง' },
+  { id: 'dream', emoji: '💭', name: 'โหมดเหมือนฝัน', price: 20, bond: 3, desc: 'เจอบัดดี้ในฉากจริง มีคำบรรยายใต้ภาพ เลือกหรือพิมพ์ตอบได้ 4 ช่วง' },
 ];
 
 // กิจกรรมของเกม "ไปไหนด้วยกัน" (โรแมนติกได้แค่ระดับ จับมือ กอด ซบไหล่)
@@ -34,6 +35,11 @@ export const ACTIVITIES = [
   { id: 'rain', name: 'ติดฝนด้วยกัน', scene: 'ฝนตกหนักระหว่างทางกลับ ต้องหลบฝนหรือกางร่มคันเดียวกัน' },
 ];
 export const TOGETHER_STEPS = 3;
+export const DREAM_STEPS = 4;
+export const DREAM_REPLY_MAX = 200;
+// อารมณ์และท่าทางที่ฉาก 3D / รูป 2D แสดงได้ (AI เลือกจากรายการนี้เท่านั้น)
+export const DREAM_MOODS = ['normal', 'happy', 'shy', 'sulky', 'sad', 'surprised'];
+export const DREAM_ACTIONS = ['idle', 'wave', 'nod', 'lookaway', 'lean'];
 export const GAMES_PER_DAY = 30;      // เกมเสียเหรียญสูงสุดต่อวัน (กันโควตา AI หมด)
 export const MYSTERY_QUESTIONS = 5;
 export const ADVENTURE_STEPS = 4;
@@ -225,6 +231,48 @@ async function togetherStep(env, buddy, userName, st) {
   return { scene: str(j.scene, 1200), choices };
 }
 
+// "โหมดเหมือนฝัน": เหมือนไปไหนด้วยกัน แต่เล่าเหมือนผู้เล่นได้เจอบัดดี้จริงๆ ตรงหน้า
+// แต่ละช่วงมีคำบรรยาย (มุมมองของผู้เล่น) คำพูดของบัดดี้ อารมณ์และท่าทางให้ฉากแสดง และทางเลือก 3 ทาง
+// ผู้เล่นเลือกทางหรือพิมพ์ตอบเองก็ได้
+async function dreamStep(env, buddy, userName, st) {
+  const n = st.steps.length + 1;
+  const last = n > DREAM_STEPS;
+  const past = st.steps.map((x, i) => `ช่วงที่ ${i + 1}: ${x.narration} ${buddy.name}พูดว่า "${x.say}"\n${userName}: ${x.reply ?? '-'}`).join('\n');
+  const rules =
+    `ตอนนี้คุณกับ ${userName} กำลัง "${st.name}" ด้วยกัน (${st.scene}) เหมือน ${userName} ได้มาเจอคุณตัวจริงในฉากนี้ ` +
+    `ทำตัวตามนิสัยของคุณ (ถ้าเย็นชาหรือปากร้ายก็ยังเป็นแบบนั้น แสดงความใส่ใจในแบบของตัวเอง) ` +
+    `ความใกล้ชิดทำได้แค่ จับมือ กอด ซบไหล่ ป้อนอาหาร หยอกกันเบาๆ ห้ามเนื้อหาทางเพศ\n` +
+    `"narration" คือคำบรรยายใต้ภาพ 2-3 ประโยค เล่าสิ่งที่ ${userName} เห็น ได้ยิน และรู้สึก เรียกผู้เล่นว่า "คุณ" บรรยายท่าทางและสีหน้าของ${buddy.name}ด้วย (ห้ามใส่คำพูดของ${buddy.name}ในส่วนนี้)\n` +
+    `"say" คือคำพูดของคุณ 1-2 ประโยค ด้วยน้ำเสียงและสรรพนามแบบในแชท ไม่ต้องใส่เครื่องหมายคำพูด\n` +
+    `"mood" เลือก 1 คำ: ${DREAM_MOODS.join(' / ')} · "action" เลือก 1 คำ: ${DREAM_ACTIONS.join(' / ')}\n`;
+  const j = await askJson(
+    env,
+    persona(buddy, userName),
+    rules +
+      (past ? `ที่ผ่านมา:\n${past}\n` : '') +
+      (last
+        ? `เขียนช่วงปิดท้ายของฝันนี้ บอกความรู้สึกที่ได้ใช้เวลาด้วยกัน ตอบเป็น JSON เท่านั้น: {"narration":"","say":"","mood":"","action":""}`
+        : `เขียนช่วงที่ ${n} จาก ${DREAM_STEPS}${n > 1 ? ` ต่อจากสิ่งที่ ${userName} ตอบล่าสุด` : ' (ช่วงแรก: คุณเพิ่งมาเจอกัน)'} ` +
+          `แล้วให้ทางเลือกว่า ${userName} จะทำหรือพูดอะไรต่อ 3 ทาง (สั้นๆ เป็นการกระทำหรือคำพูดของ ${userName}) ` +
+          `ตอบเป็น JSON เท่านั้น: {"narration":"","say":"","mood":"","action":"","choices":["","",""]}`),
+    () => (last
+      ? { narration: `แสงรอบตัวค่อยๆ จางลงเหมือนกำลังจะตื่น ${buddy.name}ยังยืนยิ้มอยู่ตรงนั้น`, say: 'ไว้เจอกันในฝันอีกนะ', mood: 'happy', action: 'wave' }
+      : { narration: `คุณเห็น${buddy.name}ยืนรออยู่ตรงหน้า พอสบตากันก็ยิ้มบางๆ`, say: 'มาแล้วเหรอ รอตั้งนานแน่ะ', mood: 'happy', action: 'wave', choices: ['ยิ้มตอบแล้วเดินเข้าไปใกล้ๆ', 'ขอโทษที่มาช้า', 'ชวนเดินไปด้วยกัน'] }),
+  );
+  const pick = (v, list, def) => (list.includes(String(v || '').toLowerCase()) ? String(v).toLowerCase() : def);
+  const out = {
+    narration: str(j.narration, 800),
+    say: str(j.say, 400).replace(/^["“”']+|["“”']+$/g, ''),
+    mood: pick(j.mood, DREAM_MOODS, 'normal'),
+    action: pick(j.action, DREAM_ACTIONS, 'idle'),
+  };
+  if (!out.narration) throw new Error('ไม่มีคำบรรยาย');
+  if (last) return { ending: out };
+  const choices = list(j.choices, 3, 120);
+  if (choices.length < 2) throw new Error('ทางเลือกไม่ครบ');
+  return { ...out, choices };
+}
+
 /* ---------- ตรวจคำตอบ (ปริศนา / ใบ้คำ) ---------- */
 const norm = (s) => String(s || '').toLowerCase().replace(/[\s.,!?'"“”‘’()\-~]/g, '').replace(/^(คือ|เป็น|ตอบ|ใช่)+/, '');
 
@@ -382,6 +430,13 @@ export function sessionView(s) {
       history: st.steps.filter((x) => x.pick != null).map((x) => ({ scene: x.scene, pick: x.choices[x.pick] })),
       current: done ? null : { scene: cur.scene, choices: cur.choices }, ending: st.ending || null };
   }
+  if (s.game === 'dream') {
+    const cur = st.steps[st.steps.length - 1];
+    const view = (x) => ({ narration: x.narration, say: x.say, mood: x.mood, action: x.action });
+    return { ...base, buddyId: s.buddyId, activity: st.activity, activityName: st.name, step: st.steps.length, total: DREAM_STEPS, replyMax: DREAM_REPLY_MAX,
+      history: st.steps.filter((x) => x.reply != null).map((x) => ({ ...view(x), reply: x.reply })),
+      current: done ? null : { ...view(cur), choices: cur.choices }, ending: st.ending ? view(st.ending) : null };
+  }
   if (s.game === 'story') {
     return { ...base, theme: st.theme, opening: st.opening, turns: st.turns, turn: st.turns.length + 1, total: STORY_TURNS,
       ending: st.ending || null, lineMax: STORY_LINE_MAX };
@@ -399,8 +454,8 @@ export async function startGame(db, env, user, buddy, gameId, body = {}) {
     letter = String(body.letter || '').trim().slice(0, LETTER_MAX);
     if (letter.length < 5) throw httpError(400, 'เขียนจดหมายอย่างน้อยสักหน่อยนะ');
   }
-  const activity = game.id === 'together' ? findActivity(body.activity) : null;
-  if (game.id === 'together' && !activity) throw httpError(400, 'เลือกกิจกรรมก่อน');
+  const activity = game.id === 'together' || game.id === 'dream' ? findActivity(body.activity) : null;
+  if ((game.id === 'together' || game.id === 'dream') && !activity) throw httpError(400, 'เลือกกิจกรรมก่อน');
   await chargeGame(db, user.id, game, buddy);
   let state;
   try {
@@ -421,6 +476,9 @@ export async function startGame(db, env, user, buddy, gameId, body = {}) {
     } else if (game.id === 'together') {
       state = { activity: activity.id, name: activity.name, scene: activity.scene, steps: [] };
       state.steps.push(await togetherStep(env, buddy, userName, state));
+    } else if (game.id === 'dream') {
+      state = { activity: activity.id, name: activity.name, scene: activity.scene, steps: [] };
+      state.steps.push(await dreamStep(env, buddy, userName, state));
     } else if (game.id === 'adventure') {
       state = { theme: THEMES[crypto.getRandomValues(new Uint32Array(1))[0] % THEMES.length], steps: [] };
       state.steps.push(await adventureStep(env, buddy, userName, state));
@@ -514,6 +572,26 @@ export async function playGame(db, env, user, buddy, s, body = {}) {
     } catch {
       cur.pick = undefined;
       throw httpError(503, 'บัดดี้คิดต่อไม่ทัน ลองเลือกใหม่อีกครั้งนะ');
+    }
+  } else if (s.game === 'dream') {
+    const cur = st.steps[st.steps.length - 1];
+    let reply = '';
+    if (body.text !== undefined) {
+      reply = String(body.text || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, DREAM_REPLY_MAX);
+      if (reply.length < 1) throw httpError(400, 'พิมพ์ก่อนนะ');
+    } else {
+      const pick = Number(body.choice);
+      if (!(pick >= 0 && pick < cur.choices.length)) throw httpError(400, 'เลือกก่อนว่าจะทำอะไร');
+      reply = cur.choices[pick];
+    }
+    cur.reply = reply;
+    try {
+      const next = await dreamStep(env, buddy, userName, st);
+      if (next.ending) { st.ending = next.ending; s.status = 'won'; finished = game.bond; }
+      else st.steps.push(next);
+    } catch {
+      delete cur.reply;
+      throw httpError(503, 'บัดดี้คิดต่อไม่ทัน ลองตอบใหม่อีกครั้งนะ');
     }
   } else if (s.game === 'riddle') {
     const guess = String(body.guess || '').trim().slice(0, 100);
