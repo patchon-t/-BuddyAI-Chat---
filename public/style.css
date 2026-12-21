@@ -1504,15 +1504,16 @@ body[data-theme="ocean"] {
 .view-chat.picking .persona-bar, .view-chat.picking .reply-opts, .view-chat.picking .plus-tray, .view-chat.picking .composer { display: none; }
 .view-chat.picking .msg[data-pick] { cursor: pointer; align-items: center; }
 .view-chat.picking .msg-tools { display: none; }
-.pick {
+/* ชื่อ class ต้องไม่ใช่ .pick เพราะ .pick คือปุ่มการ์ดในหน้าต่างของขวัญ เกม และโหมดเหมือนฝัน */
+.msg-pick {
   width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center;
   border: 2px solid var(--line-2); background: var(--card); color: transparent; transition: background .15s ease, border-color .15s ease;
 }
-.pick .ico { width: 15px; height: 15px; margin: 0; stroke-width: 3; }
-.msg.picked .pick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.msg-pick .ico { width: 15px; height: 15px; margin: 0; stroke-width: 3; }
+.msg.picked .msg-pick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .msg.picked .bubble { box-shadow: 0 0 0 2px var(--accent), var(--shadow-sm); }
 .msg.no-pick { opacity: .55; }
-@media (prefers-reduced-motion: reduce) { .pick { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .msg-pick { transition: none; } }
 
 /* ---------- โหมดเหมือนฝัน ---------- */
 /* ติ๊กถูกสีฟ้า: ตัวละคร 3D ผ่านการตรวจของแอดมินแล้ว */

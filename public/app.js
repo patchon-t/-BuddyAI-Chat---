@@ -1217,7 +1217,7 @@ function pickAttr(m) {
   return picking && m.id != null ? ` data-pick="${m.id}" role="checkbox" aria-checked="${picking.has(m.id)}"` : '';
 }
 function pickBox(m) {
-  return picking && m.id != null ? `<span class="pick" aria-hidden="true">${ic('check')}</span>` : '';
+  return picking && m.id != null ? `<span class="msg-pick" aria-hidden="true">${ic('check')}</span>` : '';
 }
 
 function renderMessages(extraHtml = '', { keepScroll = false } = {}) {
