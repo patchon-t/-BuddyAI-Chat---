@@ -1581,7 +1581,45 @@ body.dream-open { overflow: hidden; }
 .dream-view.still.scene-movie { background: radial-gradient(ellipse at 50% 10%, #4a5a8a, #07070c 65%); }
 .dream-view.still.scene-rain { background: linear-gradient(#1a2230, #3d4a5e); }
 .still-fx { position: absolute; inset: 0; opacity: .5; background-image: radial-gradient(2px 2px at 20% 30%, #fff8, transparent), radial-gradient(2px 2px at 70% 20%, #fff6, transparent), radial-gradient(1.5px 1.5px at 40% 70%, #fff7, transparent), radial-gradient(2px 2px at 85% 60%, #fff5, transparent); animation: drift 9s ease-in-out infinite alternate; }
-.dream-view.still.scene-rain .still-fx { opacity: .35; background-image: repeating-linear-gradient(105deg, transparent 0 14px, rgba(200, 215, 240, .45) 14px 15px); background-size: 100% 60px; animation: rain .5s linear infinite; }
+.dream-view.still.scene-beach { background: linear-gradient(#f09a8a 0 45%, #2f78a8 45% 62%, #e3cf9e 62%); }
+.dream-view.still.scene-camp { background: radial-gradient(circle at 70% 80%, #a0521f, #1f2a1c 45%, #0b1020); }
+.dream-view.still.scene-classroom { background: linear-gradient(#e9e2c9 0 30%, #2e4a3a 30% 55%, #e9e2c9 55% 70%, #9c7b55 70%); }
+.dream-view.still.scene-library { background: repeating-linear-gradient(90deg, #4a3122 0 18px, #8a2f2f 18px 30px, #2f5a8a 30px 42px, #c9a24a 42px 52px); }
+.dream-view.still.scene-market { background: radial-gradient(circle at 30% 40%, #e3a63a55, transparent 30%), radial-gradient(circle at 75% 45%, #d95ba855, transparent 30%), linear-gradient(#0b1020, #2a2a30); }
+.dream-view.still.scene-carnival { background: radial-gradient(circle at 70% 35%, transparent 22%, #ff7ad0 22.5% 23.5%, transparent 24%), linear-gradient(#050816, #3a3550); }
+.dream-view.still.scene-aquarium { background: radial-gradient(ellipse at 50% 100%, #1b2b3a 20%, transparent 21%), linear-gradient(#0d4a7a, #0a2a4a); }
+.dream-view.still.scene-snow { background: linear-gradient(#1b2a58 0 60%, #e8eef5 60%); }
+.dream-view.still.scene-flowers { background: linear-gradient(#5aa0e6 0 50%, #6f9a4a 50%); }
+.dream-view.still.scene-sakura { background: radial-gradient(circle at 20% 25%, #f7b8cf 18%, transparent 19%), radial-gradient(circle at 85% 30%, #f3a5c0 16%, transparent 17%), linear-gradient(#bfe0ff 0 60%, #7a9a5a 60%); }
+.dream-view.still.scene-river { background: linear-gradient(#0b1230 0 50%, #1f3550 50%); }
+.dream-view.still.scene-station { background: linear-gradient(#2a2453 0 30%, #f09a8a 30% 55%, #6a6a72 55% 60%, #8a8a8a 60%); }
+.dream-view.still.scene-mountain { background: linear-gradient(#5aa0e6 0 40%, #4a5a6a 40% 50%, #f2f4fa 50% 70%, #5d6a58 70%); }
+.dream-view.still.scene-store { background: linear-gradient(#ffffff, #d9d9d9); }
+.dream-view.still.scene-gamecenter { background: radial-gradient(circle at 25% 40%, #ff5aa055, transparent 25%), radial-gradient(circle at 75% 40%, #5ad0ff55, transparent 25%), linear-gradient(#0c0a18, #231b33); }
+.dream-view.still.scene-rain .still-fx, .dream-view.still.w-rain .still-fx { opacity: .35; background-image: repeating-linear-gradient(105deg, transparent 0 14px, rgba(200, 215, 240, .45) 14px 15px); background-size: 100% 60px; animation: rain .5s linear infinite; }
+.dream-view.still.w-snow .still-fx { opacity: .8; background-image: radial-gradient(3px 3px at 10% 20%, #fff, transparent), radial-gradient(2px 2px at 40% 60%, #fff, transparent), radial-gradient(3px 3px at 70% 30%, #fff, transparent), radial-gradient(2px 2px at 90% 80%, #fff, transparent); background-size: 160px 160px; animation: snow 6s linear infinite; }
+.dream-view.still.scene-rain.w-clear .still-fx { animation: drift 9s ease-in-out infinite alternate; background-image: none; }
+@keyframes snow { to { background-position: 30px 160px; } }
+/* เวลาและโทนแสงของภาพนิ่ง */
+.still-tint { position: absolute; inset: 0; pointer-events: none; transition: background .6s; }
+.dream-view.still.t-night .still-tint { background: rgba(8, 12, 40, .38); }
+.dream-view.still.t-sunset .still-tint { background: rgba(240, 130, 90, .16); }
+.dream-view.still.tone-warm .still-tint { box-shadow: inset 0 0 0 100vmax rgba(255, 190, 120, .14); }
+.dream-view.still.tone-cool .still-tint { box-shadow: inset 0 0 0 100vmax rgba(140, 180, 255, .14); }
+.dream-view.still.tone-dreamy .still-tint { box-shadow: inset 0 0 0 100vmax rgba(242, 170, 230, .18); }
+/* ตำแหน่งและขนาดตัวละครในภาพนิ่ง */
+.still-char { transition: left .5s ease, max-height .5s ease; }
+.still-char[data-pos="left"] { left: 32%; }
+.still-char[data-pos="right"] { left: 68%; }
+.still-char[data-size="small"] { max-height: 52%; }
+.still-char.soft[data-size="small"] { max-height: 46%; }
+.still-char[data-size="large"] { max-height: 100%; bottom: -12%; }
+.still-char.shake { animation: shake .8s ease; }
+@keyframes shake { 20%, 60% { transform: translateX(calc(-50% - 6px)); } 40%, 80% { transform: translateX(calc(-50% + 6px)); } }
+/* ย้ายฉาก: ภาพจางสั้นๆ */
+.dream-view::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: #05060d; opacity: 0; transition: opacity .3s ease; }
+.dream-view.dream-fade::before { opacity: 1; }
+.dream-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--muted); }
 @keyframes drift { to { transform: translate(-10px, 8px); } }
 @keyframes rain { to { background-position: 0 60px; } }
 .still-char { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); max-height: 88%; max-width: 92%; object-fit: contain; animation: breathe 4s ease-in-out infinite; transform-origin: 50% 100%; }

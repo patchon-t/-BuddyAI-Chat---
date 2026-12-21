@@ -2523,7 +2523,7 @@ async function loadReports() {
 // ตัวละคร: ตัว 3D (VRM) ที่แอดมินทำให้ > รูปปกของบัดดี้ > ภาพเงา
 // ภาพ: ฉาก 3D ในเบราว์เซอร์ (โหลด three.js เฉพาะตอนเปิดโหมดนี้) หรือภาพนิ่งสำหรับเครื่องที่เปิด 3D ไม่ไหว
 const DREAM_PREF_KEY = 'dreamView';          // auto | 3d | still
-let dream = null;                             // { session, stage, view, mode, preview, busy }
+let dream = null;                             // { session, stage, view, look, preview, busy }
 
 let webglOk = null;
 function canRun3d() {
@@ -2587,34 +2587,47 @@ function closeDream() {
   }
 }
 
-// ภาพนิ่ง: พื้นหลังไล่สีตามฉาก + รูปตัวละคร (ไม่ใช้ WebGL)
-function mountStill(activity, buddy, stage) {
+// ภาพนิ่ง: พื้นหลังไล่สีตามฉาก + รูปตัวละคร (ไม่ใช้ WebGL) · ฉาก เวลา อากาศ ตำแหน่ง ขนาด ใช้ class ของ CSS
+const LOOK_KEYS = ['scene', 'time', 'weather', 'tone', 'pos', 'size'];
+function mountStill(look, buddy, stage) {
   const host = $('#dream-view');
-  host.className = `dream-view still scene-${activity || 'walk'}`;
   const img = dreamImage(buddy, stage);
-  host.innerHTML = `<div class="still-fx"></div>${img
+  host.innerHTML = `<div class="still-fx"></div><div class="still-tint"></div>${img
     ? `<img class="still-char ${img.cutout ? 'cut' : 'soft'}" src="${esc(img.url)}" alt="${esc(buddy?.name || '')}">`
     : `<div class="still-char ghost">${esc(buddy?.emoji || '')}</div>`}`;
+  let cur = { scene: 'walk', ...look };
+  const paint = () => {
+    host.className = `dream-view still scene-${cur.scene || 'walk'} t-${cur.time || 'day'} w-${cur.weather || 'clear'} tone-${cur.tone || 'normal'}`;
+    const el = host.querySelector('.still-char');
+    if (el) { el.dataset.pos = cur.pos || 'center'; el.dataset.size = cur.size || 'medium'; }
+  };
+  paint();
   return {
     kind: 'still',
+    get look() { return cur; },
+    setLook(next = {}) {
+      const moved = next.scene && next.scene !== cur.scene;
+      for (const k of LOOK_KEYS) if (next[k]) cur[k] = next[k];
+      paint();
+      return { moved };
+    },
     setMood(mood, action) {
       const el = host.querySelector('.still-char');
       if (!el) return;
       el.dataset.mood = mood;
-      el.classList.remove('pop');
+      el.classList.remove('pop', 'nod', 'shake');
       void el.offsetWidth;
-      el.classList.add('pop');
-      if (action === 'nod') el.classList.add('nod');
-      setTimeout(() => el.classList.remove('nod'), 1200);
+      el.classList.add(action === 'nod' || action === 'bow' ? 'nod' : action === 'shake' ? 'shake' : 'pop');
+      setTimeout(() => el.classList.remove('nod', 'shake'), 1200);
     },
     dispose() { host.innerHTML = ''; },
   };
 }
 
 // เปิดฉาก: ลอง 3D ก่อน (ถ้าเครื่องไหว) โหลดโมเดลไม่ได้ใช้รูป 2D ในฉาก 3D เปิด 3D ไม่ได้เลยใช้ภาพนิ่ง
-async function mountDreamView(activity, buddy, stage) {
+async function mountDreamView(look, buddy, stage) {
   const host = $('#dream-view');
-  if (!wantDream3d()) return mountStill(activity, buddy, stage);
+  if (!wantDream3d()) return mountStill(look, buddy, stage);
   host.className = 'dream-view';
   host.innerHTML = `<div class="dream-loading"><span>กำลังสร้างฉาก…</span><i class="dream-bar"><b id="dream-bar"></b></i></div>`;
   let mod;
@@ -2623,10 +2636,10 @@ async function mountDreamView(activity, buddy, stage) {
   } catch (e) {
     console.warn('dream3d', e);
     toast('โหลดฉาก 3D ไม่ได้ ใช้ภาพนิ่งแทน');
-    return mountStill(activity, buddy, stage);
+    return mountStill(look, buddy, stage);
   }
   const img = dreamImage(buddy, stage);
-  const base = { activity };
+  const base = { look };
   const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
   const clearHost = () => { host.querySelectorAll('canvas').forEach((c) => c.remove()); };
   if (stage?.model) {
@@ -2651,7 +2664,7 @@ async function mountDreamView(activity, buddy, stage) {
   } catch (e) {
     console.warn('dream card', e);
     clearHost();
-    return mountStill(activity, buddy, stage);
+    return mountStill(look, buddy, stage);
   }
 }
 
@@ -2694,20 +2707,19 @@ function dreamBuddy() {
 }
 
 // เริ่มรอบใหม่: เปิดฉากไปพร้อมกับให้บัดดี้คิดช่วงแรก (ผู้เล่นไม่ต้องรอสองต่อ)
-async function startDream(activity) {
+async function startDream(sceneId) {
   if (gameBusy || !current) return;
   gameBusy = true;
   const buddy = current.buddy;
-  const act = arcadeActivities.find((a) => a.id === activity);
-  openDreamShell(`${ic('spark')}${esc(act?.name || 'โหมดเหมือนฝัน')} กับ ${esc(buddy.name)} ${vBadge(buddy, true)}`);
-  dream = { buddy, session: null, view: null, activity };
+  openDreamShell(`${ic('spark')}โหมดเหมือนฝัน กับ ${esc(buddy.name)} ${vBadge(buddy, true)}`);
+  dream = { buddy, session: null, view: null, look: { scene: sceneId } };
   const my = dream;
-  const startP = api('/api/arcade/start', { method: 'POST', body: { buddyId: buddy.id, game: 'dream', activity }, timeout: 90000 });
+  const startP = api('/api/arcade/start', { method: 'POST', body: { buddyId: buddy.id, game: 'dream', scene: sceneId, activity: sceneId }, timeout: 90000 });
   // สร้างฉากไปพร้อมกัน ถ้าปิดฉากก่อนสร้างเสร็จ ทิ้งฉากนั้นไป
   const mountP = loadDreamStage(buddy.id).then(async (stage) => {
     if (dream !== my) return null;
     my.stage = stage;
-    const v = await mountDreamView(activity, buddy, stage);
+    const v = await mountDreamView(my.look, buddy, stage);
     if (dream !== my) { v?.dispose?.(); return null; }
     my.view = v;
     return v;
@@ -2720,7 +2732,7 @@ async function startDream(activity) {
     renderDreamPanel(r.session);
     await mountP;
     // ผู้เล่นอาจตอบไปแล้วระหว่างรอฉาก: ใช้รอบล่าสุด และไม่วาดแผงคำบรรยายทับ
-    if (dream === my) dreamMood(my.session);
+    if (dream === my) dreamApply(my.session);
   } catch (e) {
     toast(e.message);
     if (dream === my) closeDream();
@@ -2729,29 +2741,50 @@ async function startDream(activity) {
   }
 }
 
+// ช่วงที่กำลังแสดง (ล่าสุด)
+const dreamBeat = (s) => s && (s.ending || s.current || s.history[s.history.length - 1]) || null;
+const beatLook = (b) => (b ? Object.fromEntries(LOOK_KEYS.filter((k) => b[k]).map((k) => [k, b[k]])) : {});
+
 // เปิดรอบที่เล่นค้างไว้ / ดูรอบที่จบแล้วอีกครั้ง
 async function openDreamSession(s) {
   const buddy = current?.buddy;
   if (!buddy) return;
-  openDreamShell(`${ic('spark')}${esc(s.activityName)} กับ ${esc(buddy.name)} ${vBadge(buddy, true)}`);
-  dream = { buddy, session: s, view: null, activity: s.activity };
+  openDreamShell(`${ic('spark')}โหมดเหมือนฝัน กับ ${esc(buddy.name)} ${vBadge(buddy, true)}`);
+  dream = { buddy, session: s, view: null, look: { scene: s.activity, ...beatLook(dreamBeat(s)) } };
   const my = dream;
   my.stage = await loadDreamStage(buddy.id);
   if (dream !== my) return;
-  my.view = await mountDreamView(s.activity, buddy, my.stage);
+  my.view = await mountDreamView(my.look, buddy, my.stage);
   if (dream !== my) { my.view?.dispose?.(); return; }
   showDreamSession(s);
 }
 
-function dreamMood(s) {
-  const beat = s && (s.ending || s.current || s.history[s.history.length - 1]);
-  if (beat) dream?.view?.setMood?.(beat.mood, beat.action, (beat.say || '').length);
+// วาดฉากตามค่าที่ AI เลือกในช่วงล่าสุด: ย้ายฉากมีภาพจางสั้นๆ แล้วเปลี่ยนท่าทาง
+function dreamApply(s) {
+  const beat = dreamBeat(s);
+  if (!beat || !dream) return;
+  dream.look = { ...dream.look, ...beatLook(beat) };
+  const v = dream.view;
+  if (!v) return;
+  const moving = beat.scene && v.look?.scene && beat.scene !== v.look.scene;
+  const go = () => {
+    v.setLook?.(beatLook(beat));
+    v.setMood?.(beat.mood, beat.action, (beat.say || '').length);
+  };
+  if (!moving) return go();
+  const host = $('#dream-view');
+  host.classList.add('dream-fade');
+  setTimeout(() => {
+    if (dream?.view !== v) return;
+    go();
+    host.classList.remove('dream-fade');
+  }, 320);
 }
 
 function showDreamSession(s) {
   if (!dream) return;
   dream.session = s;
-  dreamMood(s);
+  dreamApply(s);
   renderDreamPanel(s);
 }
 
@@ -2759,20 +2792,24 @@ function renderDreamPanel(s, busy = false) {
   const b = dreamBuddy();
   const name = esc(b?.name || '');
   const dis = busy ? 'disabled' : '';
-  $('#dream-step').textContent = s.done ? 'จบแล้ว' : `ช่วงที่ ${s.step}/${s.total}`;
+  const beat = dreamBeat(s);
+  $('#dream-step').textContent = s.done ? 'ตื่นแล้ว' : `${beat?.sceneName || ''}${s.turns ? ` · คุยไป ${s.turns} ครั้ง` : ''}`;
   const beatHtml = (x) => `<p class="dream-narr">${rich(x.narration)}</p>${x.say ? `<p class="dream-say"><b>${name}</b> ${esc(x.say)}</p>` : ''}`;
+  const from = s.historyFrom || 1;
   const past = s.history.length
     ? `<details class="dream-past"><summary>${ic('history')}ย้อนอ่าน (${s.history.length})</summary>${s.history.map((h, i) =>
-      `<div class="dream-past-row"><small>ช่วงที่ ${i + 1}</small>${beatHtml(h)}<p class="dream-me">คุณ: ${esc(h.reply)}</p></div>`).join('')}</details>`
+      `<div class="dream-past-row"><small>ช่วงที่ ${from + i}${h.sceneName ? ` · ${esc(h.sceneName)}` : ''}</small>${beatHtml(h)}<p class="dream-me">คุณ: ${esc(h.reply)}</p></div>`).join('')}</details>`
     : '';
   let html = '';
   if (s.current) {
+    const cost = s.turnCost ? `ตอบครั้งนี้ใช้ ${coin(s.turnCost)}` : `ตอบฟรีอีก ${s.freeLeft ?? 0} ครั้ง`;
     html = `${past}<div class="dream-text">${beatHtml(s.current)}</div>
       <div class="dream-choices">${s.current.choices.map((c, i) => `<button class="pick" type="button" data-dream-choice="${i}" ${dis}>${esc(c)}</button>`).join('')}</div>
       <form class="dream-reply" id="dream-reply">
-        <input class="input" id="dream-text" maxlength="${s.replyMax || 200}" placeholder="หรือพิมพ์ตอบ${name}เอง…" autocomplete="off" ${dis}>
+        <input class="input" id="dream-text" maxlength="${s.replyMax || 200}" placeholder="หรือพิมพ์ตอบ${name}เอง หรือชวนไปที่อื่น…" autocomplete="off" ${dis}>
         <button class="btn btn-primary" type="submit" ${dis} aria-label="ส่ง">${ic('send')}</button>
-      </form>`;
+      </form>
+      <div class="dream-meta"><span>${cost}</span><button class="btn btn-ghost btn-sm" type="button" data-dream-end ${dis}>${ic('moon')}ตื่นจากฝัน</button></div>`;
   } else if (s.ending) {
     html = `${past}<div class="dream-text">${beatHtml(s.ending)}</div>
       <div class="dream-end"><b>${ic('heart')}ตื่นจากฝันแล้ว</b>
@@ -2786,6 +2823,7 @@ function renderDreamPanel(s, busy = false) {
 async function dreamPlay(payload) {
   if (!dream?.session || dream.busy || dream.preview) return;
   const s = dream.session;
+  if (payload.end && !confirm(`ตื่นจากฝันตอนนี้เลยไหม? ${dreamBuddy()?.name || 'บัดดี้'}จะบอกลาก่อนจบ (ไม่เสียเหรียญ)`)) return;
   dream.busy = true;
   renderDreamPanel(s, true);
   try {
@@ -2809,7 +2847,7 @@ function toggleDreamView() {
   const my = dream;
   try { my.view?.dispose?.(); } catch { /* ข้าม */ }
   my.view = null;
-  mountDreamView(my.activity, my.buddy, my.stage).then((v) => {
+  mountDreamView(my.look, my.buddy, my.stage).then((v) => {
     if (dream !== my) { v?.dispose?.(); return; }
     my.view = v;
     if (my.preview) return v.setMood('happy', 'wave', 20);
@@ -2822,29 +2860,24 @@ async function previewDream({ name, model = null, avatarUrl = null, activity = '
   openDreamShell(`${ic('eye')}ตัวอย่าง: ${esc(name)}`);
   const buddy = { name, avatarUrl, emoji: '' };
   const stage = { model };
-  dream = { buddy, stage, preview: true, activity, session: null };
+  dream = { buddy, stage, preview: true, look: { scene: activity }, session: null };
   const my = dream;
   const moods = [['normal', 'ปกติ', 'idle'], ['happy', 'ยิ้ม', 'wave'], ['shy', 'เขิน', 'idle'], ['sulky', 'งอน', 'lookaway'], ['sad', 'เศร้า', 'idle'], ['surprised', 'ตกใจ', 'nod']];
-  const scenes = arcadeActivities.length ? arcadeActivities : [{ id: 'walk', name: 'เดินเล่น' }];
+  const scenes = arcadeDream.scenes.length ? arcadeDream.scenes : [{ id: 'walk', name: 'สวนสาธารณะ' }];
   $('#dream-panel').innerHTML = `<p class="hint">ลองกดดูสีหน้าและท่าทาง · ตัวอย่างนี้ไม่เสียเหรียญ</p>
     <div class="dream-choices tight">${moods.map(([m, label, act]) => `<button class="pick" type="button" data-dream-mood="${m}" data-act="${act}">${label}</button>`).join('')}</div>
     <div class="field-label" style="margin-top:10px">ลองฉากอื่น</div>
     <div class="dream-choices tight">${scenes.map((a) => `<button class="pick" type="button" data-dream-scene="${esc(a.id)}">${esc(a.name)}</button>`).join('')}</div>`;
-  my.view = await mountDreamView(activity, buddy, stage);
+  my.view = await mountDreamView(my.look, buddy, stage);
   if (dream !== my) { my.view?.dispose?.(); return; }
   my.view.setMood('happy', 'wave', 20);
 }
 
-function previewScene(activity) {
+function previewScene(sceneId) {
   if (!dream?.preview) return;
-  const my = dream;
-  try { my.view?.dispose?.(); } catch { /* ข้าม */ }
-  my.activity = activity;
-  mountDreamView(activity, my.buddy, my.stage).then((v) => {
-    if (dream !== my) { v?.dispose?.(); return; }
-    my.view = v;
-    v.setMood('happy', 'idle', 10);
-  });
+  dream.look = { scene: sceneId };
+  dream.view?.setLook?.({ scene: sceneId });
+  dream.view?.setMood?.('happy', 'idle', 10);
 }
 
 /* ---------- ส่งรูปตัวละครให้แอดมินทำตัว 3D (เจ้าของบัดดี้) ---------- */
@@ -3062,6 +3095,7 @@ function bindDream() {
     const t = e.target.closest('button');
     if (!t) return;
     if (t.dataset.dreamChoice !== undefined) dreamPlay({ choice: Number(t.dataset.dreamChoice) });
+    else if (t.dataset.dreamEnd !== undefined) dreamPlay({ end: true });
     else if (t.dataset.dreamClose !== undefined) closeDream();
     else if (t.dataset.dreamMood) dream?.view?.setMood(t.dataset.dreamMood, t.dataset.act, 16);
     else if (t.dataset.dreamScene) previewScene(t.dataset.dreamScene);
@@ -3450,6 +3484,7 @@ function sendGift(id) {
 
 let arcadeGames = null;
 let arcadeActivities = [];
+let arcadeDream = { scenes: [], freeTurns: 5, turnCost: 2 };   // ฉากของโหมดเหมือนฝัน (จากเซิร์ฟเวอร์)
 let gameSession = null;
 let gameBusy = false;
 
@@ -3458,11 +3493,12 @@ async function openArcade() {
   let hist = { sessions: [], stats: { total: { played: 0, won: 0 }, byGame: {} } };
   try {
     const [g, h] = await Promise.all([
-      arcadeGames ? { games: arcadeGames, activities: arcadeActivities } : api('/api/arcade/games'),
+      arcadeGames ? { games: arcadeGames, activities: arcadeActivities, dreamScenes: arcadeDream.scenes, dreamFreeTurns: arcadeDream.freeTurns, dreamTurnCost: arcadeDream.turnCost } : api('/api/arcade/games'),
       api(`/api/arcade/sessions?buddyId=${encodeURIComponent(current.buddy.id)}`).catch(() => hist),
     ]);
     arcadeGames = g.games;
     arcadeActivities = g.activities || [];
+    arcadeDream = { scenes: g.dreamScenes?.length ? g.dreamScenes : arcadeActivities, freeTurns: g.dreamFreeTurns ?? 5, turnCost: g.dreamTurnCost ?? 2 };
     hist = h;
   } catch (e) { return toast(e.message); }
   gameSession = null;
@@ -3527,8 +3563,9 @@ function startPaidGame(id) {
   }
   if (id === 'dream') {
     return gameArea(`<div class="game-box"><div class="game-title">${ic(GAME_ICON[g.id] || 'dice')}${esc(g.name)} <small>${coin(g.price)}</small></div>
-      <p class="hint">ไปเจอ ${esc(current.buddy.name)} ในฉากจริง มีคำบรรยายใต้ภาพ เลือกหรือพิมพ์ตอบเองได้ ${isVerified3d(current.buddy) ? `· ${esc(current.buddy.name)} มีตัวละคร 3D ${vBadge(current.buddy, true)}` : '· ใช้รูปของบัดดี้ในฉาก'}</p>
-      <div class="pick-grid two">${arcadeActivities.map((a) => `<button class="pick" type="button" data-dream="${esc(a.id)}">${esc(a.name)}</button>`).join('')}</div></div>`);
+      <p class="hint">ไปเจอ ${esc(current.buddy.name)} ในฉากจริง คุยต่อได้เรื่อยๆ และพากันไปที่ไหนก็ได้ ตอบฟรี ${arcadeDream.freeTurns} ครั้งแรก ต่อจากนั้นครั้งละ ${coin(arcadeDream.turnCost)} ${isVerified3d(current.buddy) ? `· ${esc(current.buddy.name)} มีตัวละคร 3D ${vBadge(current.buddy, true)}` : '· ใช้รูปของบัดดี้ในฉาก'}</p>
+      <div class="field-label">เริ่มฝันที่ไหนดี</div>
+      <div class="pick-grid two">${arcadeDream.scenes.map((a) => `<button class="pick" type="button" data-dream="${esc(a.id)}">${esc(a.name)}</button>`).join('')}</div></div>`);
   }
   if (id === 'together') {
     return gameArea(`<div class="game-box"><div class="game-title">${ic(GAME_ICON[g.id] || 'dice')}${esc(g.name)} <small>${coin(g.price)}</small></div>
@@ -3617,7 +3654,7 @@ function renderSession(s, locked = false) {
     }
     if (s.done) html += `<div class="game-note">${ic('heart')}ก่อนแยกกัน</div>${bubble(s.ending)}` + endBox('วันนี้ได้ใช้เวลาด้วยกันแล้ว');
   } else if (s.game === 'dream') {
-    html = `<div class="game-note">${ic('spark')}${esc(s.activityName)} · ${s.done ? 'จบแล้ว' : `ช่วงที่ ${s.step}/${s.total}`}</div>` +
+    html = `<div class="game-note">${ic('spark')}เริ่มที่${esc(s.activityName)} · ${s.done ? 'ตื่นแล้ว' : `คุยไป ${s.turns ?? 0} ครั้ง`}</div>` +
       (s.done && s.ending ? `<div class="game-line">${rich(s.ending.narration)}</div>${bubble(s.ending.say)}` : '') +
       `<button class="btn ${s.done ? 'btn-ghost' : 'btn-primary'} block" type="button" data-dream-open="${s.id}" ${dis}>${ic('spark')}${s.done ? 'ย้อนดูฝันนี้' : 'เข้าไปในฝันต่อ'}</button>`;
     if (s.done) html += endBox('ตื่นจากฝันแล้ว');

@@ -31,6 +31,7 @@ import { donateConfig, donateQrSvg } from './donate.js';
 import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
 import { canRewind, forgetFacts, loadFacts, loadMemory, memoryReminder, memorySection, rewindMemory, updateMemory } from './memory.js';
 import { ACTIVITIES, GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, listSessions, loadSession, playGame, sessionView, startGame } from './arcade.js';
+import { DREAM_FREE_TURNS, DREAM_SCENES, DREAM_TURN_COST } from './dream.js';
 import { BIO_MAX, PROFILE_BANNERS, PROFILE_COLORS, PROFILE_FRAMES, PROFILE_LIMITS, REVIEW_MAX, deleteReview, getLikeCounts, getMyLikes, getProfile, getProfileRow, getRatings, leaderboard, listReportedReviews, listReviews, loadReview, reportReview, restoreReview, saveReview, searchUsers, toggleLike, updateProfile } from './community.js';
 import { PERSONA_LIMITS, PERSONA_MAX, activatePersona, createPersona, deletePersona, getActivePersona, listPersonas, personaSection, playerName, updatePersona } from './personas.js';
 import { ANN_LIMITS, createAnnouncement, deleteAnnouncement, listActive, listAll, setAnnouncementActive } from './announce.js';
@@ -405,7 +406,10 @@ async function handleApi(request, env, url, ctx) {
 
   // ลานเกมบัดดี้: เกมเสียเหรียญ
   if (path === '/api/arcade/games' && method === 'GET') {
-    return json({ games: GAMES, activities: ACTIVITIES.map(({ id, name }) => ({ id, name })), perDay: GAMES_PER_DAY, letterMax: LETTER_MAX, mysteryQuestions: MYSTERY_QUESTIONS });
+    return json({
+      games: GAMES, activities: ACTIVITIES.map(({ id, name }) => ({ id, name })), perDay: GAMES_PER_DAY, letterMax: LETTER_MAX, mysteryQuestions: MYSTERY_QUESTIONS,
+      dreamScenes: DREAM_SCENES.map(({ id, name }) => ({ id, name })), dreamFreeTurns: DREAM_FREE_TURNS, dreamTurnCost: DREAM_TURN_COST,
+    });
   }
   if (path === '/api/arcade/start' && method === 'POST') {
     const body = await readJson(request);
