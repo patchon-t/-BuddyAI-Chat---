@@ -9,7 +9,7 @@ const LOCAL_KEY = 'buddyai:v2';
 
 // ไอคอนเส้น (SVG sprite ใน index.html) ใช้แทนอีโมจิในส่วนติดต่อผู้ใช้
 const ic = (name, cls = '') => `<svg class="ico${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-const GAME_ICON = { mind: 'heart', ab: 'split', mystery: 'search', adventure: 'compass', letter: 'mail', riddle: 'puzzle', twenty: 'question', story: 'book', together: 'moon', rps: 'scissors', quiz: 'bulb' };
+const GAME_ICON = { mind: 'heart', ab: 'split', mystery: 'search', adventure: 'compass', letter: 'mail', riddle: 'puzzle', twenty: 'question', story: 'book', together: 'moon', dream: 'spark', rps: 'scissors', quiz: 'bulb' };
 const GIFT_ICON = { flower: 'flower', cake: 'cake', gift: 'gift' };
 const BADGE_ICON = { verified: 'seal', exclusive: 'crown' };
 const RPS_ICON = { rock: 'rock', paper: 'paper', scissors: 'scissors' };
@@ -467,7 +467,7 @@ function sortBuddies(list, mode) {
 const cardHtml = (b) => `<button class="card" data-buddy="${b.id}" type="button">
         <div class="card-img">${portrait(b, 'card')}<span class="age">${b.age} ปี</span>${cardBadge(b)}${awardHtml(b)}</div>
         <div class="card-body">
-          <div class="card-name">${esc(b.name)}</div>
+          <div class="card-name">${esc(b.name)}${vBadge(b, true)}</div>
           <div class="card-job">${esc(b.job)}</div>
           <div class="card-tagline">${esc(fillVars(b.tagline, b.name))}</div>
           <div class="card-stats"><span>${ic('chat')}${(b.chats || 0).toLocaleString()}</span>${b.likes ? `<span>${ic('heart')}${b.likes.toLocaleString()}</span>` : ''}${b.rating ? `<span>${ic('star')}${b.rating.avg}</span>` : ''}${bondChip(b.bond)}</div>
@@ -511,7 +511,7 @@ function openBuddy(id) {
   const b = buddies.find((x) => x.id === id) || (current?.buddy.id === id ? current.buddy : null);
   if (!b) return;
   $('#bm-hero').innerHTML = portrait(b, 'hero');
-  $('#bm-name').textContent = b.name;
+  $('#bm-name').innerHTML = esc(b.name) + vBadge(b);
   $('#bm-meta').textContent = `${b.gender} · ${b.age} ปี · ${b.job}`;
   $('#bm-tagline').textContent = fillVars(b.tagline, b.name);
   $('#bm-tags').innerHTML = b.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('');
@@ -534,6 +534,8 @@ function openBuddy(id) {
   $('#bm-badge').hidden = !badge;
   $('#bm-edit').hidden = !b.mine;
   $('#bm-edit').dataset.id = b.id;
+  $('#bm-stage').hidden = !(b.mine && b.userMade);
+  $('#bm-stage').dataset.id = b.id;
   $('#bm-report').hidden = !b.userMade || b.mine;
   $('#bm-report').dataset.id = b.id;
   const prev = latestChatFor(b.id);
@@ -2487,8 +2489,9 @@ async function loadReports() {
   if (!me?.isAdmin) { panel.hidden = true; return; }
   panel.hidden = false;
   try {
-    const { reports, reviews = [], pending = [] } = await api('/api/admin/reports');
+    const { reports, reviews = [], pending = [], stages = [] } = await api('/api/admin/reports');
     renderPendingBuddies(pending);
+    renderPendingStages(stages);
     $('#review-reports-list').innerHTML = reviews.length
       ? reviews.map((r) => `<div class="report-row">
           @${esc(r.username)} ${stars(r.rating)} บน ${esc(r.buddyId)} · ${r.reportCount} รายงาน · ${r.status === 'hidden' ? 'ซ่อนอยู่' : 'แสดงอยู่'}
@@ -2512,6 +2515,580 @@ async function loadReports() {
   } catch (e) {
     $('#reports-list').textContent = e.message;
   }
+}
+
+/* ---------- โหมดเหมือนฝัน: เจอบัดดี้ในฉาก 3D / 2D ---------- */
+// ตัวละคร: โมเดล VRM ที่แอดมินตรวจแล้ว > รูปท่าทาง 2D ที่ตรวจแล้ว > รูปปกของบัดดี้ > ภาพเงา
+// ภาพ: ฉาก 3D ในเบราว์เซอร์ (โหลด three.js เฉพาะตอนเปิดโหมดนี้) หรือภาพนิ่งสำหรับเครื่องที่เปิด 3D ไม่ไหว
+const DREAM_PREF_KEY = 'dreamView';          // auto | 3d | still
+const DREAM_MOOD_POSE = { happy: 'happy', shy: 'shy', sulky: 'sulky', sad: 'sulky' };
+let dream = null;                             // { session, stage, view, mode, preview, busy }
+
+let webglOk = null;
+function canRun3d() {
+  if (webglOk === null) {
+    try {
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl2') || c.getContext('webgl');
+      webglOk = !!gl;
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      webglOk = false;
+    }
+  }
+  if (!webglOk) return false;
+  if (navigator.deviceMemory && navigator.deviceMemory <= 2) return false;
+  if (navigator.connection?.saveData) return false;
+  return true;
+}
+function dreamPref() {
+  try { return localStorage.getItem(DREAM_PREF_KEY) || 'auto'; } catch { return 'auto'; }
+}
+function wantDream3d() {
+  const p = dreamPref();
+  if (p === 'still') return false;
+  if (p === '3d') return true;
+  return canRun3d();
+}
+
+// รูปที่ใช้แทนตัวละคร (2D): รูปท่าทางตามอารมณ์ > รูปปก
+function dreamImage(buddy, stage, mood = 'normal') {
+  const poses = stage?.poses;
+  if (poses) return { url: poses[DREAM_MOOD_POSE[mood]] || poses.normal, cutout: true };
+  return buddy?.avatarUrl ? { url: buddy.avatarUrl, cutout: false } : null;
+}
+
+const isVerified3d = (b) => !!(b && (b.verified3d ?? buddies.find((x) => x.id === b.id)?.verified3d));
+const vBadge = (b, small = false) => (isVerified3d(b)
+  ? `<span class="v3d${small ? ' sm' : ''}" title="ตัวละคร 3D ผ่านการตรวจของแอดมินแล้ว" aria-label="ตัวละคร 3D ผ่านการตรวจแล้ว">${ic('check')}</span>` : '');
+
+function openDreamShell(title) {
+  const root = $('#dream');
+  $('#dream-title').innerHTML = title;
+  $('#dream-step').textContent = '';
+  $('#dream-panel').innerHTML = `<div class="dream-text"><span class="typing"><i></i><i></i><i></i></span> กำลังพาไปในฝัน…</div>`;
+  $('#dream-view').innerHTML = '<div class="dream-loading"></div>';
+  $('#dream-view').className = 'dream-view';
+  root.hidden = false;
+  document.body.classList.add('dream-open');
+}
+
+function closeDream() {
+  if (!dream) { $('#dream').hidden = true; return; }
+  try { dream.view?.dispose?.(); } catch { /* ข้าม */ }
+  const s = dream.session;
+  dream = null;
+  $('#dream').hidden = true;
+  $('#dream-view').innerHTML = '';
+  document.body.classList.remove('dream-open');
+  // กลับไปหน้าลานเกม: แสดงผลของรอบนี้
+  if (s && $('#game-area') && !$('#info-modal').hidden) {
+    gameSession = s;
+    gameArea(renderSession(s));
+  }
+}
+
+// ภาพนิ่ง: พื้นหลังไล่สีตามฉาก + รูปตัวละคร (ไม่ใช้ WebGL)
+function mountStill(activity, buddy, stage) {
+  const host = $('#dream-view');
+  host.className = `dream-view still scene-${activity || 'walk'}`;
+  const img = dreamImage(buddy, stage);
+  host.innerHTML = `<div class="still-fx"></div>${img
+    ? `<img class="still-char ${img.cutout ? 'cut' : 'soft'}" src="${esc(img.url)}" alt="${esc(buddy?.name || '')}">`
+    : `<div class="still-char ghost">${esc(buddy?.emoji || '')}</div>`}`;
+  return {
+    kind: 'still',
+    setMood(mood, action) {
+      const el = host.querySelector('.still-char');
+      if (!el) return;
+      const next = dreamImage(buddy, stage, mood);
+      if (next && el.tagName === 'IMG' && el.getAttribute('src') !== next.url) el.src = next.url;
+      el.dataset.mood = mood;
+      el.classList.remove('pop');
+      void el.offsetWidth;
+      el.classList.add('pop');
+      if (action === 'nod') el.classList.add('nod');
+      setTimeout(() => el.classList.remove('nod'), 1200);
+    },
+    dispose() { host.innerHTML = ''; },
+  };
+}
+
+// เปิดฉาก: ลอง 3D ก่อน (ถ้าเครื่องไหว) โหลดโมเดลไม่ได้ใช้รูป 2D ในฉาก 3D เปิด 3D ไม่ได้เลยใช้ภาพนิ่ง
+async function mountDreamView(activity, buddy, stage) {
+  const host = $('#dream-view');
+  if (!wantDream3d()) return mountStill(activity, buddy, stage);
+  host.className = 'dream-view';
+  host.innerHTML = `<div class="dream-loading"><span>กำลังสร้างฉาก…</span><i class="dream-bar"><b id="dream-bar"></b></i></div>`;
+  let mod;
+  try {
+    mod = await import('./dream3d.js');
+  } catch (e) {
+    console.warn('dream3d', e);
+    toast('โหลดฉาก 3D ไม่ได้ ใช้ภาพนิ่งแทน');
+    return mountStill(activity, buddy, stage);
+  }
+  const img = dreamImage(buddy, stage);
+  const base = { activity, poses: stage?.poses || null };
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+  const clearHost = () => { host.querySelectorAll('canvas').forEach((c) => c.remove()); };
+  if (stage?.model) {
+    try {
+      const buf = await withTimeout(fetchModel(stage.model, (p) => {
+        const bar = $('#dream-bar');
+        if (bar) bar.style.width = `${Math.round(p * 100)}%`;
+      }), 60000);
+      const v = await withTimeout(mod.createDreamStage(host, { ...base, modelBuffer: buf }), 30000);
+      host.querySelector('.dream-loading')?.remove();
+      return v;
+    } catch (e) {
+      console.warn('dream vrm', e);
+      clearHost();
+      toast('โหลดตัวละคร 3D ไม่ทัน ใช้รูปแทนไปก่อน');
+    }
+  }
+  try {
+    const v = await withTimeout(mod.createDreamStage(host, { ...base, imageUrl: img?.url || null, cutout: !!img?.cutout }), 20000);
+    host.querySelector('.dream-loading')?.remove();
+    return v;
+  } catch (e) {
+    console.warn('dream card', e);
+    clearHost();
+    return mountStill(activity, buddy, stage);
+  }
+}
+
+// โหลดไฟล์ VRM ทีละท่อน (ครั้งละ 3 ท่อน) แล้วต่อกัน · เก็บไว้ในหน่วยความจำ เปิดซ้ำไม่ต้องโหลดใหม่
+const modelCache = new Map();
+async function fetchModel(model, onProgress) {
+  if (modelCache.has(model.base)) return modelCache.get(model.base);
+  const parts = new Array(model.parts);
+  let done = 0;
+  let next = 0;
+  async function worker() {
+    while (next < model.parts) {
+      const i = next++;
+      const res = await fetch(`${model.base}/${i}`, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error(`model part ${i}: ${res.status}`);
+      parts[i] = new Uint8Array(await res.arrayBuffer());
+      done += parts[i].byteLength;
+      onProgress?.(Math.min(1, done / model.size));
+    }
+  }
+  await Promise.all([worker(), worker(), worker()]);
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.byteLength; }
+  if (modelCache.size >= 2) modelCache.delete(modelCache.keys().next().value);
+  modelCache.set(model.base, out.buffer);
+  return out.buffer;
+}
+
+async function loadDreamStage(buddyId) {
+  try {
+    return (await api(`/api/buddies/${encodeURIComponent(buddyId)}/stage`)).stage;
+  } catch {
+    return null;
+  }
+}
+
+function dreamBuddy() {
+  return dream?.buddy || current?.buddy;
+}
+
+// เริ่มรอบใหม่: เปิดฉากไปพร้อมกับให้บัดดี้คิดช่วงแรก (ผู้เล่นไม่ต้องรอสองต่อ)
+async function startDream(activity) {
+  if (gameBusy || !current) return;
+  gameBusy = true;
+  const buddy = current.buddy;
+  const act = arcadeActivities.find((a) => a.id === activity);
+  openDreamShell(`${ic('spark')}${esc(act?.name || 'โหมดเหมือนฝัน')} กับ ${esc(buddy.name)} ${vBadge(buddy, true)}`);
+  dream = { buddy, session: null, view: null, activity };
+  const my = dream;
+  const startP = api('/api/arcade/start', { method: 'POST', body: { buddyId: buddy.id, game: 'dream', activity }, timeout: 90000 });
+  // สร้างฉากไปพร้อมกัน ถ้าปิดฉากก่อนสร้างเสร็จ ทิ้งฉากนั้นไป
+  const mountP = loadDreamStage(buddy.id).then(async (stage) => {
+    if (dream !== my) return null;
+    my.stage = stage;
+    const v = await mountDreamView(activity, buddy, stage);
+    if (dream !== my) { v?.dispose?.(); return null; }
+    my.view = v;
+    return v;
+  });
+  try {
+    const r = await startP;
+    if (r.wallet) setWallet(r.wallet);
+    if (dream !== my) return;
+    my.session = r.session;
+    renderDreamPanel(r.session);
+    await mountP;
+    // ผู้เล่นอาจตอบไปแล้วระหว่างรอฉาก: ใช้รอบล่าสุด และไม่วาดแผงคำบรรยายทับ
+    if (dream === my) dreamMood(my.session);
+  } catch (e) {
+    toast(e.message);
+    if (dream === my) closeDream();
+  } finally {
+    gameBusy = false;
+  }
+}
+
+// เปิดรอบที่เล่นค้างไว้ / ดูรอบที่จบแล้วอีกครั้ง
+async function openDreamSession(s) {
+  const buddy = current?.buddy;
+  if (!buddy) return;
+  openDreamShell(`${ic('spark')}${esc(s.activityName)} กับ ${esc(buddy.name)} ${vBadge(buddy, true)}`);
+  dream = { buddy, session: s, view: null, activity: s.activity };
+  const my = dream;
+  my.stage = await loadDreamStage(buddy.id);
+  if (dream !== my) return;
+  my.view = await mountDreamView(s.activity, buddy, my.stage);
+  if (dream !== my) { my.view?.dispose?.(); return; }
+  showDreamSession(s);
+}
+
+function dreamMood(s) {
+  const beat = s && (s.ending || s.current || s.history[s.history.length - 1]);
+  if (beat) dream?.view?.setMood?.(beat.mood, beat.action, (beat.say || '').length);
+}
+
+function showDreamSession(s) {
+  if (!dream) return;
+  dream.session = s;
+  dreamMood(s);
+  renderDreamPanel(s);
+}
+
+function renderDreamPanel(s, busy = false) {
+  const b = dreamBuddy();
+  const name = esc(b?.name || '');
+  const dis = busy ? 'disabled' : '';
+  $('#dream-step').textContent = s.done ? 'จบแล้ว' : `ช่วงที่ ${s.step}/${s.total}`;
+  const beatHtml = (x) => `<p class="dream-narr">${rich(x.narration)}</p>${x.say ? `<p class="dream-say"><b>${name}</b> ${esc(x.say)}</p>` : ''}`;
+  const past = s.history.length
+    ? `<details class="dream-past"><summary>${ic('history')}ย้อนอ่าน (${s.history.length})</summary>${s.history.map((h, i) =>
+      `<div class="dream-past-row"><small>ช่วงที่ ${i + 1}</small>${beatHtml(h)}<p class="dream-me">คุณ: ${esc(h.reply)}</p></div>`).join('')}</details>`
+    : '';
+  let html = '';
+  if (s.current) {
+    html = `${past}<div class="dream-text">${beatHtml(s.current)}</div>
+      <div class="dream-choices">${s.current.choices.map((c, i) => `<button class="pick" type="button" data-dream-choice="${i}" ${dis}>${esc(c)}</button>`).join('')}</div>
+      <form class="dream-reply" id="dream-reply">
+        <input class="input" id="dream-text" maxlength="${s.replyMax || 200}" placeholder="หรือพิมพ์ตอบ${name}เอง…" autocomplete="off" ${dis}>
+        <button class="btn btn-primary" type="submit" ${dis} aria-label="ส่ง">${ic('send')}</button>
+      </form>`;
+  } else if (s.ending) {
+    html = `${past}<div class="dream-text">${beatHtml(s.ending)}</div>
+      <div class="dream-end"><b>${ic('heart')}ตื่นจากฝันแล้ว</b>
+        <div class="row-btns"><button class="btn btn-ghost" type="button" data-dream-close>กลับไปลานเกม</button></div></div>`;
+  }
+  if (busy) html += `<div class="dream-wait"><span class="typing"><i></i><i></i><i></i></span> ${name}กำลังคิด…</div>`;
+  $('#dream-panel').innerHTML = html;
+  $('#dream-panel').scrollTop = $('#dream-panel').scrollHeight;
+}
+
+async function dreamPlay(payload) {
+  if (!dream?.session || dream.busy || dream.preview) return;
+  const s = dream.session;
+  dream.busy = true;
+  renderDreamPanel(s, true);
+  try {
+    const r = await api(`/api/arcade/play/${s.id}`, { method: 'POST', body: payload, timeout: 90000 });
+    if (r.wallet) setWallet(r.wallet);
+    if (r.bond) onBond(r.bond);
+    if (dream?.session?.id === s.id) showDreamSession(r.session);
+  } catch (e) {
+    toast(e.message);
+    if (dream?.session?.id === s.id) renderDreamPanel(s);
+  } finally {
+    if (dream) dream.busy = false;
+  }
+}
+
+function toggleDreamView() {
+  if (!dream || dream.busy) return;
+  const was3d = dream.view && dream.view.kind !== 'still';
+  try { localStorage.setItem(DREAM_PREF_KEY, was3d ? 'still' : '3d'); } catch { /* ข้าม */ }
+  if (!was3d && !canRun3d()) toast('เครื่องนี้อาจเปิด 3D ได้ไม่ลื่น ถ้ากระตุกกดกลับเป็นภาพนิ่งได้');
+  const my = dream;
+  try { my.view?.dispose?.(); } catch { /* ข้าม */ }
+  my.view = null;
+  mountDreamView(my.activity, my.buddy, my.stage).then((v) => {
+    if (dream !== my) { v?.dispose?.(); return; }
+    my.view = v;
+    if (my.preview) return v.setMood('happy', 'wave', 20);
+    if (my.session) showDreamSession(my.session);
+  });
+}
+
+// ดูตัวอย่างตัวละครในฉาก (เจ้าของบัดดี้ / แอดมินใช้ตรวจโมเดลที่รอตรวจ) ไม่เสียเหรียญ ไม่เรียก AI
+async function previewDream({ name, model = null, poses = null, avatarUrl = null, activity = 'walk' }) {
+  openDreamShell(`${ic('eye')}ตัวอย่าง: ${esc(name)}`);
+  const buddy = { name, avatarUrl, emoji: '' };
+  const stage = { model, poses };
+  dream = { buddy, stage, preview: true, activity, session: null };
+  const my = dream;
+  const moods = [['normal', 'ปกติ', 'idle'], ['happy', 'ยิ้ม', 'wave'], ['shy', 'เขิน', 'idle'], ['sulky', 'งอน', 'lookaway'], ['sad', 'เศร้า', 'idle'], ['surprised', 'ตกใจ', 'nod']];
+  const scenes = arcadeActivities.length ? arcadeActivities : [{ id: 'walk', name: 'เดินเล่น' }];
+  $('#dream-panel').innerHTML = `<p class="hint">ลองกดดูสีหน้าและท่าทาง · ตัวอย่างนี้ไม่เสียเหรียญ</p>
+    <div class="dream-choices tight">${moods.map(([m, label, act]) => `<button class="pick" type="button" data-dream-mood="${m}" data-act="${act}">${label}</button>`).join('')}</div>
+    <div class="field-label" style="margin-top:10px">ลองฉากอื่น</div>
+    <div class="dream-choices tight">${scenes.map((a) => `<button class="pick" type="button" data-dream-scene="${esc(a.id)}">${esc(a.name)}</button>`).join('')}</div>`;
+  my.view = await mountDreamView(activity, buddy, stage);
+  if (dream !== my) { my.view?.dispose?.(); return; }
+  my.view.setMood('happy', 'wave', 20);
+}
+
+function previewScene(activity) {
+  if (!dream?.preview) return;
+  const my = dream;
+  try { my.view?.dispose?.(); } catch { /* ข้าม */ }
+  my.activity = activity;
+  mountDreamView(activity, my.buddy, my.stage).then((v) => {
+    if (dream !== my) { v?.dispose?.(); return; }
+    my.view = v;
+    v.setMood('happy', 'idle', 10);
+  });
+}
+
+/* ---------- ตัวละครโหมดเหมือนฝันของบัดดี้ที่ฉันปั้น ---------- */
+let stageEdit = null;   // { buddy, stage, poses: {key: {image, url}} }
+const STAGE_STATUS = { pending: ['clock', 'รอแอดมินตรวจ'], approved: ['check', 'ผ่านการตรวจแล้ว'], rejected: ['x-circle', 'ไม่ผ่านการตรวจ'] };
+const stageBadge = (st) => (STAGE_STATUS[st] ? `<span class="badge st-${st}">${ic(STAGE_STATUS[st][0])}${STAGE_STATUS[st][1]}</span>` : '');
+const mb = (n) => `${(n / 1024 / 1024).toFixed(1)} MB`;
+
+async function openStageEditor(id) {
+  const b = buddies.find((x) => x.id === id);
+  if (!b) return;
+  try {
+    const { stage } = await api(`/api/lab/buddies/${id}/stage`);
+    stageEdit = { buddy: b, stage, poses: Object.fromEntries(Object.entries(stage.poses.ids).map(([k, img]) => [k, { image: img, url: stage.poses.images[k] }])) };
+  } catch (e) {
+    return toast(e.message);
+  }
+  closeModal();
+  renderStageEditor();
+}
+
+function renderStageEditor() {
+  const { buddy: b, stage: st, poses } = stageEdit;
+  const m = st.model;
+  const meta = m?.meta || {};
+  openInfoSheet(`${ic('spark')}ตัวละครโหมดเหมือนฝัน · ${esc(b.name)}`, `
+    <p class="hint">ผู้เล่นจะได้เจอ ${esc(b.name)} ในฉาก ทุกไฟล์ต้องให้แอดมินตรวจก่อนถึงจะใช้ได้ · ระหว่างรอตรวจ โหมดเหมือนฝันใช้รูปปกแทน</p>
+    <div class="field-label">${ic('user')}ตัวละคร 3D (ไฟล์ .vrm) ${m ? stageBadge(m.status) : ''}</div>
+    ${m?.status === 'rejected' && m.note ? `<p class="hint" style="color:var(--bad)">${esc(m.note)}</p>` : ''}
+    ${m?.base ? `<div class="stage-file">
+        <span>${ic('doc')}${esc(m.name || 'โมเดล.vrm')} · ${mb(m.size)}${meta.title ? ` · ${esc(meta.title)}` : ''}${meta.version ? ` · VRM ${esc(meta.version)}` : ''}</span>
+        <div class="row-btns">
+          <button class="btn btn-ghost" type="button" data-stage-preview>${ic('eye')}ดูตัวอย่าง</button>
+          <button class="btn btn-ghost danger-text" type="button" data-stage-del-model>${ic('trash')}ลบ</button>
+        </div></div>` : ''}
+    <p class="hint">ปั้นตัวละครฟรีด้วยโปรแกรม VRoid Studio แล้วกด ส่งออก (Export) เป็น VRM · ตั้งขนาดเท็กซ์เจอร์ 1024 จะได้ไฟล์ไม่เกิน ${mb(st.maxModelBytes)} และโหลดเร็วบนมือถือ บัดดี้ที่ตัวละคร 3D ผ่านการตรวจจะได้ติ๊กถูกสีฟ้า</p>
+    <label class="check-row"><input type="checkbox" id="stage-own"> โมเดลนี้ฉันปั้นเอง หรือได้รับอนุญาตจากเจ้าของให้ใช้ได้ และตัวละครเป็นผู้ใหญ่ ไม่โป๊</label>
+    <label class="btn btn-primary block" id="stage-model-label">${ic('image')}${m?.base ? 'เปลี่ยนไฟล์ VRM' : 'เลือกไฟล์ VRM'}<input type="file" id="stage-model-file" accept=".vrm" hidden></label>
+
+    <div class="field-label" style="margin-top:16px">${ic('image')}รูปท่าทาง 2D (ไม่บังคับ) ${stageBadge(st.poses.status)}</div>
+    ${st.poses.status === 'rejected' && st.poses.note ? `<p class="hint" style="color:var(--bad)">${esc(st.poses.note)}</p>` : ''}
+    <p class="hint">ใช้ตอนยังไม่มีตัวละคร 3D หรือเครื่องผู้เล่นเปิด 3D ไม่ไหว · รูปตัวละครเต็มตัวหรือครึ่งตัว พื้นหลังใส (PNG/WebP) ท่าปกติต้องมี ท่าอื่นใส่หรือไม่ใส่ก็ได้</p>
+    <div class="pose-grid">${st.poseKeys.map((k) => `
+      <div class="pose-slot">
+        <label class="pose-pick">${poses[k]?.url ? `<img src="${esc(poses[k].url)}" alt="">` : `<span>${ic('plus')}</span>`}
+          <input type="file" accept="image/png,image/webp" data-pose-file="${k}" hidden></label>
+        <small>${esc(st.poseNames[k])}${k === 'normal' ? ' *' : ''}</small>
+        ${poses[k] ? `<button class="link danger-text" type="button" data-pose-clear="${k}">เอาออก</button>` : ''}
+      </div>`).join('')}</div>
+    <div class="row-btns" style="margin-top:8px">
+      <button class="btn btn-primary" type="button" data-stage-save-poses>${ic('save')}ส่งรูปท่าทางให้แอดมินตรวจ</button>
+      ${Object.keys(poses).length ? `<button class="btn btn-ghost" type="button" data-stage-preview-2d>${ic('eye')}ดูตัวอย่าง 2D</button>` : ''}
+    </div>`);
+  $('#stage-model-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadStageModel(f); });
+  $('#info-body').querySelectorAll('[data-pose-file]').forEach((inp) => inp.addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) setPose(inp.dataset.poseFile, f);
+  }));
+}
+
+// ส่งไฟล์ VRM เป็นท่อน: ท่อนแรกต้องมีหัวไฟล์และข้อมูล JSON ของ VRM ครบ (เซิร์ฟเวอร์ใช้ตรวจว่าเป็น VRM)
+async function uploadStageModel(file) {
+  const st = stageEdit.stage;
+  if (!$('#stage-own').checked) return toast('ติ๊กยืนยันก่อนว่าคุณมีสิทธิ์ใช้โมเดลนี้');
+  if (!/\.vrm$/i.test(file.name)) return toast('เลือกได้เฉพาะไฟล์ .vrm');
+  if (file.size > st.maxModelBytes) return toast(`ไฟล์ใหญ่เกิน ${mb(st.maxModelBytes)} ลองลดขนาดเท็กซ์เจอร์ตอนส่งออกจาก VRoid Studio`);
+  const head = new DataView(await file.slice(0, 20).arrayBuffer());
+  if (head.byteLength < 20 || head.getUint32(0, true) !== 0x46546c67) return toast('ไฟล์นี้ไม่ใช่ VRM');
+  const first = Math.max(st.partBytes, 20 + head.getUint32(12, true));
+  if (first > st.maxPartBytes) return toast('ไฟล์นี้มีข้อมูลโครงสร้างใหญ่เกินไป ลองส่งออกจาก VRoid Studio ใหม่');
+  const cuts = [[0, Math.min(first, file.size)]];
+  for (let at = cuts[0][1]; at < file.size; at += st.partBytes) cuts.push([at, Math.min(at + st.partBytes, file.size)]);
+  const label = $('#stage-model-label');
+  label.classList.add('busy');
+  const base = `/api/lab/buddies/${stageEdit.buddy.id}/stage/model`;
+  try {
+    const { uploadId } = await api(base, { method: 'POST', body: { size: file.size, parts: cuts.length, name: file.name } });
+    for (const [i, [a, b]] of cuts.entries()) {
+      toast(`กำลังอัปโหลดตัวละคร 3D… ${Math.round((i / cuts.length) * 100)}%`);
+      let res;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        res = await fetch(`${base}/${uploadId}/${i}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file.slice(a, b), credentials: 'same-origin' }).catch(() => null);
+        if (res && (res.ok || res.status < 500)) break;
+        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+      }
+      if (!res?.ok) throw new Error((await res?.json().catch(() => ({})))?.error || 'อัปโหลดไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }
+    stageEdit.stage = (await api(`${base}/${uploadId}/done`, { method: 'POST', body: {} })).stage;
+    toast('ส่งตัวละคร 3D แล้ว รอแอดมินตรวจ');
+    renderStageEditor();
+  } catch (e) {
+    toast(e.message);
+    label.classList.remove('busy');
+  }
+}
+
+async function deleteStageModel() {
+  if (!confirm('ลบตัวละคร 3D ของบัดดี้ตัวนี้? (ติ๊กฟ้าจะหายด้วย)')) return;
+  try {
+    stageEdit.stage = (await api(`/api/lab/buddies/${stageEdit.buddy.id}/stage/model`, { method: 'DELETE' })).stage;
+    renderStageEditor();
+    refreshBuddies();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+// รูปท่าทาง: เก็บพื้นหลังใสไว้ (WebP หรือ PNG) ย่อจนไม่เกิน 380 KB
+async function poseDataUrl(file) {
+  const bmp = await createImageBitmap(file);
+  let side = 1024;
+  for (let i = 0; i < 6; i++) {
+    const s = Math.min(1, side / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * s);
+    c.height = Math.round(bmp.height * s);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    for (const q of [0.9, 0.8, 0.65]) {
+      let url = c.toDataURL('image/webp', q);
+      if (!url.startsWith('data:image/webp')) url = c.toDataURL('image/png');
+      if (url.length * 0.75 < 380 * 1024) return url;
+      if (url.startsWith('data:image/png')) break;
+    }
+    side = Math.round(side * 0.8);
+  }
+  throw new Error('รูปใหญ่เกินไป ลองใช้รูปที่เล็กลง');
+}
+
+async function setPose(key, file) {
+  if (!/^image\/(png|webp)$/.test(file.type)) return toast('ใช้รูป PNG หรือ WebP ที่พื้นหลังใส');
+  try {
+    toast('กำลังอัปโหลดรูป…');
+    const { id, url } = await api('/api/images', { method: 'POST', body: { dataUrl: await poseDataUrl(file) } });
+    stageEdit.poses[key] = { image: id, url };
+    renderStageEditor();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function saveStagePoses() {
+  const poses = Object.fromEntries(Object.entries(stageEdit.poses).map(([k, v]) => [k, v.image]));
+  if (Object.keys(poses).length && !poses.normal) return toast('ใส่รูปท่าปกติก่อน');
+  try {
+    stageEdit.stage = (await api(`/api/lab/buddies/${stageEdit.buddy.id}/stage/poses`, { method: 'PUT', body: { poses } })).stage;
+    toast(Object.keys(poses).length ? 'ส่งรูปท่าทางแล้ว รอแอดมินตรวจ' : 'เอารูปท่าทางออกแล้ว');
+    renderStageEditor();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ---------- คิวตรวจตัวละครโหมดเหมือนฝัน (แอดมิน) ---------- */
+let pendingStages = [];
+function renderPendingStages(list) {
+  pendingStages = list;
+  $('#stage-count').textContent = list.length ? `(${list.length})` : '';
+  $('#stage-list').innerHTML = list.length
+    ? list.map((s) => {
+      const m = s.model;
+      const meta = m?.meta || {};
+      return `<div class="report-row pend-row">
+        <div class="pend-head">${s.avatarUrl ? `<img src="${esc(s.avatarUrl)}" alt="">` : ''}<span><b>${esc(s.name)}</b> โดย @${esc(s.owner || '?')}</span></div>
+        ${m ? `<div class="pend-field"><b>ตัวละคร 3D</b><p>${esc(m.name || 'ไฟล์ VRM')} · ${mb(m.size)} · VRM ${esc(meta.version || '?')}<br>
+            ชื่อในไฟล์: ${esc(meta.title || '-')} · ผู้ทำ: ${esc(meta.author || '-')}<br>
+            ใครใช้ได้: ${esc(meta.whoText || '-')} · ใช้ในเชิงทางเพศ: ${esc(meta.sexual || '-')} · การค้า: ${esc(meta.commercial || '-')}
+            ${meta.license ? `<br>สัญญาอนุญาต: ${esc(meta.license)}` : ''}</p></div>
+          <div class="row-btns">
+            <button class="btn btn-ghost" type="button" data-stage-adm-preview="${s.buddyId}">${ic('eye')}ดูตัวอย่าง 3D</button>
+            <button class="btn btn-primary" type="button" data-stage-review="${s.buddyId}" data-part="model" data-st="approved">ผ่าน (ได้ติ๊กฟ้า)</button>
+            <button class="btn btn-ghost danger-text" type="button" data-stage-review="${s.buddyId}" data-part="model" data-st="rejected">ไม่ผ่าน (ลบไฟล์)</button>
+          </div>` : ''}
+        ${s.poses ? `<div class="pend-field"><b>รูปท่าทาง 2D</b></div>
+          <div class="pend-gallery">${Object.entries(s.poses).map(([k, url]) => `<figure><img src="${esc(url)}" alt=""><figcaption>${esc(s.poseNames[k] || k)}</figcaption></figure>`).join('')}</div>
+          <div class="row-btns">
+            <button class="btn btn-primary" type="button" data-stage-review="${s.buddyId}" data-part="poses" data-st="approved">รูปท่าทางผ่าน</button>
+            <button class="btn btn-ghost danger-text" type="button" data-stage-review="${s.buddyId}" data-part="poses" data-st="rejected">ไม่ผ่าน</button>
+          </div>` : ''}
+      </div>`;
+    }).join('')
+    : '<p class="muted" style="margin:0">ไม่มีตัวละครรอตรวจ</p>';
+}
+
+async function reviewStageItem(btn) {
+  const { stageReview: id, part, st } = btn.dataset;
+  let note = '';
+  if (st === 'rejected') {
+    note = prompt('เหตุผลที่ไม่ผ่าน (เจ้าของบัดดี้จะเห็นข้อความนี้)', part === 'model' ? 'สิทธิ์การใช้โมเดลไม่ชัดเจน' : '');
+    if (note === null) return;
+  } else if (!confirm(part === 'model' ? 'ให้ตัวละคร 3D ผ่าน? บัดดี้จะได้ติ๊กถูกสีฟ้า และผู้เล่นทุกคนเห็นโมเดลนี้' : 'ให้รูปท่าทางผ่าน?')) return;
+  try {
+    await api(`/api/admin/stage/${id}`, { method: 'POST', body: { part, status: st, note } });
+    toast('บันทึกผลตรวจแล้ว');
+    loadReports();
+    if (part === 'model') refreshBuddies();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function bindDream() {
+  $('#dream-close').addEventListener('click', closeDream);
+  $('#dream-quality').addEventListener('click', toggleDreamView);
+  $('#dream-panel').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.dataset.dreamChoice !== undefined) dreamPlay({ choice: Number(t.dataset.dreamChoice) });
+    else if (t.dataset.dreamClose !== undefined) closeDream();
+    else if (t.dataset.dreamMood) dream?.view?.setMood(t.dataset.dreamMood, t.dataset.act, 16);
+    else if (t.dataset.dreamScene) previewScene(t.dataset.dreamScene);
+  });
+  $('#dream-panel').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = $('#dream-text')?.value.trim();
+    if (!v) return toast('พิมพ์ก่อนนะ');
+    dreamPlay({ text: v });
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#dream').hidden) closeDream(); });
+  $('#bm-stage').addEventListener('click', (e) => openStageEditor(e.currentTarget.dataset.id));
+  $('#info-body').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t || !stageEdit) return;
+    if (t.dataset.stagePreview !== undefined) {
+      previewDream({ name: stageEdit.buddy.name, model: stageEdit.stage.model?.base ? stageEdit.stage.model : null, avatarUrl: stageEdit.buddy.avatarUrl });
+    } else if (t.dataset.stagePreview2d !== undefined) {
+      const poses = Object.fromEntries(Object.entries(stageEdit.poses).map(([k, v]) => [k, v.url]));
+      previewDream({ name: stageEdit.buddy.name, poses, avatarUrl: stageEdit.buddy.avatarUrl });
+    } else if (t.dataset.stageDelModel !== undefined) deleteStageModel();
+    else if (t.dataset.poseClear) { delete stageEdit.poses[t.dataset.poseClear]; renderStageEditor(); }
+    else if (t.dataset.stageSavePoses !== undefined) saveStagePoses();
+  });
+  $('#stage-list').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.dataset.stageReview) reviewStageItem(t);
+    else if (t.dataset.stageAdmPreview) {
+      const s = pendingStages.find((x) => x.buddyId === t.dataset.stageAdmPreview);
+      if (s?.model) previewDream({ name: s.name, model: s.model, avatarUrl: s.avatarUrl });
+    }
+  });
 }
 
 /* ---------- เฟส 5: เหรียญ เช็กอิน ของขวัญ Arcade ---------- */
@@ -2935,6 +3512,11 @@ function startPaidGame(id) {
       <textarea id="letter-text" class="input" rows="5" maxlength="1000" placeholder="ถึง ${esc(current.buddy.name)}…"></textarea>
       <button class="btn btn-primary block" type="button" data-send-letter style="margin-top:8px">${ic('mail')}ส่งจดหมาย · ${g.price} เหรียญ</button></div>`);
   }
+  if (id === 'dream') {
+    return gameArea(`<div class="game-box"><div class="game-title">${ic(GAME_ICON[g.id] || 'dice')}${esc(g.name)} <small>${coin(g.price)}</small></div>
+      <p class="hint">ไปเจอ ${esc(current.buddy.name)} ในฉากจริง มีคำบรรยายใต้ภาพ เลือกหรือพิมพ์ตอบเองได้ ${isVerified3d(current.buddy) ? `· ${esc(current.buddy.name)} มีตัวละคร 3D ${vBadge(current.buddy, true)}` : '· ใช้รูปของบัดดี้ในฉาก'}</p>
+      <div class="pick-grid two">${arcadeActivities.map((a) => `<button class="pick" type="button" data-dream="${esc(a.id)}">${esc(a.name)}</button>`).join('')}</div></div>`);
+  }
   if (id === 'together') {
     return gameArea(`<div class="game-box"><div class="game-title">${ic(GAME_ICON[g.id] || 'dice')}${esc(g.name)} <small>${coin(g.price)}</small></div>
       <p class="hint">วันนี้อยากไปไหนกับ ${esc(current.buddy.name)} ดี</p>
@@ -3021,6 +3603,11 @@ function renderSession(s, locked = false) {
         <div class="pick-grid one">${s.current.choices.map((c, i) => `<button class="pick" type="button" data-gplay='{"choice":${i}}' ${dis}>${esc(c)}</button>`).join('')}</div>`;
     }
     if (s.done) html += `<div class="game-note">${ic('heart')}ก่อนแยกกัน</div>${bubble(s.ending)}` + endBox('วันนี้ได้ใช้เวลาด้วยกันแล้ว');
+  } else if (s.game === 'dream') {
+    html = `<div class="game-note">${ic('spark')}${esc(s.activityName)} · ${s.done ? 'จบแล้ว' : `ช่วงที่ ${s.step}/${s.total}`}</div>` +
+      (s.done && s.ending ? `<div class="game-line">${rich(s.ending.narration)}</div>${bubble(s.ending.say)}` : '') +
+      `<button class="btn ${s.done ? 'btn-ghost' : 'btn-primary'} block" type="button" data-dream-open="${s.id}" ${dis}>${ic('spark')}${s.done ? 'ย้อนดูฝันนี้' : 'เข้าไปในฝันต่อ'}</button>`;
+    if (s.done) html += endBox('ตื่นจากฝันแล้ว');
   } else if (s.game === 'riddle') {
     html = bubble(s.riddle) +
       s.hints.map((h, i) => `<div class="game-note">${ic('bulb')}คำใบ้ ${i + 1}: ${esc(h)}</div>`).join('') +
@@ -3719,6 +4306,7 @@ function bindEvents() {
   $('#chat-gift').addEventListener('click', openGifts);
   $('#chat-threads').addEventListener('click', openThreads);
   $('#chat-arcade').addEventListener('click', openArcade);
+  bindDream();
   $('#info-body').addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
@@ -3747,6 +4335,10 @@ function bindEvents() {
       if (!v) return toast('พิมพ์ก่อนนะ');
       playTurn({ [t.dataset.gsend]: v });
     } else if (t.dataset.start) startPaidGame(t.dataset.start);
+    else if (t.dataset.dream) startDream(t.dataset.dream);
+    else if (t.dataset.dreamOpen) {
+      if (gameSession?.id === t.dataset.dreamOpen) openDreamSession(gameSession);
+    }
     else if (t.dataset.together) runGame(() => api('/api/arcade/start', { method: 'POST', body: { buddyId: current.buddy.id, game: 'together', activity: t.dataset.together } }));
     else if (t.dataset.gplay) playTurn(JSON.parse(t.dataset.gplay));
     else if (t.dataset.ask !== undefined) {

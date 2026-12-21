@@ -418,6 +418,42 @@ const SCHEMA = [
     n INTEGER NOT NULL,
     PRIMARY KEY (user_id, day)
   )`,
+  // โหมดเหมือนฝัน: ตัวละคร 3D (VRM) และรูปท่าทาง 2D ที่เจ้าของบัดดี้ส่งให้แอดมินตรวจ
+  `CREATE TABLE IF NOT EXISTS buddy_stage (
+    buddy_id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    model_id TEXT,
+    model_status TEXT NOT NULL DEFAULT '',
+    model_note TEXT NOT NULL DEFAULT '',
+    model_size INTEGER NOT NULL DEFAULT 0,
+    model_name TEXT NOT NULL DEFAULT '',
+    model_meta TEXT NOT NULL DEFAULT '{}',
+    poses TEXT NOT NULL DEFAULT '{}',
+    poses_status TEXT NOT NULL DEFAULT '',
+    poses_note TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL
+  )`,
+  // ไฟล์ VRM แบ่งเป็นท่อนละไม่เกิน ~1.9 MB (ready = 0 คืออัปโหลดยังไม่ครบ) · ถ้าผูก R2 ชื่อ MODELS ไว้ ตัวไฟล์อยู่ใน R2
+  `CREATE TABLE IF NOT EXISTS stage_models (
+    id TEXT PRIMARY KEY,
+    buddy_id TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    parts INTEGER NOT NULL DEFAULT 0,
+    storage TEXT NOT NULL DEFAULT 'd1',
+    name TEXT NOT NULL DEFAULT '',
+    meta TEXT NOT NULL DEFAULT '',
+    ready INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_stage_models_buddy ON stage_models(buddy_id)`,
+  `CREATE TABLE IF NOT EXISTS stage_model_parts (
+    model_id TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (model_id, idx)
+  )`,
 ];
 
 let ready = null;

@@ -2,8 +2,12 @@ import { BUDDIES, findBuddy } from './buddies.js';
 import {
   createBuddy, deleteBuddy, getBuddy, getEditable, listBuddies, listReports, publicBuddy, reportBuddy,
   saveImage, serveImage, setBuddyStatus, updateBuddy,
-  listPendingBuddies, discardDraft, loadBuddyRow, MAX_SIDE_CHARACTERS,
+  listPendingBuddies, discardDraft, loadBuddyRow, MAX_SIDE_CHARACTERS, ownRow,
 } from './lab.js';
+import {
+  beginModelUpload, deleteStage, finishModelUpload, getOwnerStage, getPublicStage, listPendingStages, putModelPart, removeModel, reviewStage, savePoses,
+  serveModelPart, verified3dIds,
+} from './stage.js';
 import { loadCore, refreshCore } from './character.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, continueNote, REGEN_STYLES } from './prompt.js';
 import { activeModel, aiFailureReport, chatTemperature, chatWithFallback, configuredProviders, estimateTokens } from './providers.js';
@@ -161,9 +165,9 @@ async function handleApi(request, env, url, ctx) {
     const buddies = await listBuddies(db, env, user);
     const ids = buddies.map((b) => b.id);
     const mineIds = buddies.filter((b) => b.mine && b.userMade).map((b) => b.id);
-    const [counts, bonds, likes, ratings, myLikes, earnings, settings] = await Promise.all([
+    const [counts, bonds, likes, ratings, myLikes, earnings, settings, v3d] = await Promise.all([
       getChatCounts(db, ids), user ? getBonds(db, user.id) : {}, getLikeCounts(db, ids), getRatings(db, ids), getMyLikes(db, user?.id),
-      user ? creatorStats(db, mineIds, user.id) : {}, getSettings(db),
+      user ? creatorStats(db, mineIds, user.id) : {}, getSettings(db), verified3dIds(db),
     ]);
     const promoWindow = mineIds.length ? await creatorPromoWindow(db, settings) : null;
     return json({
@@ -174,6 +178,8 @@ async function handleApi(request, env, url, ctx) {
         return {
           ...b, chats, badge: badgeFor(chats), next: b.mine ? nextBadge(chats) : undefined, bond: user ? bonds[b.id] || bondView(0) : undefined,
           likes: likes[b.id] || 0, liked: myLikes.has(b.id), rating: ratings[b.id] || null, ...creator,
+          // ติ๊กฟ้า: ตัวละคร 3D ของบัดดี้ตัวนี้ผ่านการตรวจของแอดมินแล้ว
+          verified3d: v3d.has(b.id),
         };
       }),
     });
@@ -194,6 +200,16 @@ async function handleApi(request, env, url, ctx) {
     const buddy = await loader(socialMatch[1]);
     if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
     return json({ ...(await listReviews(db, user, buddy, isAdmin(env, user))), reviewMax: REVIEW_MAX });
+  }
+
+  // โหมดเหมือนฝัน: ไฟล์โมเดล 3D (ผ่านการตรวจแล้วเปิดได้ทุกคน) และตัวละครที่ใช้ในฉาก
+  const stageModelMatch = path.match(/^\/api\/stage-models\/([a-f0-9]{24})\/(\d{1,2})$/);
+  if (stageModelMatch && method === 'GET') return serveModelPart(env, db, user, stageModelMatch[1], Number(stageModelMatch[2]), request, bg);
+  const stageMatch = path.match(/^\/api\/buddies\/([a-z0-9_]{2,40})\/stage$/);
+  if (stageMatch && method === 'GET') {
+    const buddy = await loader(stageMatch[1]);
+    if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+    return json({ stage: await getPublicStage(db, buddy.id) });
   }
 
   // ตารางระดับความสนิทและรางวัล (ให้หน้าเว็บแสดงคำอธิบาย)
@@ -304,8 +320,22 @@ async function handleApi(request, env, url, ctx) {
     }
     if (method === 'DELETE') {
       await deleteBuddy(db, env, user, id);
+      await deleteStage(env, db, id).catch((e) => console.error('delete stage', e));
       return json({ ok: true });
     }
+  }
+  // ตัวละครโหมดเหมือนฝันของบัดดี้ที่ฉันปั้น: โมเดล 3D (VRM) และรูปท่าทาง 2D
+  // อัปโหลดไฟล์ VRM เป็นท่อน: POST .../model (เริ่ม) → PUT .../model/:upload/:ลำดับท่อน → POST .../model/:upload/done
+  const labStageMatch = path.match(/^\/api\/lab\/buddies\/(b_[a-f0-9]{24})\/stage(?:\/(model|poses)(?:\/([a-f0-9]{24})\/(\d{1,2}|done))?)?$/);
+  if (labStageMatch) {
+    const [, id, part, uploadId, step] = labStageMatch;
+    await ownRow(db, env, user, id);
+    if (!part && method === 'GET') return json({ stage: await getOwnerStage(db, id) });
+    if (part === 'model' && !uploadId && method === 'POST') return json(await beginModelUpload(env, db, user, id, await readJson(request)));
+    if (part === 'model' && uploadId && step !== 'done' && method === 'PUT') return json(await putModelPart(env, db, id, uploadId, Number(step), request));
+    if (part === 'model' && uploadId && step === 'done' && method === 'POST') return json({ stage: await finishModelUpload(env, db, user, id, uploadId) });
+    if (part === 'model' && !uploadId && method === 'DELETE') return json({ stage: await removeModel(env, db, id) });
+    if (part === 'poses' && !uploadId && method === 'PUT') return json({ stage: await savePoses(db, user, id, (await readJson(request)).poses) });
   }
   const reportMatch = path.match(/^\/api\/buddies\/(b_[a-f0-9]{24})\/report$/);
   if (reportMatch && method === 'POST') {
@@ -617,7 +647,15 @@ async function handleApi(request, env, url, ctx) {
 
   if (path === '/api/admin/reports' && method === 'GET') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
-    return json({ reports: await listReports(db), reviews: await listReportedReviews(db), pending: await listPendingBuddies(db) });
+    return json({
+      reports: await listReports(db), reviews: await listReportedReviews(db), pending: await listPendingBuddies(db), stages: await listPendingStages(db),
+    });
+  }
+  const stageReviewMatch = path.match(/^\/api\/admin\/stage\/(b_[a-f0-9]{24})$/);
+  if (stageReviewMatch && method === 'POST') {
+    if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
+    const body = await readJson(request);
+    return json(await reviewStage(env, db, stageReviewMatch[1], body.part, body.status, body.note));
   }
   const statusMatch = path.match(/^\/api\/admin\/buddies\/(b_[a-f0-9]{24})\/status$/);
   if (statusMatch && method === 'POST') {

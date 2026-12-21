@@ -514,6 +514,8 @@
           <div id="bug-list"></div>
           <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-flask"/></svg>บัดดี้รอตรวจ <span id="pending-count"></span> <small>(บัดดี้สาธารณะที่ยังไม่ผ่านการตรวจ · ผ่านแล้วผู้ปั้นถึงได้รางวัลครีเอเตอร์และขึ้นอันดับ)</small></div>
           <div id="pending-list"></div>
+          <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg>ตัวละครโหมดเหมือนฝันรอตรวจ <span id="stage-count"></span> <small>(โมเดล 3D ที่ผ่านจะได้ติ๊กฟ้า · ดูสิทธิ์การใช้ในไฟล์ก่อนกดผ่าน)</small></div>
+          <div id="stage-list"></div>
           <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg>บัดดี้ที่ถูกรายงาน <small>(เฉพาะผู้พัฒนา · ครบ 5 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
           <div id="reports-list"></div>
           <div class="field-label" style="margin-top:14px"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>รีวิวที่ถูกรายงาน <small>(ครบ 3 รายงานจะถูกซ่อนอัตโนมัติ)</small></div>
@@ -638,6 +640,7 @@
         <p class="creator" id="bm-creator"></p>
         <div class="row-btns">
           <button class="btn btn-ghost" id="bm-edit" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-pen"/></svg>แก้ไขบัดดี้</button>
+          <button class="btn btn-ghost" id="bm-stage" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg>ตัวละครโหมดเหมือนฝัน</button>
           <button class="btn btn-ghost" id="bm-report" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg>รายงานบัดดี้</button>
           <button class="btn btn-ghost" id="bm-share" type="button"><svg class="ico" aria-hidden="true"><use href="#i-link"/></svg>แชร์บัดดี้</button>
         </div>
@@ -704,6 +707,18 @@
 
   <!-- เข้าสู่ระบบ / สมัครสมาชิก -->
   <!-- หน้าต่างข้อมูลทั่วไป (Buddy Bond ฯลฯ) -->
+  <!-- โหมดเหมือนฝัน: ฉากเต็มจอ ด้านบนเป็นภาพ ด้านล่างเป็นคำบรรยายและทางเลือก -->
+  <div class="dream" id="dream" hidden role="dialog" aria-modal="true" aria-labelledby="dream-title">
+    <div class="dream-view" id="dream-view"></div>
+    <div class="dream-top">
+      <span class="dream-title" id="dream-title"></span>
+      <span class="dream-step" id="dream-step"></span>
+      <button class="icon-btn" id="dream-quality" type="button" title="สลับฉาก 3D / ภาพนิ่ง" aria-label="สลับฉาก 3D หรือภาพนิ่ง"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg></button>
+      <button class="icon-btn" id="dream-close" type="button" aria-label="ปิด"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dream-panel" id="dream-panel"></div>
+  </div>
+
   <div class="modal" id="info-modal" hidden>
     <div class="modal-backdrop" data-close-info></div>
     <div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="info-title">
