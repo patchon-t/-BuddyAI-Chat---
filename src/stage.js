@@ -1,19 +1,20 @@
-// ตัวละครสำหรับ "โหมดเหมือนฝัน": เจ้าของบัดดี้ส่งโมเดล 3D (ไฟล์ VRM) และ/หรือรูปท่าทาง 2D (พื้นหลังใส)
-// แอดมินตรวจทีละตัว ผ่านแล้วถึงใช้ในโหมดเหมือนฝัน บัดดี้ที่โมเดล 3D ผ่านการตรวจจะได้ติ๊กถูกสีฟ้า
+// ตัวละครสำหรับ "โหมดเหมือนฝัน"
+// เจ้าของบัดดี้ส่งรูปตัวละคร (รูปอ้างอิงว่าอยากให้บัดดี้หน้าตาแบบไหน) เป็นคำขอ → แอดมินปั้นตัว 3D เอง (เช่น VRoid Studio)
+// แล้วอัปโหลดไฟล์ VRM ในหน้าแอดมิน → บัดดี้ได้ติ๊กถูกสีฟ้าและเดินในฉาก 3D ได้ ระหว่างรอ โหมดเหมือนฝันใช้รูปปกแทน
 //
 // ที่เก็บไฟล์โมเดล: ถ้าผูก R2 bucket ชื่อ MODELS ไว้ใน wrangler.toml จะเก็บใน R2
-// ถ้าไม่ได้ผูก จะแบ่งไฟล์เป็นท่อนละ ~1.4 MB เก็บใน D1 (ตาราง stage_model_parts) ใช้ได้ทันทีไม่ต้องตั้งค่าอะไร
-// แต่ D1 แผนฟรีจุได้ 500 MB ต่อฐานข้อมูล จึงจำกัดขนาดไฟล์และลบไฟล์ที่ไม่ผ่านการตรวจทิ้ง
+// ถ้าไม่ได้ผูก จะแบ่งไฟล์เป็นท่อน เก็บใน D1 (ตาราง stage_model_parts) ใช้ได้ทันทีไม่ต้องตั้งค่าอะไร
+// แต่ D1 แผนฟรีจุได้ 500 MB ต่อฐานข้อมูล จึงจำกัดขนาดไฟล์ และลบไฟล์เก่าทิ้งเมื่อมีไฟล์ใหม่
 import { newId, now } from './db.js';
 import { isAdmin } from './prompts-store.js';
 
 export const MAX_MODEL_BYTES = 8 * 1024 * 1024;
 const PART_BYTES = 1_500_000;              // ขนาดท่อนปกติตอนอัปโหลด
 const MAX_PART_BYTES = 1_900_000;          // ท่อนแรกใหญ่ได้ถึงนี้ (ต้องมีข้อมูล JSON ของ VRM ครบ) D1 รับแถวละไม่เกิน 2 MB
-export const POSE_KEYS = ['normal', 'happy', 'shy', 'sulky'];
-export const POSE_NAMES = { normal: 'ปกติ', happy: 'ยิ้ม', shy: 'เขิน', sulky: 'งอน' };
+export const MAX_REQUEST_IMAGES = 6;
+const REQUEST_NOTE_MAX = 500;
 const IMG_RE = /^[a-f0-9]{24}$/;
-const BUDDY_RE = /^b_[a-f0-9]{24}$/;
+const BUDDY_RE = /^[a-z0-9_]{2,40}$/;
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const imgUrl = (id) => (id ? `/api/images/${id}` : null);
@@ -156,27 +157,24 @@ async function stageRow(db, buddyId) {
   return db.prepare('SELECT * FROM buddy_stage WHERE buddy_id = ?').bind(buddyId).first();
 }
 
-function parsePoses(text) {
-  try {
-    const p = JSON.parse(text || '{}');
-    return Object.fromEntries(POSE_KEYS.filter((k) => IMG_RE.test(p[k] || '')).map((k) => [k, p[k]]));
-  } catch {
-    return {};
-  }
-}
-
-const poseUrls = (p) => Object.fromEntries(Object.entries(p).map(([k, id]) => [k, imgUrl(id)]));
-
 async function modelRow(db, id) {
   return id ? db.prepare('SELECT * FROM stage_models WHERE id = ? AND ready = 1').bind(id).first() : null;
 }
 
-// ส่วนที่โหมดเหมือนฝันใช้ (เฉพาะที่ผ่านการตรวจแล้ว)
+function parseImages(text) {
+  try {
+    const list = JSON.parse(text || '[]');
+    return (Array.isArray(list) ? list : []).filter((id) => IMG_RE.test(id)).slice(0, MAX_REQUEST_IMAGES);
+  } catch {
+    return [];
+  }
+}
+const parseMeta = (text) => { try { return JSON.parse(text || '{}'); } catch { return {}; } };
+
+// ส่วนที่โหมดเหมือนฝันใช้: มีตัว 3D ที่แอดมินทำให้แล้วหรือยัง
 export async function publicStage(db, row) {
-  if (!row) return { model: null, poses: null, verified3d: false };
-  const m = row.model_status === 'approved' ? await modelRow(db, row.model_id) : null;
-  const poses = row.poses_status === 'approved' ? parsePoses(row.poses) : {};
-  return { model: modelInfo(m), poses: Object.keys(poses).length ? poseUrls(poses) : null, verified3d: !!m };
+  const m = row?.model_status === 'approved' ? await modelRow(db, row.model_id) : null;
+  return { model: modelInfo(m), verified3d: !!m };
 }
 
 export async function getPublicStage(db, buddyId) {
@@ -184,41 +182,119 @@ export async function getPublicStage(db, buddyId) {
   return publicStage(db, await stageRow(db, buddyId));
 }
 
-// บัดดี้ที่ได้ติ๊กฟ้า (โมเดล 3D ผ่านการตรวจ) ใช้ติดป้ายบนการ์ดในลานบัดดี้
+// บัดดี้ที่ได้ติ๊กฟ้า (มีตัว 3D ที่แอดมินทำให้แล้ว) ใช้ติดป้ายบนการ์ดในลานบัดดี้
 export async function verified3dIds(db) {
   const { results } = await db.prepare("SELECT buddy_id FROM buddy_stage WHERE model_status = 'approved' AND model_id IS NOT NULL").all();
   return new Set(results.map((r) => r.buddy_id));
 }
 
-const parseMeta = (text) => { try { return JSON.parse(text || '{}'); } catch { return {}; } };
+// สถานะคำขอ: '' ยังไม่ส่ง · waiting รอแอดมิน · making แอดมินกำลังทำ · done ทำเสร็จแล้ว · rejected แอดมินไม่รับทำ
+function requestView(row) {
+  const ids = parseImages(row?.request_images);
+  return {
+    status: row?.request_status || '',
+    images: ids.map((id) => ({ id, url: imgUrl(id) })),
+    note: row?.request_note || '',
+    reply: row?.request_reply || '',
+    requestedAt: row?.requested_at || 0,
+  };
+}
 
-// ส่วนที่เจ้าของบัดดี้เห็น (รวมสถานะรอตรวจ / ไม่ผ่าน)
+async function modelView(db, row) {
+  const m = row?.model_status === 'approved' ? await modelRow(db, row.model_id) : null;
+  return m ? { ...modelInfo(m), name: row.model_name || '', meta: parseMeta(row.model_meta) } : null;
+}
+
+// ส่วนที่เจ้าของบัดดี้เห็น
 export async function getOwnerStage(db, buddyId) {
   const row = await stageRow(db, buddyId);
-  const m = await modelRow(db, row?.model_id);
-  const meta = parseMeta(row?.model_meta);
-  let model = null;
-  if (m) model = { ...modelInfo(m), status: row.model_status, note: row.model_note || '', name: row.model_name || '', meta };
-  else if (row?.model_status === 'rejected') model = { status: 'rejected', note: row.model_note || '', name: row.model_name || '', meta, size: 0, parts: 0 };
-  const ids = parsePoses(row?.poses);
+  return { request: requestView(row), model: await modelView(db, row), maxImages: MAX_REQUEST_IMAGES, noteMax: REQUEST_NOTE_MAX };
+}
+
+// ส่วนที่แอดมินเห็น (ใช้ตอนอัปโหลด / เปลี่ยน / ลบตัว 3D ของบัดดี้ตัวไหนก็ได้ รวมบัดดี้ของระบบ)
+export async function getAdminStage(db, buddyId) {
+  const row = await stageRow(db, buddyId);
   return {
-    model,
-    poses: { images: poseUrls(ids), ids, status: row?.poses_status || '', note: row?.poses_note || '' },
-    maxModelBytes: MAX_MODEL_BYTES,
-    partBytes: PART_BYTES,
-    maxPartBytes: MAX_PART_BYTES,
-    poseKeys: POSE_KEYS,
-    poseNames: POSE_NAMES,
+    request: requestView(row), model: await modelView(db, row),
+    maxModelBytes: MAX_MODEL_BYTES, partBytes: PART_BYTES, maxPartBytes: MAX_PART_BYTES,
   };
 }
 
 async function ensureRow(db, buddyId, ownerId) {
-  await db.prepare('INSERT OR IGNORE INTO buddy_stage (buddy_id, owner_id, updated_at) VALUES (?, ?, ?)').bind(buddyId, ownerId, now()).run();
+  await db.prepare('INSERT OR IGNORE INTO buddy_stage (buddy_id, owner_id, updated_at) VALUES (?, ?, ?)').bind(buddyId, ownerId || '', now()).run();
 }
 
-/* ---------- อัปโหลดไฟล์ VRM ทีละท่อน ---------- */
+/* ---------- คำขอของเจ้าของบัดดี้: ส่งรูปตัวละครให้แอดมินทำตัว 3D ---------- */
+
+export async function saveRequest(db, user, buddyId, body) {
+  const ids = (Array.isArray(body?.images) ? body.images : []).map(String);
+  if (!ids.length) throw httpError(400, 'ส่งรูปตัวละครอย่างน้อย 1 รูป');
+  if (ids.length > MAX_REQUEST_IMAGES) throw httpError(400, `ส่งรูปได้ไม่เกิน ${MAX_REQUEST_IMAGES} รูป`);
+  for (const id of ids) {
+    if (!IMG_RE.test(id)) throw httpError(400, 'รูปไม่ถูกต้อง');
+    const img = await db.prepare('SELECT owner_id FROM images WHERE id = ?').bind(id).first();
+    if (!img || img.owner_id !== user.id) throw httpError(400, 'ใช้ได้เฉพาะรูปที่คุณอัปโหลดเอง');
+  }
+  const note = String(body?.note || '').replace(/[<>]/g, '').trim().slice(0, REQUEST_NOTE_MAX);
+  await ensureRow(db, buddyId, user.id);
+  const row = await stageRow(db, buddyId);
+  // แอดมินกำลังทำอยู่: แก้รูปได้ แต่สถานะยังเป็นกำลังทำ
+  const status = row?.request_status === 'making' ? 'making' : 'waiting';
+  await db.prepare(`UPDATE buddy_stage SET request_images = ?, request_note = ?, request_status = ?, request_reply = '',
+                    requested_at = ?, updated_at = ? WHERE buddy_id = ?`)
+    .bind(JSON.stringify(ids), note, status, now(), now(), buddyId).run();
+  return getOwnerStage(db, buddyId);
+}
+
+export async function cancelRequest(db, buddyId) {
+  const row = await stageRow(db, buddyId);
+  if (row && ['waiting', 'making', 'rejected'].includes(row.request_status)) {
+    await db.prepare("UPDATE buddy_stage SET request_status = ?, request_reply = '', updated_at = ? WHERE buddy_id = ?")
+      .bind(row.model_id ? 'done' : '', now(), buddyId).run();
+  }
+  return getOwnerStage(db, buddyId);
+}
+
+/* ---------- แอดมิน: คิวคำขอ และอัปโหลดไฟล์ VRM ทีละท่อน ---------- */
+
+export async function listStageRequests(db) {
+  const { results } = await db
+    .prepare(`SELECT s.*, b.data AS buddy_data, u.username AS owner FROM buddy_stage s
+              LEFT JOIN buddies b ON b.id = s.buddy_id LEFT JOIN users u ON u.id = s.owner_id
+              WHERE s.request_status IN ('waiting', 'making') ORDER BY s.requested_at ASC LIMIT 50`)
+    .all();
+  return results.map((r) => {
+    let d = {};
+    try { d = JSON.parse(r.buddy_data || '{}'); } catch { /* ข้าม */ }
+    return {
+      buddyId: r.buddy_id,
+      name: d.name || r.buddy_id,
+      avatarUrl: imgUrl(d.avatar),
+      owner: r.owner || '',
+      hasModel: r.model_status === 'approved' && !!r.model_id,
+      ...requestView(r),
+    };
+  });
+}
+
+// action = 'making' (รับทำ) | 'reject' (ไม่รับทำ พร้อมเหตุผลให้เจ้าของเห็น)
+export async function setRequestStatus(db, buddyId, action, note) {
+  const row = await stageRow(db, buddyId);
+  if (!row || !['waiting', 'making'].includes(row.request_status)) throw httpError(404, 'ไม่พบคำขอนี้');
+  if (action === 'making') {
+    await db.prepare("UPDATE buddy_stage SET request_status = 'making', updated_at = ? WHERE buddy_id = ?").bind(now(), buddyId).run();
+  } else if (action === 'reject') {
+    const text = String(note || '').replace(/[<>]/g, '').trim().slice(0, 300);
+    await db.prepare("UPDATE buddy_stage SET request_status = 'rejected', request_reply = ?, updated_at = ? WHERE buddy_id = ?")
+      .bind(text, now(), buddyId).run();
+  } else {
+    throw httpError(400, 'ข้อมูลไม่ถูกต้อง');
+  }
+  return { ok: true };
+}
+
 // 1) เริ่ม: บอกขนาดไฟล์และจำนวนท่อน  2) ส่งทีละท่อน (ท่อนแรกต้องมีหัวไฟล์และข้อมูล JSON ครบ ใช้ตรวจว่าเป็น VRM)
-// 3) จบ: ตรวจว่าครบทุกท่อน แล้วเข้าคิวให้แอดมินตรวจ (ระหว่างรอ โหมดเหมือนฝันใช้แบบ 2D)
+// 3) จบ: ตรวจว่าครบทุกท่อน แล้วใช้ตัวนี้ทันที (แอดมินทำเอง ไม่ต้องตรวจซ้ำ) คำขอของเจ้าของเปลี่ยนเป็นเสร็จแล้ว
 const tooBig = () => httpError(413, `ไฟล์ใหญ่เกิน ${MAX_MODEL_BYTES / 1024 / 1024} MB ลองลดขนาดเท็กซ์เจอร์ตอนส่งออกจาก VRoid Studio`);
 
 export async function beginModelUpload(env, db, user, buddyId, body) {
@@ -227,8 +303,7 @@ export async function beginModelUpload(env, db, user, buddyId, body) {
   if (!(size > 0) || !Number.isInteger(parts) || parts < 1) throw httpError(400, 'ข้อมูลไฟล์ไม่ถูกต้อง');
   if (size > MAX_MODEL_BYTES) throw tooBig();
   if (parts > Math.ceil(MAX_MODEL_BYTES / PART_BYTES) + 1) throw httpError(400, 'แบ่งไฟล์ไม่ถูกต้อง');
-  let name = String(body?.name || '');
-  name = name.replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 80);
+  const name = String(body?.name || '').replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 80);
   // ล้างการอัปโหลดที่ค้างไว้ไม่จบของบัดดี้ตัวนี้
   const { results: stale } = await db.prepare('SELECT id FROM stage_models WHERE buddy_id = ? AND ready = 0').bind(buddyId).all();
   for (const r of stale) await dropModel(env, db, r.id);
@@ -261,104 +336,35 @@ export async function putModelPart(env, db, buddyId, uploadId, idx, request) {
   return { ok: true };
 }
 
-export async function finishModelUpload(env, db, user, buddyId, uploadId) {
+export async function finishModelUpload(env, db, buddyId, uploadId, ownerId) {
   const m = await uploadingRow(db, buddyId, uploadId);
   const sum = await db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM stage_model_parts WHERE model_id = ?').bind(m.id).first();
   if (sum.n !== m.parts || sum.bytes !== m.size) throw httpError(400, 'ไฟล์ส่งมาไม่ครบ ลองอัปโหลดใหม่อีกครั้ง');
   if (!m.meta) throw httpError(400, 'ไม่ใช่ไฟล์ VRM');
-  await ensureRow(db, buddyId, user.id);
+  await ensureRow(db, buddyId, ownerId);
   const old = await stageRow(db, buddyId);
   await db.batch([
     db.prepare('UPDATE stage_models SET ready = 1 WHERE id = ?').bind(m.id),
-    db.prepare(`UPDATE buddy_stage SET model_id = ?, model_status = 'pending', model_note = '', model_size = ?, model_name = ?,
-                model_meta = ?, updated_at = ? WHERE buddy_id = ?`).bind(m.id, m.size, m.name || '', m.meta, now(), buddyId),
+    db.prepare(`UPDATE buddy_stage SET model_id = ?, model_status = 'approved', model_note = '', model_size = ?, model_name = ?,
+                model_meta = ?, request_status = CASE WHEN request_status = '' THEN '' ELSE 'done' END, request_reply = '', updated_at = ? WHERE buddy_id = ?`)
+      .bind(m.id, m.size, m.name || '', m.meta, now(), buddyId),
   ]);
   if (old?.model_id && old.model_id !== m.id) await dropModel(env, db, old.model_id);
-  return getOwnerStage(db, buddyId);
+  return getAdminStage(db, buddyId);
 }
 
 export async function removeModel(env, db, buddyId) {
   const old = await stageRow(db, buddyId);
-  if (!old) return getOwnerStage(db, buddyId);
-  await db.prepare("UPDATE buddy_stage SET model_id = NULL, model_status = '', model_note = '', model_size = 0, model_name = '', model_meta = '{}', updated_at = ? WHERE buddy_id = ?")
+  if (!old) return getAdminStage(db, buddyId);
+  await db.prepare(`UPDATE buddy_stage SET model_id = NULL, model_status = '', model_note = '', model_size = 0, model_name = '', model_meta = '{}',
+                    request_status = CASE WHEN request_status = 'done' THEN '' ELSE request_status END, updated_at = ? WHERE buddy_id = ?`)
     .bind(now(), buddyId).run();
   await dropModel(env, db, old.model_id);
-  return getOwnerStage(db, buddyId);
-}
-
-// เจ้าของตั้งรูปท่าทาง 2D (รูปที่อัปโหลดไว้แล้ว ต้องเป็นรูปของตัวเอง) แล้วเข้าคิวตรวจ
-export async function savePoses(db, user, buddyId, poses) {
-  const picked = {};
-  for (const k of POSE_KEYS) {
-    const id = poses?.[k];
-    if (!id) continue;
-    if (!IMG_RE.test(id)) throw httpError(400, 'รูปไม่ถูกต้อง');
-    const img = await db.prepare('SELECT owner_id FROM images WHERE id = ?').bind(id).first();
-    if (!img || img.owner_id !== user.id) throw httpError(400, 'ใช้ได้เฉพาะรูปที่คุณอัปโหลดเอง');
-    picked[k] = id;
-  }
-  if (Object.keys(picked).length && !picked.normal) throw httpError(400, 'ต้องมีรูปท่าปกติอย่างน้อย 1 รูป');
-  await ensureRow(db, buddyId, user.id);
-  const empty = !Object.keys(picked).length;
-  await db.prepare('UPDATE buddy_stage SET poses = ?, poses_status = ?, poses_note = ?, updated_at = ? WHERE buddy_id = ?')
-    .bind(JSON.stringify(picked), empty ? '' : 'pending', '', now(), buddyId).run();
-  return getOwnerStage(db, buddyId);
+  return getAdminStage(db, buddyId);
 }
 
 export async function deleteStage(env, db, buddyId) {
   const { results } = await db.prepare('SELECT id FROM stage_models WHERE buddy_id = ?').bind(buddyId).all();
   for (const r of results) await dropModel(env, db, r.id);
   await db.prepare('DELETE FROM buddy_stage WHERE buddy_id = ?').bind(buddyId).run();
-}
-
-/* ---------- คิวตรวจของแอดมิน ---------- */
-
-export async function listPendingStages(db) {
-  const { results } = await db
-    .prepare(`SELECT s.*, b.data AS buddy_data, u.username AS owner, m.parts AS parts FROM buddy_stage s
-              JOIN buddies b ON b.id = s.buddy_id LEFT JOIN users u ON u.id = s.owner_id
-              LEFT JOIN stage_models m ON m.id = s.model_id AND m.ready = 1
-              WHERE s.model_status = 'pending' OR s.poses_status = 'pending' ORDER BY s.updated_at ASC LIMIT 50`)
-    .all();
-  return results.map((r) => {
-    let d = {};
-    try { d = JSON.parse(r.buddy_data); } catch { /* ข้าม */ }
-    let meta = {};
-    try { meta = JSON.parse(r.model_meta || '{}'); } catch { /* ข้าม */ }
-    return {
-      buddyId: r.buddy_id,
-      name: d.name || r.buddy_id,
-      avatarUrl: imgUrl(d.avatar),
-      owner: r.owner || '',
-      model: r.model_status === 'pending' && r.model_id && r.parts
-        ? { base: `/api/stage-models/${r.model_id}`, parts: r.parts, size: r.model_size, name: r.model_name, meta: { ...meta, whoText: whoCanUse(meta.who) } }
-        : null,
-      poses: r.poses_status === 'pending' ? poseUrls(parsePoses(r.poses)) : null,
-      poseNames: POSE_NAMES,
-      updatedAt: r.updated_at,
-    };
-  });
-}
-
-// part = 'model' | 'poses' · status = 'approved' | 'rejected'
-export async function reviewStage(env, db, buddyId, part, status, note) {
-  if (!['model', 'poses'].includes(part) || !['approved', 'rejected'].includes(status)) throw httpError(400, 'ข้อมูลไม่ถูกต้อง');
-  const row = await stageRow(db, buddyId);
-  if (!row) throw httpError(404, 'ไม่พบตัวละครที่รอตรวจ');
-  const text = String(note || '').replace(/[<>]/g, '').trim().slice(0, 300);
-  if (part === 'model') {
-    if (!row.model_id) throw httpError(400, 'ไม่มีโมเดลรอตรวจ');
-    if (status === 'rejected') {
-      // ไม่ผ่าน: ลบไฟล์ทิ้งเลยเพื่อประหยัดที่เก็บ เหลือแค่เหตุผลให้เจ้าของเห็น
-      await db.prepare("UPDATE buddy_stage SET model_id = NULL, model_status = 'rejected', model_note = ?, model_size = 0, updated_at = ? WHERE buddy_id = ?")
-        .bind(text, now(), buddyId).run();
-      await dropModel(env, db, row.model_id);
-    } else {
-      await db.prepare("UPDATE buddy_stage SET model_status = 'approved', model_note = '', updated_at = ? WHERE buddy_id = ?").bind(now(), buddyId).run();
-    }
-  } else {
-    await db.prepare('UPDATE buddy_stage SET poses_status = ?, poses_note = ?, updated_at = ? WHERE buddy_id = ?')
-      .bind(status, status === 'rejected' ? text : '', now(), buddyId).run();
-  }
-  return { ok: true };
 }

@@ -536,6 +536,8 @@ function openBuddy(id) {
   $('#bm-edit').dataset.id = b.id;
   $('#bm-stage').hidden = !(b.mine && b.userMade);
   $('#bm-stage').dataset.id = b.id;
+  $('#bm-stage-admin').hidden = !me?.isAdmin;
+  $('#bm-stage-admin').dataset.id = b.id;
   $('#bm-report').hidden = !b.userMade || b.mine;
   $('#bm-report').dataset.id = b.id;
   const prev = latestChatFor(b.id);
@@ -2491,7 +2493,7 @@ async function loadReports() {
   try {
     const { reports, reviews = [], pending = [], stages = [] } = await api('/api/admin/reports');
     renderPendingBuddies(pending);
-    renderPendingStages(stages);
+    renderStageRequests(stages);
     $('#review-reports-list').innerHTML = reviews.length
       ? reviews.map((r) => `<div class="report-row">
           @${esc(r.username)} ${stars(r.rating)} บน ${esc(r.buddyId)} · ${r.reportCount} รายงาน · ${r.status === 'hidden' ? 'ซ่อนอยู่' : 'แสดงอยู่'}
@@ -2518,10 +2520,9 @@ async function loadReports() {
 }
 
 /* ---------- โหมดเหมือนฝัน: เจอบัดดี้ในฉาก 3D / 2D ---------- */
-// ตัวละคร: โมเดล VRM ที่แอดมินตรวจแล้ว > รูปท่าทาง 2D ที่ตรวจแล้ว > รูปปกของบัดดี้ > ภาพเงา
+// ตัวละคร: ตัว 3D (VRM) ที่แอดมินทำให้ > รูปปกของบัดดี้ > ภาพเงา
 // ภาพ: ฉาก 3D ในเบราว์เซอร์ (โหลด three.js เฉพาะตอนเปิดโหมดนี้) หรือภาพนิ่งสำหรับเครื่องที่เปิด 3D ไม่ไหว
 const DREAM_PREF_KEY = 'dreamView';          // auto | 3d | still
-const DREAM_MOOD_POSE = { happy: 'happy', shy: 'shy', sulky: 'sulky', sad: 'sulky' };
 let dream = null;                             // { session, stage, view, mode, preview, busy }
 
 let webglOk = null;
@@ -2551,10 +2552,8 @@ function wantDream3d() {
   return canRun3d();
 }
 
-// รูปที่ใช้แทนตัวละคร (2D): รูปท่าทางตามอารมณ์ > รูปปก
-function dreamImage(buddy, stage, mood = 'normal') {
-  const poses = stage?.poses;
-  if (poses) return { url: poses[DREAM_MOOD_POSE[mood]] || poses.normal, cutout: true };
+// รูปที่ใช้แทนตัวละคร (2D) ตอนยังไม่มีตัว 3D: รูปปกของบัดดี้
+function dreamImage(buddy) {
   return buddy?.avatarUrl ? { url: buddy.avatarUrl, cutout: false } : null;
 }
 
@@ -2601,8 +2600,6 @@ function mountStill(activity, buddy, stage) {
     setMood(mood, action) {
       const el = host.querySelector('.still-char');
       if (!el) return;
-      const next = dreamImage(buddy, stage, mood);
-      if (next && el.tagName === 'IMG' && el.getAttribute('src') !== next.url) el.src = next.url;
       el.dataset.mood = mood;
       el.classList.remove('pop');
       void el.offsetWidth;
@@ -2629,7 +2626,7 @@ async function mountDreamView(activity, buddy, stage) {
     return mountStill(activity, buddy, stage);
   }
   const img = dreamImage(buddy, stage);
-  const base = { activity, poses: stage?.poses || null };
+  const base = { activity };
   const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
   const clearHost = () => { host.querySelectorAll('canvas').forEach((c) => c.remove()); };
   if (stage?.model) {
@@ -2821,10 +2818,10 @@ function toggleDreamView() {
 }
 
 // ดูตัวอย่างตัวละครในฉาก (เจ้าของบัดดี้ / แอดมินใช้ตรวจโมเดลที่รอตรวจ) ไม่เสียเหรียญ ไม่เรียก AI
-async function previewDream({ name, model = null, poses = null, avatarUrl = null, activity = 'walk' }) {
+async function previewDream({ name, model = null, avatarUrl = null, activity = 'walk' }) {
   openDreamShell(`${ic('eye')}ตัวอย่าง: ${esc(name)}`);
   const buddy = { name, avatarUrl, emoji: '' };
-  const stage = { model, poses };
+  const stage = { model };
   dream = { buddy, stage, preview: true, activity, session: null };
   const my = dream;
   const moods = [['normal', 'ปกติ', 'idle'], ['happy', 'ยิ้ม', 'wave'], ['shy', 'เขิน', 'idle'], ['sulky', 'งอน', 'lookaway'], ['sad', 'เศร้า', 'idle'], ['surprised', 'ตกใจ', 'nod']];
@@ -2850,10 +2847,15 @@ function previewScene(activity) {
   });
 }
 
-/* ---------- ตัวละครโหมดเหมือนฝันของบัดดี้ที่ฉันปั้น ---------- */
-let stageEdit = null;   // { buddy, stage, poses: {key: {image, url}} }
-const STAGE_STATUS = { pending: ['clock', 'รอแอดมินตรวจ'], approved: ['check', 'ผ่านการตรวจแล้ว'], rejected: ['x-circle', 'ไม่ผ่านการตรวจ'] };
-const stageBadge = (st) => (STAGE_STATUS[st] ? `<span class="badge st-${st}">${ic(STAGE_STATUS[st][0])}${STAGE_STATUS[st][1]}</span>` : '');
+/* ---------- ส่งรูปตัวละครให้แอดมินทำตัว 3D (เจ้าของบัดดี้) ---------- */
+let stageEdit = null;   // { buddy, stage, images: [{id, url}], note }
+const REQ_STATUS = {
+  waiting: ['clock', 'รอแอดมินรับทำ', 'pending'],
+  making: ['pen', 'แอดมินกำลังทำตัว 3D', 'pending'],
+  done: ['check', 'ทำตัว 3D เสร็จแล้ว', 'approved'],
+  rejected: ['x-circle', 'แอดมินไม่รับทำ', 'rejected'],
+};
+const reqBadge = (st) => (REQ_STATUS[st] ? `<span class="badge st-${REQ_STATUS[st][2]}">${ic(REQ_STATUS[st][0])}${REQ_STATUS[st][1]}</span>` : '');
 const mb = (n) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 async function openStageEditor(id) {
@@ -2861,7 +2863,7 @@ async function openStageEditor(id) {
   if (!b) return;
   try {
     const { stage } = await api(`/api/lab/buddies/${id}/stage`);
-    stageEdit = { buddy: b, stage, poses: Object.fromEntries(Object.entries(stage.poses.ids).map(([k, img]) => [k, { image: img, url: stage.poses.images[k] }])) };
+    stageEdit = { buddy: b, stage, images: stage.request.images.slice(), note: stage.request.note };
   } catch (e) {
     return toast(e.message);
   }
@@ -2870,49 +2872,144 @@ async function openStageEditor(id) {
 }
 
 function renderStageEditor() {
-  const { buddy: b, stage: st, poses } = stageEdit;
+  const { buddy: b, stage: st, images } = stageEdit;
+  const r = st.request;
+  const sent = ['waiting', 'making'].includes(r.status);
+  openInfoSheet(`${ic('spark')}ตัว 3D ของ ${esc(b.name)}`, `
+    <p class="hint">อยากให้ ${esc(b.name)} เดินในฉาก 3D ของโหมดเหมือนฝัน ส่งรูปตัวละครให้แอดมินก่อน แอดมินจะปั้นตัว 3D ให้ทีละตัว
+      ทำเสร็จแล้วบัดดี้จะได้ติ๊กถูกสีฟ้า ระหว่างรอ โหมดเหมือนฝันใช้รูปปกของบัดดี้แทน</p>
+    ${r.status ? `<p>${reqBadge(r.status)}</p>` : ''}
+    ${r.status === 'rejected' && r.reply ? `<p class="hint" style="color:var(--bad)">${esc(r.reply)}</p>` : ''}
+    ${st.model ? `<div class="stage-file"><span>${vBadge({ verified3d: true }, true)} ${esc(b.name)} มีตัว 3D แล้ว</span>
+        <button class="btn btn-ghost" type="button" data-stage-preview>${ic('eye')}ดูตัวอย่าง</button></div>
+      <p class="hint">อยากให้แก้หน้าตา ส่งรูปใหม่ได้ แอดมินจะทำให้ใหม่</p>` : ''}
+    <div class="field-label">${ic('image')}รูปตัวละคร (${images.length}/${st.maxImages})</div>
+    <p class="hint">รูปที่บอกว่าอยากให้ ${esc(b.name)} หน้าตาแบบไหน เช่น หน้าตรง เต็มตัว ด้านข้าง ชุดที่ใส่ ยิ่งชัดยิ่งทำได้ใกล้เคียง</p>
+    <div class="pose-grid">${images.map((img, i) => `
+      <div class="pose-slot"><a class="pose-pick" href="${esc(img.url)}" target="_blank" rel="noopener"><img src="${esc(img.url)}" alt="รูปที่ ${i + 1}"></a>
+        <button class="link danger-text" type="button" data-req-remove="${i}">เอาออก</button></div>`).join('')}
+      ${images.length < st.maxImages ? `<div class="pose-slot"><label class="pose-pick"><span>${ic('plus')}</span>
+        <input type="file" accept="image/*" multiple id="req-file" hidden></label><small>เพิ่มรูป</small></div>` : ''}
+    </div>
+    <div class="field-label" style="margin-top:12px">${ic('pen')}บอกแอดมินเพิ่ม (ไม่บังคับ)</div>
+    <textarea class="input" id="req-note" rows="3" maxlength="${st.noteMax}" placeholder="เช่น ผมสีดำยาวประบ่า ตาสีเทา ใส่เสื้อเชิ้ตขาว สูงกว่าผู้เล่นนิดหน่อย">${esc(stageEdit.note || '')}</textarea>
+    <label class="check-row"><input type="checkbox" id="req-own"> รูปเหล่านี้เป็นตัวละครที่ฉันสร้างหรือมีสิทธิ์ใช้ ไม่ใช่รูปคนจริง และตัวละครเป็นผู้ใหญ่</label>
+    <div class="row-btns">
+      <button class="btn btn-primary" type="button" data-req-send>${ic('send')}${sent ? 'อัปเดตรูปที่ส่งไว้' : 'ส่งรูปให้แอดมิน'}</button>
+      ${sent ? '<button class="btn btn-ghost danger-text" type="button" data-req-cancel>ยกเลิกคำขอ</button>' : ''}
+    </div>`);
+  $('#req-file')?.addEventListener('change', (e) => { const files = [...e.target.files]; e.target.value = ''; addRequestImages(files); });
+  $('#req-note').addEventListener('input', (e) => { stageEdit.note = e.target.value; });
+}
+
+async function addRequestImages(files) {
+  for (const file of files) {
+    if (stageEdit.images.length >= stageEdit.stage.maxImages) { toast(`ส่งรูปได้ไม่เกิน ${stageEdit.stage.maxImages} รูป`); break; }
+    try {
+      const up = await uploadImage(file, 1024);
+      if (up) stageEdit.images.push({ id: up.image, url: up.url });
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+  renderStageEditor();
+}
+
+async function sendStageRequest() {
+  if (!stageEdit.images.length) return toast('เพิ่มรูปตัวละครอย่างน้อย 1 รูป');
+  if (!$('#req-own').checked) return toast('ติ๊กยืนยันก่อนว่ามีสิทธิ์ใช้รูปเหล่านี้');
+  try {
+    const { stage } = await api(`/api/lab/buddies/${stageEdit.buddy.id}/stage/request`, {
+      method: 'PUT', body: { images: stageEdit.images.map((x) => x.id), note: $('#req-note').value },
+    });
+    stageEdit.stage = stage;
+    toast('ส่งรูปให้แอดมินแล้ว ทำเสร็จเมื่อไร บัดดี้จะได้ติ๊กฟ้า');
+    renderStageEditor();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function cancelStageRequest() {
+  if (!confirm('ยกเลิกคำขอทำตัว 3D?')) return;
+  try {
+    stageEdit.stage = (await api(`/api/lab/buddies/${stageEdit.buddy.id}/stage/request`, { method: 'DELETE' })).stage;
+    renderStageEditor();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ---------- แอดมิน: คำขอทำตัว 3D และอัปโหลดไฟล์ VRM ---------- */
+let stageRequests = [];
+let adminStage = null;   // { id, name, avatarUrl, stage }
+
+function renderStageRequests(list) {
+  stageRequests = list;
+  $('#stage-count').textContent = list.length ? `(${list.length})` : '';
+  $('#stage-list').innerHTML = list.length
+    ? list.map((r) => `<div class="report-row pend-row">
+        <div class="pend-head">${r.avatarUrl ? `<img src="${esc(r.avatarUrl)}" alt="">` : ''}
+          <span><b>${esc(r.name)}</b> โดย @${esc(r.owner || '?')}<br><small class="muted">${reqBadge(r.status)} ${r.hasModel ? '· มีตัว 3D อยู่แล้ว (ขอทำใหม่)' : ''} · ส่งเมื่อ ${timeAgo(r.requestedAt)}</small></span></div>
+        <div class="pend-gallery">${r.images.map((img) => `<a href="${esc(img.url)}" target="_blank" rel="noopener"><img src="${esc(img.url)}" alt=""></a>`).join('')}</div>
+        ${r.note ? `<div class="pend-field"><b>เจ้าของบอกไว้</b><p>${esc(r.note)}</p></div>` : ''}
+        <div class="row-btns">
+          ${r.status === 'waiting' ? `<button class="btn btn-ghost" type="button" data-req-making="${esc(r.buddyId)}">${ic('pen')}รับทำ</button>` : ''}
+          <button class="btn btn-primary" type="button" data-admin-stage="${esc(r.buddyId)}">${ic('image')}อัปโหลดตัว 3D</button>
+          <button class="btn btn-ghost danger-text" type="button" data-req-reject="${esc(r.buddyId)}">ไม่รับทำ</button>
+        </div></div>`).join('')
+    : '<p class="muted" style="margin:0">ไม่มีคำขอรอทำ</p>';
+}
+
+async function setStageRequest(id, action) {
+  let note = '';
+  if (action === 'reject') {
+    note = prompt('เหตุผลที่ไม่รับทำ (เจ้าของบัดดี้จะเห็นข้อความนี้)', 'รูปไม่ชัด ขอรูปหน้าตรงและเต็มตัว');
+    if (note === null) return;
+  }
+  try {
+    await api(`/api/admin/stage/${id}/request`, { method: 'POST', body: { action, note } });
+    toast(action === 'making' ? 'รับทำแล้ว เจ้าของจะเห็นว่าแอดมินกำลังทำ' : 'แจ้งเจ้าของแล้ว');
+    loadReports();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function openAdminStage(id, name, avatarUrl) {
+  try {
+    const { stage } = await api(`/api/admin/stage/${encodeURIComponent(id)}`);
+    adminStage = { id, name, avatarUrl, stage };
+  } catch (e) {
+    return toast(e.message);
+  }
+  closeModal();
+  renderAdminStage();
+}
+
+function renderAdminStage() {
+  const { name, stage: st } = adminStage;
   const m = st.model;
   const meta = m?.meta || {};
-  openInfoSheet(`${ic('spark')}ตัวละครโหมดเหมือนฝัน · ${esc(b.name)}`, `
-    <p class="hint">ผู้เล่นจะได้เจอ ${esc(b.name)} ในฉาก ทุกไฟล์ต้องให้แอดมินตรวจก่อนถึงจะใช้ได้ · ระหว่างรอตรวจ โหมดเหมือนฝันใช้รูปปกแทน</p>
-    <div class="field-label">${ic('user')}ตัวละคร 3D (ไฟล์ .vrm) ${m ? stageBadge(m.status) : ''}</div>
-    ${m?.status === 'rejected' && m.note ? `<p class="hint" style="color:var(--bad)">${esc(m.note)}</p>` : ''}
-    ${m?.base ? `<div class="stage-file">
-        <span>${ic('doc')}${esc(m.name || 'โมเดล.vrm')} · ${mb(m.size)}${meta.title ? ` · ${esc(meta.title)}` : ''}${meta.version ? ` · VRM ${esc(meta.version)}` : ''}</span>
+  openInfoSheet(`${ic('spark')}ตัว 3D ของ ${esc(name)} (แอดมิน)`, `
+    ${st.request.images.length ? `<div class="field-label">${ic('image')}รูปที่เจ้าของส่งมา ${reqBadge(st.request.status)}</div>
+      <div class="pend-gallery">${st.request.images.map((img) => `<a href="${esc(img.url)}" target="_blank" rel="noopener"><img src="${esc(img.url)}" alt=""></a>`).join('')}</div>
+      ${st.request.note ? `<p class="hint">${esc(st.request.note)}</p>` : ''}` : ''}
+    <div class="field-label" style="margin-top:12px">${ic('user')}ตัว 3D ที่ใช้อยู่</div>
+    ${m ? `<div class="stage-file"><span>${ic('doc')}${esc(m.name || 'โมเดล.vrm')} · ${mb(m.size)}${meta.version ? ` · VRM ${esc(meta.version)}` : ''}${meta.title ? ` · ${esc(meta.title)}` : ''}</span>
         <div class="row-btns">
-          <button class="btn btn-ghost" type="button" data-stage-preview>${ic('eye')}ดูตัวอย่าง</button>
-          <button class="btn btn-ghost danger-text" type="button" data-stage-del-model>${ic('trash')}ลบ</button>
-        </div></div>` : ''}
-    <p class="hint">ปั้นตัวละครฟรีด้วยโปรแกรม VRoid Studio แล้วกด ส่งออก (Export) เป็น VRM · ตั้งขนาดเท็กซ์เจอร์ 1024 จะได้ไฟล์ไม่เกิน ${mb(st.maxModelBytes)} และโหลดเร็วบนมือถือ บัดดี้ที่ตัวละคร 3D ผ่านการตรวจจะได้ติ๊กถูกสีฟ้า</p>
-    <label class="check-row"><input type="checkbox" id="stage-own"> โมเดลนี้ฉันปั้นเอง หรือได้รับอนุญาตจากเจ้าของให้ใช้ได้ และตัวละครเป็นผู้ใหญ่ ไม่โป๊</label>
-    <label class="btn btn-primary block" id="stage-model-label">${ic('image')}${m?.base ? 'เปลี่ยนไฟล์ VRM' : 'เลือกไฟล์ VRM'}<input type="file" id="stage-model-file" accept=".vrm" hidden></label>
-
-    <div class="field-label" style="margin-top:16px">${ic('image')}รูปท่าทาง 2D (ไม่บังคับ) ${stageBadge(st.poses.status)}</div>
-    ${st.poses.status === 'rejected' && st.poses.note ? `<p class="hint" style="color:var(--bad)">${esc(st.poses.note)}</p>` : ''}
-    <p class="hint">ใช้ตอนยังไม่มีตัวละคร 3D หรือเครื่องผู้เล่นเปิด 3D ไม่ไหว · รูปตัวละครเต็มตัวหรือครึ่งตัว พื้นหลังใส (PNG/WebP) ท่าปกติต้องมี ท่าอื่นใส่หรือไม่ใส่ก็ได้</p>
-    <div class="pose-grid">${st.poseKeys.map((k) => `
-      <div class="pose-slot">
-        <label class="pose-pick">${poses[k]?.url ? `<img src="${esc(poses[k].url)}" alt="">` : `<span>${ic('plus')}</span>`}
-          <input type="file" accept="image/png,image/webp" data-pose-file="${k}" hidden></label>
-        <small>${esc(st.poseNames[k])}${k === 'normal' ? ' *' : ''}</small>
-        ${poses[k] ? `<button class="link danger-text" type="button" data-pose-clear="${k}">เอาออก</button>` : ''}
-      </div>`).join('')}</div>
-    <div class="row-btns" style="margin-top:8px">
-      <button class="btn btn-primary" type="button" data-stage-save-poses>${ic('save')}ส่งรูปท่าทางให้แอดมินตรวจ</button>
-      ${Object.keys(poses).length ? `<button class="btn btn-ghost" type="button" data-stage-preview-2d>${ic('eye')}ดูตัวอย่าง 2D</button>` : ''}
-    </div>`);
-  $('#stage-model-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadStageModel(f); });
-  $('#info-body').querySelectorAll('[data-pose-file]').forEach((inp) => inp.addEventListener('change', (e) => {
-    const f = e.target.files[0];
-    e.target.value = '';
-    if (f) setPose(inp.dataset.poseFile, f);
-  }));
+          <button class="btn btn-ghost" type="button" data-admin-preview>${ic('eye')}ดูตัวอย่าง</button>
+          <button class="btn btn-ghost danger-text" type="button" data-admin-del-model>${ic('trash')}ลบ</button>
+        </div></div>` : '<p class="hint">ยังไม่มี</p>'}
+    <p class="hint">ปั้นด้วย VRoid Studio ตามรูปที่เจ้าของส่งมา แล้ว Export เป็น VRM (ตั้งเท็กซ์เจอร์ 1024 ไฟล์ไม่เกิน ${mb(st.maxModelBytes)})
+      อัปโหลดแล้วใช้ได้ทันที บัดดี้ได้ติ๊กฟ้า และคำขอของเจ้าของเปลี่ยนเป็นทำเสร็จแล้ว</p>
+    <label class="btn btn-primary block" id="admin-model-label">${ic('image')}${m ? 'อัปโหลดไฟล์ VRM ใหม่แทนตัวเดิม' : 'อัปโหลดไฟล์ VRM'}<input type="file" id="admin-model-file" accept=".vrm" hidden></label>`);
+  $('#admin-model-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadAdminModel(f); });
 }
 
 // ส่งไฟล์ VRM เป็นท่อน: ท่อนแรกต้องมีหัวไฟล์และข้อมูล JSON ของ VRM ครบ (เซิร์ฟเวอร์ใช้ตรวจว่าเป็น VRM)
-async function uploadStageModel(file) {
-  const st = stageEdit.stage;
-  if (!$('#stage-own').checked) return toast('ติ๊กยืนยันก่อนว่าคุณมีสิทธิ์ใช้โมเดลนี้');
+async function uploadAdminModel(file) {
+  const st = adminStage.stage;
   if (!/\.vrm$/i.test(file.name)) return toast('เลือกได้เฉพาะไฟล์ .vrm');
   if (file.size > st.maxModelBytes) return toast(`ไฟล์ใหญ่เกิน ${mb(st.maxModelBytes)} ลองลดขนาดเท็กซ์เจอร์ตอนส่งออกจาก VRoid Studio`);
   const head = new DataView(await file.slice(0, 20).arrayBuffer());
@@ -2921,13 +3018,13 @@ async function uploadStageModel(file) {
   if (first > st.maxPartBytes) return toast('ไฟล์นี้มีข้อมูลโครงสร้างใหญ่เกินไป ลองส่งออกจาก VRoid Studio ใหม่');
   const cuts = [[0, Math.min(first, file.size)]];
   for (let at = cuts[0][1]; at < file.size; at += st.partBytes) cuts.push([at, Math.min(at + st.partBytes, file.size)]);
-  const label = $('#stage-model-label');
+  const label = $('#admin-model-label');
   label.classList.add('busy');
-  const base = `/api/lab/buddies/${stageEdit.buddy.id}/stage/model`;
+  const base = `/api/admin/stage/${encodeURIComponent(adminStage.id)}/model`;
   try {
     const { uploadId } = await api(base, { method: 'POST', body: { size: file.size, parts: cuts.length, name: file.name } });
     for (const [i, [a, b]] of cuts.entries()) {
-      toast(`กำลังอัปโหลดตัวละคร 3D… ${Math.round((i / cuts.length) * 100)}%`);
+      toast(`กำลังอัปโหลดตัว 3D… ${Math.round((i / cuts.length) * 100)}%`);
       let res;
       for (let attempt = 0; attempt < 3; attempt++) {
         res = await fetch(`${base}/${uploadId}/${i}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file.slice(a, b), credentials: 'same-origin' }).catch(() => null);
@@ -2936,114 +3033,23 @@ async function uploadStageModel(file) {
       }
       if (!res?.ok) throw new Error((await res?.json().catch(() => ({})))?.error || 'อัปโหลดไม่สำเร็จ ลองใหม่อีกครั้ง');
     }
-    stageEdit.stage = (await api(`${base}/${uploadId}/done`, { method: 'POST', body: {} })).stage;
-    toast('ส่งตัวละคร 3D แล้ว รอแอดมินตรวจ');
-    renderStageEditor();
+    adminStage.stage = (await api(`${base}/${uploadId}/done`, { method: 'POST', body: {} })).stage;
+    modelCache.clear();
+    toast(`${adminStage.name} มีตัว 3D แล้ว ได้ติ๊กฟ้า`);
+    renderAdminStage();
+    refreshBuddies();
   } catch (e) {
     toast(e.message);
     label.classList.remove('busy');
   }
 }
 
-async function deleteStageModel() {
-  if (!confirm('ลบตัวละคร 3D ของบัดดี้ตัวนี้? (ติ๊กฟ้าจะหายด้วย)')) return;
+async function deleteAdminModel() {
+  if (!confirm(`ลบตัว 3D ของ ${adminStage.name}? (ติ๊กฟ้าจะหายด้วย)`)) return;
   try {
-    stageEdit.stage = (await api(`/api/lab/buddies/${stageEdit.buddy.id}/stage/model`, { method: 'DELETE' })).stage;
-    renderStageEditor();
+    adminStage.stage = (await api(`/api/admin/stage/${encodeURIComponent(adminStage.id)}/model`, { method: 'DELETE' })).stage;
+    renderAdminStage();
     refreshBuddies();
-  } catch (e) {
-    toast(e.message);
-  }
-}
-
-// รูปท่าทาง: เก็บพื้นหลังใสไว้ (WebP หรือ PNG) ย่อจนไม่เกิน 380 KB
-async function poseDataUrl(file) {
-  const bmp = await createImageBitmap(file);
-  let side = 1024;
-  for (let i = 0; i < 6; i++) {
-    const s = Math.min(1, side / Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(bmp.width * s);
-    c.height = Math.round(bmp.height * s);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    for (const q of [0.9, 0.8, 0.65]) {
-      let url = c.toDataURL('image/webp', q);
-      if (!url.startsWith('data:image/webp')) url = c.toDataURL('image/png');
-      if (url.length * 0.75 < 380 * 1024) return url;
-      if (url.startsWith('data:image/png')) break;
-    }
-    side = Math.round(side * 0.8);
-  }
-  throw new Error('รูปใหญ่เกินไป ลองใช้รูปที่เล็กลง');
-}
-
-async function setPose(key, file) {
-  if (!/^image\/(png|webp)$/.test(file.type)) return toast('ใช้รูป PNG หรือ WebP ที่พื้นหลังใส');
-  try {
-    toast('กำลังอัปโหลดรูป…');
-    const { id, url } = await api('/api/images', { method: 'POST', body: { dataUrl: await poseDataUrl(file) } });
-    stageEdit.poses[key] = { image: id, url };
-    renderStageEditor();
-  } catch (e) {
-    toast(e.message);
-  }
-}
-
-async function saveStagePoses() {
-  const poses = Object.fromEntries(Object.entries(stageEdit.poses).map(([k, v]) => [k, v.image]));
-  if (Object.keys(poses).length && !poses.normal) return toast('ใส่รูปท่าปกติก่อน');
-  try {
-    stageEdit.stage = (await api(`/api/lab/buddies/${stageEdit.buddy.id}/stage/poses`, { method: 'PUT', body: { poses } })).stage;
-    toast(Object.keys(poses).length ? 'ส่งรูปท่าทางแล้ว รอแอดมินตรวจ' : 'เอารูปท่าทางออกแล้ว');
-    renderStageEditor();
-  } catch (e) {
-    toast(e.message);
-  }
-}
-
-/* ---------- คิวตรวจตัวละครโหมดเหมือนฝัน (แอดมิน) ---------- */
-let pendingStages = [];
-function renderPendingStages(list) {
-  pendingStages = list;
-  $('#stage-count').textContent = list.length ? `(${list.length})` : '';
-  $('#stage-list').innerHTML = list.length
-    ? list.map((s) => {
-      const m = s.model;
-      const meta = m?.meta || {};
-      return `<div class="report-row pend-row">
-        <div class="pend-head">${s.avatarUrl ? `<img src="${esc(s.avatarUrl)}" alt="">` : ''}<span><b>${esc(s.name)}</b> โดย @${esc(s.owner || '?')}</span></div>
-        ${m ? `<div class="pend-field"><b>ตัวละคร 3D</b><p>${esc(m.name || 'ไฟล์ VRM')} · ${mb(m.size)} · VRM ${esc(meta.version || '?')}<br>
-            ชื่อในไฟล์: ${esc(meta.title || '-')} · ผู้ทำ: ${esc(meta.author || '-')}<br>
-            ใครใช้ได้: ${esc(meta.whoText || '-')} · ใช้ในเชิงทางเพศ: ${esc(meta.sexual || '-')} · การค้า: ${esc(meta.commercial || '-')}
-            ${meta.license ? `<br>สัญญาอนุญาต: ${esc(meta.license)}` : ''}</p></div>
-          <div class="row-btns">
-            <button class="btn btn-ghost" type="button" data-stage-adm-preview="${s.buddyId}">${ic('eye')}ดูตัวอย่าง 3D</button>
-            <button class="btn btn-primary" type="button" data-stage-review="${s.buddyId}" data-part="model" data-st="approved">ผ่าน (ได้ติ๊กฟ้า)</button>
-            <button class="btn btn-ghost danger-text" type="button" data-stage-review="${s.buddyId}" data-part="model" data-st="rejected">ไม่ผ่าน (ลบไฟล์)</button>
-          </div>` : ''}
-        ${s.poses ? `<div class="pend-field"><b>รูปท่าทาง 2D</b></div>
-          <div class="pend-gallery">${Object.entries(s.poses).map(([k, url]) => `<figure><img src="${esc(url)}" alt=""><figcaption>${esc(s.poseNames[k] || k)}</figcaption></figure>`).join('')}</div>
-          <div class="row-btns">
-            <button class="btn btn-primary" type="button" data-stage-review="${s.buddyId}" data-part="poses" data-st="approved">รูปท่าทางผ่าน</button>
-            <button class="btn btn-ghost danger-text" type="button" data-stage-review="${s.buddyId}" data-part="poses" data-st="rejected">ไม่ผ่าน</button>
-          </div>` : ''}
-      </div>`;
-    }).join('')
-    : '<p class="muted" style="margin:0">ไม่มีตัวละครรอตรวจ</p>';
-}
-
-async function reviewStageItem(btn) {
-  const { stageReview: id, part, st } = btn.dataset;
-  let note = '';
-  if (st === 'rejected') {
-    note = prompt('เหตุผลที่ไม่ผ่าน (เจ้าของบัดดี้จะเห็นข้อความนี้)', part === 'model' ? 'สิทธิ์การใช้โมเดลไม่ชัดเจน' : '');
-    if (note === null) return;
-  } else if (!confirm(part === 'model' ? 'ให้ตัวละคร 3D ผ่าน? บัดดี้จะได้ติ๊กถูกสีฟ้า และผู้เล่นทุกคนเห็นโมเดลนี้' : 'ให้รูปท่าทางผ่าน?')) return;
-  try {
-    await api(`/api/admin/stage/${id}`, { method: 'POST', body: { part, status: st, note } });
-    toast('บันทึกผลตรวจแล้ว');
-    loadReports();
-    if (part === 'model') refreshBuddies();
   } catch (e) {
     toast(e.message);
   }
@@ -3068,25 +3074,32 @@ function bindDream() {
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#dream').hidden) closeDream(); });
   $('#bm-stage').addEventListener('click', (e) => openStageEditor(e.currentTarget.dataset.id));
+  $('#bm-stage-admin').addEventListener('click', (e) => {
+    const b = buddies.find((x) => x.id === e.currentTarget.dataset.id);
+    if (b) openAdminStage(b.id, b.name, b.avatarUrl);
+  });
   $('#info-body').addEventListener('click', (e) => {
     const t = e.target.closest('button');
-    if (!t || !stageEdit) return;
-    if (t.dataset.stagePreview !== undefined) {
-      previewDream({ name: stageEdit.buddy.name, model: stageEdit.stage.model?.base ? stageEdit.stage.model : null, avatarUrl: stageEdit.buddy.avatarUrl });
-    } else if (t.dataset.stagePreview2d !== undefined) {
-      const poses = Object.fromEntries(Object.entries(stageEdit.poses).map(([k, v]) => [k, v.url]));
-      previewDream({ name: stageEdit.buddy.name, poses, avatarUrl: stageEdit.buddy.avatarUrl });
-    } else if (t.dataset.stageDelModel !== undefined) deleteStageModel();
-    else if (t.dataset.poseClear) { delete stageEdit.poses[t.dataset.poseClear]; renderStageEditor(); }
-    else if (t.dataset.stageSavePoses !== undefined) saveStagePoses();
+    if (!t) return;
+    if (stageEdit) {
+      if (t.dataset.stagePreview !== undefined) previewDream({ name: stageEdit.buddy.name, model: stageEdit.stage.model, avatarUrl: stageEdit.buddy.avatarUrl });
+      else if (t.dataset.reqRemove !== undefined) { stageEdit.images.splice(Number(t.dataset.reqRemove), 1); renderStageEditor(); }
+      else if (t.dataset.reqSend !== undefined) sendStageRequest();
+      else if (t.dataset.reqCancel !== undefined) cancelStageRequest();
+    }
+    if (adminStage) {
+      if (t.dataset.adminPreview !== undefined) previewDream({ name: adminStage.name, model: adminStage.stage.model, avatarUrl: adminStage.avatarUrl });
+      else if (t.dataset.adminDelModel !== undefined) deleteAdminModel();
+    }
   });
   $('#stage-list').addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
-    if (t.dataset.stageReview) reviewStageItem(t);
-    else if (t.dataset.stageAdmPreview) {
-      const s = pendingStages.find((x) => x.buddyId === t.dataset.stageAdmPreview);
-      if (s?.model) previewDream({ name: s.name, model: s.model, avatarUrl: s.avatarUrl });
+    if (t.dataset.reqMaking) setStageRequest(t.dataset.reqMaking, 'making');
+    else if (t.dataset.reqReject) setStageRequest(t.dataset.reqReject, 'reject');
+    else if (t.dataset.adminStage) {
+      const r = stageRequests.find((x) => x.buddyId === t.dataset.adminStage);
+      if (r) openAdminStage(r.buddyId, r.name, r.avatarUrl);
     }
   });
 }

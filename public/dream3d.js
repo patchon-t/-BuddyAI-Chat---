@@ -1,6 +1,6 @@
 // ฉาก 3D ของ "โหมดเหมือนฝัน" (โหลดเฉพาะตอนเปิดโหมดนี้ หน้าอื่นไม่ต้องโหลด three.js)
 // - มีโมเดล VRM ที่แอดมินตรวจแล้ว: บัดดี้ยืนในฉาก หายใจ กะพริบตา มองผู้เล่น ขยับปากตอนพูด เปลี่ยนสีหน้าตามอารมณ์
-// - ไม่มีโมเดล: ใช้รูปท่าทาง 2D (หรือรูปปก) ตั้งเป็นภาพในฉากแทน
+// - ยังไม่มีโมเดล: ใช้รูปปกของบัดดี้ตั้งเป็นภาพในฉากแทน
 // ฉากทำจากรูปทรงง่ายๆ ไม่มีเงา ไม่มีไฟจุดหลายดวง เพื่อให้มือถือรุ่นเก่ายังลื่น
 import { THREE, GLTFLoader, VRMLoaderPlugin, VRMUtils } from './vendor/three-vrm.js';
 
@@ -314,7 +314,7 @@ const FACES = ['happy', 'angry', 'sad', 'relaxed', 'surprised'];
 const lerp = (a, b, k) => a + (b - a) * k;
 
 /* ---------- สร้างฉาก ---------- */
-// opts: { activity, modelBuffer (ไฟล์ VRM ที่โหลดมาแล้ว), imageUrl, cutout, poses }
+// opts: { activity, modelBuffer (ไฟล์ VRM ที่โหลดมาแล้ว), imageUrl, cutout (รูปพื้นหลังใส) }
 export async function createDreamStage(host, opts) {
   const conf = SCENES[opts.activity] || SCENES.walk;
   const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -499,25 +499,11 @@ export async function createDreamStage(host, opts) {
   return {
     kind: vrm ? '3d' : 'card',
     // เปลี่ยนอารมณ์ ท่าทาง และขยับปากตามความยาวของคำพูด
-    async setMood(mood, action, sayLength = 0) {
+    setMood(mood, action, sayLength = 0) {
       state.mood = MOOD_FACE[mood] ? mood : 'normal';
       state.action = action || 'idle';
       state.actionT = 0;
       state.talkUntil = t + Math.min(6, 0.6 + sayLength * 0.06);
-      if (card && opts.poses) {
-        const key = { happy: 'happy', shy: 'shy', sulky: 'sulky', sad: 'sulky' }[state.mood] || 'normal';
-        const url = opts.poses[key] || opts.poses.normal;
-        if (url && url !== state.poseUrl) {
-          state.poseUrl = url;
-          try {
-            const { tex } = await cardTexture(url, true);
-            const old = card.material.map;
-            card.material.map = tex;
-            card.material.needsUpdate = true;
-            old?.dispose();
-          } catch { /* ใช้รูปเดิมต่อ */ }
-        }
-      }
     },
     dispose() {
       stopped = true;

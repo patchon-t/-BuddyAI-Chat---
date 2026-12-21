@@ -5,8 +5,8 @@ import {
   listPendingBuddies, discardDraft, loadBuddyRow, MAX_SIDE_CHARACTERS, ownRow,
 } from './lab.js';
 import {
-  beginModelUpload, deleteStage, finishModelUpload, getOwnerStage, getPublicStage, listPendingStages, putModelPart, removeModel, reviewStage, savePoses,
-  serveModelPart, verified3dIds,
+  beginModelUpload, cancelRequest, deleteStage, finishModelUpload, getAdminStage, getOwnerStage, getPublicStage, listStageRequests, putModelPart,
+  removeModel, saveRequest, serveModelPart, setRequestStatus, verified3dIds,
 } from './stage.js';
 import { loadCore, refreshCore } from './character.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, continueNote, REGEN_STYLES } from './prompt.js';
@@ -325,17 +325,14 @@ async function handleApi(request, env, url, ctx) {
     }
   }
   // ตัวละครโหมดเหมือนฝันของบัดดี้ที่ฉันปั้น: โมเดล 3D (VRM) และรูปท่าทาง 2D
-  // อัปโหลดไฟล์ VRM เป็นท่อน: POST .../model (เริ่ม) → PUT .../model/:upload/:ลำดับท่อน → POST .../model/:upload/done
-  const labStageMatch = path.match(/^\/api\/lab\/buddies\/(b_[a-f0-9]{24})\/stage(?:\/(model|poses)(?:\/([a-f0-9]{24})\/(\d{1,2}|done))?)?$/);
+  // เจ้าของบัดดี้ส่งรูปตัวละครให้แอดมินทำตัว 3D (โหมดเหมือนฝัน)
+  const labStageMatch = path.match(/^\/api\/lab\/buddies\/(b_[a-f0-9]{24})\/stage(\/request)?$/);
   if (labStageMatch) {
-    const [, id, part, uploadId, step] = labStageMatch;
+    const [, id, part] = labStageMatch;
     await ownRow(db, env, user, id);
     if (!part && method === 'GET') return json({ stage: await getOwnerStage(db, id) });
-    if (part === 'model' && !uploadId && method === 'POST') return json(await beginModelUpload(env, db, user, id, await readJson(request)));
-    if (part === 'model' && uploadId && step !== 'done' && method === 'PUT') return json(await putModelPart(env, db, id, uploadId, Number(step), request));
-    if (part === 'model' && uploadId && step === 'done' && method === 'POST') return json({ stage: await finishModelUpload(env, db, user, id, uploadId) });
-    if (part === 'model' && !uploadId && method === 'DELETE') return json({ stage: await removeModel(env, db, id) });
-    if (part === 'poses' && !uploadId && method === 'PUT') return json({ stage: await savePoses(db, user, id, (await readJson(request)).poses) });
+    if (part && method === 'PUT') return json({ stage: await saveRequest(db, user, id, await readJson(request)) });
+    if (part && method === 'DELETE') return json({ stage: await cancelRequest(db, id) });
   }
   const reportMatch = path.match(/^\/api\/buddies\/(b_[a-f0-9]{24})\/report$/);
   if (reportMatch && method === 'POST') {
@@ -648,14 +645,28 @@ async function handleApi(request, env, url, ctx) {
   if (path === '/api/admin/reports' && method === 'GET') {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
     return json({
-      reports: await listReports(db), reviews: await listReportedReviews(db), pending: await listPendingBuddies(db), stages: await listPendingStages(db),
+      reports: await listReports(db), reviews: await listReportedReviews(db), pending: await listPendingBuddies(db), stages: await listStageRequests(db),
     });
   }
-  const stageReviewMatch = path.match(/^\/api\/admin\/stage\/(b_[a-f0-9]{24})$/);
-  if (stageReviewMatch && method === 'POST') {
+  // แอดมิน: รับทำ / ไม่รับทำคำขอ และอัปโหลดตัว 3D (VRM) ให้บัดดี้ตัวไหนก็ได้ (รวมบัดดี้ของระบบ)
+  // อัปโหลดเป็นท่อน: POST .../model (เริ่ม) → PUT .../model/:upload/:ลำดับท่อน → POST .../model/:upload/done
+  const adminStageMatch = path.match(/^\/api\/admin\/stage\/([a-z0-9_]{2,40})(?:\/(request|model)(?:\/([a-f0-9]{24})\/(\d{1,2}|done))?)?$/);
+  if (adminStageMatch) {
     if (!isAdmin(env, user)) throw httpError(403, 'เฉพาะผู้พัฒนาเท่านั้น');
-    const body = await readJson(request);
-    return json(await reviewStage(env, db, stageReviewMatch[1], body.part, body.status, body.note));
+    const [, id, part, uploadId, step] = adminStageMatch;
+    const buddy = await getBuddy(db, env, user, id);
+    if (!buddy) throw httpError(404, 'ไม่พบบัดดี้ตัวนี้');
+    if (!part && method === 'GET') return json({ stage: await getAdminStage(db, id) });
+    if (part === 'request' && method === 'POST') {
+      const body = await readJson(request);
+      return json(await setRequestStatus(db, id, body.action, body.note));
+    }
+    if (part === 'model' && !uploadId && method === 'POST') return json(await beginModelUpload(env, db, user, id, await readJson(request)));
+    if (part === 'model' && uploadId && step !== 'done' && method === 'PUT') return json(await putModelPart(env, db, id, uploadId, Number(step), request));
+    if (part === 'model' && uploadId && step === 'done' && method === 'POST') {
+      return json({ stage: await finishModelUpload(env, db, id, uploadId, buddy.creatorId || '') });
+    }
+    if (part === 'model' && !uploadId && method === 'DELETE') return json({ stage: await removeModel(env, db, id) });
   }
   const statusMatch = path.match(/^\/api\/admin\/buddies\/(b_[a-f0-9]{24})\/status$/);
   if (statusMatch && method === 'POST') {
