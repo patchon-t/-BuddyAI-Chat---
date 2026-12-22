@@ -43,6 +43,16 @@ export async function loadFacts(db, userId, buddyId, personaId = '') {
   return row?.facts || '';
 }
 
+// เหมือน loadFacts แต่ใช้ตัวตนที่เปิดใช้อยู่ (ไม่ต้องรออ่านตัวตนก่อน)
+export async function loadActiveFacts(db, userId, buddyId) {
+  const row = await db
+    .prepare(`SELECT facts FROM buddy_memory WHERE user_id = ? AND buddy_id = ?
+              AND persona_id = COALESCE((SELECT id FROM personas WHERE user_id = ? AND active = 1), '')`)
+    .bind(userId, buddyId, userId)
+    .first();
+  return row?.facts || '';
+}
+
 // ส่วนความจำใน System Prompt
 export function memorySection({ story = '', facts = '' } = {}, buddyName, userName) {
   const s = String(story || '').trim();

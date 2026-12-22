@@ -55,14 +55,46 @@ function saveLocal() {
 /* ---------- เรียก API ---------- */
 // คำขอที่ค้างนานเกินไปจะถูกยกเลิกเอง แล้วลองใหม่อัตโนมัติ (เฉพาะ GET ที่ส่งซ้ำได้ปลอดภัย)
 const API_TIMEOUT = 25000;
+// GET ปกติตอบภายในเสี้ยววินาที ถ้าครั้งแรกเงียบเกิน 10 วินาทีมักเป็นเพราะเน็ตมือถือหลุด: ตัดแล้วต่อใหม่เลย ไม่ต้องรอครบ 25 วินาที
+const GET_FIRST_TIMEOUT = 10000;
+
+function apiError(status, data) {
+  const err = new Error(data.error || `เซิร์ฟเวอร์ตอบกลับ ${status}`);
+  err.status = status;
+  err.code = data.code || '';
+  if (data.retryAfter) err.retryAfter = data.retryAfter;
+  return err;
+}
+function linkError(e) {
+  const slow = e.name === 'AbortError';
+  return Object.assign(new Error(slow ? 'เซิร์ฟเวอร์ตอบช้าเกินไป' : 'เชื่อมต่อไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่'), { code: slow ? 'timeout' : 'network', status: 0 });
+}
+function sessionGone(path) {
+  if (!me || path.startsWith('/api/auth/')) return;
+  setMe(null);
+  openAuth('login');
+}
+
+// คำขอที่หน้า index.html ส่งไปก่อนแล้ว (ใช้ได้ครั้งเดียว)
+function takeEarly(path, method) {
+  const p = method === 'GET' ? window.__early?.[path] : null;
+  if (p) delete window.__early[path];
+  return p;
+}
+
 async function api(path, { method = 'GET', body, timeout, retries } = {}) {
   const tries = retries ?? (method === 'GET' ? 2 : 0);
   let res;
   for (let attempt = 0; ; attempt++) {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), timeout || API_TIMEOUT);
+    const limit = timeout || (method === 'GET' && attempt === 0 && tries > 0 ? GET_FIRST_TIMEOUT : API_TIMEOUT);
+    const early = attempt === 0 ? takeEarly(path, method) : null;
+    let timer;
     try {
-      res = await fetch(path, {
+      if (early) {
+        res = await Promise.race([early, new Promise((_, rej) => { timer = setTimeout(() => rej(Object.assign(new Error('timeout'), { name: 'AbortError' })), limit); })]);
+      } else timer = setTimeout(() => ctl.abort(), limit);
+      if (!early) res = await fetch(path, {
         method,
         headers: body ? { 'Content-Type': 'application/json' } : {},
         body: body ? JSON.stringify(body) : undefined,
@@ -77,25 +109,100 @@ async function api(path, { method = 'GET', body, timeout, retries } = {}) {
       clearTimeout(timer);
       if (attempt < tries) { await new Promise((r) => setTimeout(r, 800 * (attempt + 1))); continue; }
       if (e.transient) break;
-      const err = new Error(e.name === 'AbortError' ? 'เซิร์ฟเวอร์ตอบช้าเกินไป' : 'เชื่อมต่อไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่');
-      err.code = e.name === 'AbortError' ? 'timeout' : 'network';
-      err.status = 0;
-      throw err;
+      throw linkError(e);
     }
   }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && me && !path.startsWith('/api/auth/')) {
-    setMe(null);
-    openAuth('login');
-  }
-  if (!res.ok) {
-    const err = new Error(data.error || `เซิร์ฟเวอร์ตอบกลับ ${res.status}`);
-    err.status = res.status;
-    err.code = data.code || '';
-    if (data.retryAfter) err.retryAfter = data.retryAfter;
-    throw err;
-  }
+  if (res.status === 401) sessionGone(path);
+  if (!res.ok) throw apiError(res.status, data);
   return data;
+}
+
+// ขอคำตอบจากบัดดี้แบบสตรีม: ข้อความทยอยขึ้นระหว่างที่ AI พิมพ์ แล้วจบด้วยข้อมูลชุดเดียวกับ api() ปกติ
+// เซิร์ฟเวอร์ส่งสัญญาณทุก 5 วินาที ถ้าเงียบเกินนี้แปลว่าเน็ตหลุดแล้ว (เดิมต้องรอ 50 วินาทีถึงจะรู้)
+const STREAM_SILENCE = 16000;
+const CAN_STREAM = typeof ReadableStream === 'function' && 'body' in Response.prototype;
+async function replyApi(path, { method = 'POST', body } = {}) {
+  const chatId = current?.chat.id;
+  const ctl = new AbortController();
+  let timer;
+  const alive = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), CAN_STREAM ? STREAM_SILENCE : 50000); };
+  alive();
+  setLive('', chatId);
+  try {
+    let res;
+    try {
+      res = await fetch(path, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...body, stream: CAN_STREAM }),
+        credentials: 'same-origin',
+        signal: ctl.signal,
+      });
+      if (!res.ok || !/event-stream/i.test(res.headers.get('Content-Type') || '') || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) sessionGone(path);
+        if (!res.ok) throw apiError(res.status, data);
+        return data;
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      let text = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        alive();
+        buf += dec.decode(value, { stream: true });
+        const events = buf.split('\n\n');
+        buf = events.pop();
+        for (const ev of events) {
+          const type = /^event: (\w+)$/m.exec(ev)?.[1];
+          if (!type) continue;
+          const data = JSON.parse(/^data: (.*)$/m.exec(ev)?.[1] || '{}');
+          if (type === 'delta') { text += data.text; setLive(text, chatId); }
+          else if (type === 'reset') { text = ''; setLive('', chatId); }
+          else if (type === 'done') return data;
+          else if (type === 'error') throw apiError(data.status || 500, data);
+        }
+      }
+      throw new Error('stream ended'); // จบโดยไม่มีคำตอบฉบับจริง = การเชื่อมต่อขาด
+    } catch (e) {
+      throw e.status ? e : linkError(e);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ข้อความที่บัดดี้กำลังพิมพ์ แสดงในฟอง #live-reply (อัปเดตไม่เกินเฟรมละครั้ง)
+const live = { text: '', chatId: null, frame: 0 };
+function setLive(text, chatId) {
+  live.text = text;
+  live.chatId = chatId;
+  if (!live.frame) live.frame = requestAnimationFrame(() => { live.frame = 0; paintLive(); });
+}
+// คำตอบที่ยังพิมพ์ไม่จบ: ซ่อนบรรทัดคะแนน [rel ±N] และบรรทัดในวงเล็บที่ยังมาไม่ครบ แล้วปิดเครื่องหมาย * ที่ค้างให้ชั่วคราว
+function livePreview(raw) {
+  let t = String(raw || '').replace(/[“”„]/g, '"').replace(/\*\*+/g, '*');
+  t = t.replace(/^[ \t]*\[\s*(?:rel|relationship|ความสัมพันธ์)[^\]\n]*\][ \t]*\n?/gim, '').trimStart();
+  if (/^\[[^\]\n]*$/.test(t)) return '';
+  t = t.replace(/\n\s*\[[^\]\n]*$/, '').replace(/\n{2,}/g, '\n').replace(/\s*\*\s*$/, (m, at, all) => ((all.match(/\*/g) || []).length % 2 ? '' : m));
+  return (t.match(/\*/g) || []).length % 2 ? `${t}*` : t;
+}
+function paintLive() {
+  const el = $('#live-reply');
+  if (!el || current?.chat.id !== live.chatId) return;
+  const shown = livePreview(live.text);
+  if (!shown) {
+    if (el.dataset.typed) { el.innerHTML = TYPING_DOTS; delete el.dataset.typed; }
+    return;
+  }
+  el.dataset.typed = '1';
+  const sc = $('#chat-scroll');
+  const follow = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 140; // เลื่อนขึ้นไปอ่านของเก่าอยู่: ไม่ดึงจอลงมา
+  el.innerHTML = rich(fillVars(shown, current.buddy.name));
+  if (follow) sc.scrollTop = sc.scrollHeight;
 }
 
 /* ---------- ตัวช่วย ---------- */
@@ -159,7 +266,7 @@ function timeAgo(ts) {
 
 /* ---------- รูปบัดดี้ (ภาพวาดชั่วคราว จนกว่าเฟส 3 จะอัปโหลดรูปได้) ---------- */
 function portrait(b, id = 'p') {
-  if (b.avatarUrl) return `<img class="pimg" src="${esc(b.avatarUrl)}" alt="${esc(b.name)}" loading="lazy">`;
+  if (b.avatarUrl) return `<img class="pimg" src="${esc(b.avatarUrl)}" alt="${esc(b.name)}" loading="lazy" decoding="async">`;
   const [c1, c2] = b.colors;
   const gid = `g-${b.id}-${id}`;
   const hair = b.gender === 'หญิง'
@@ -246,7 +353,7 @@ function show(view) {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
   document.body.classList.toggle('in-chat', view === 'chat');
   if (view === 'chats') loadChatList();
-  if (view === 'settings') { renderSettings(); loadBugs(); loadInvite(); }
+  if (view === 'settings') { renderSettings(); loadBugs(); loadInvite(); loadSettingsPanels(); }
   if (view === 'profile') { renderProfilePage(); loadMyProfile(); loadProfileStats(); }
   if (view === 'lab') renderLab();
   saveNav({ view, y: 0, ...(view === 'chat' ? {} : { chatId: null }) });
@@ -279,19 +386,25 @@ function setMe(user) {
   // โหลดช่อง System Prompt ใหม่เมื่อเปลี่ยนบัญชี
   if ((me?.id ?? null) !== promptPanelFor) {
     promptPanelFor = me?.id ?? null;
-    loadPromptPanel();
-    loadReports();
-    loadAdminStats();
-    loadAnnAdmin();
+    if (currentView === 'settings') { loadSettingsPanels(); loadBugs(); loadInvite(); }
     loadPersonas();
     loadShortcuts();
-    loadBugs();
-    loadInvite();
     if (buddiesLoaded) refreshBuddies();
     profileStats = null;
     closePfEdit({ force: true });
     if (currentView === 'profile') { loadMyProfile(); loadProfileStats(); }
   }
+}
+
+// แผงผู้พัฒนาและ System Prompt อยู่ในหน้าตั้งค่าหน้าเดียว: โหลดตอนเปิดหน้านั้น ไม่ต้องโหลดทุกครั้งที่เปิดแอป
+let settingsPanelsFor;
+function loadSettingsPanels() {
+  if (settingsPanelsFor === (me?.id ?? null)) return;
+  settingsPanelsFor = me?.id ?? null;
+  loadPromptPanel();
+  loadReports();
+  loadAdminStats();
+  loadAnnAdmin();
 }
 
 /* ---------- หลายบัญชีในเครื่องเดียว ---------- */
@@ -339,6 +452,7 @@ function renderAccounts() {
 async function switchAccount(username) {
   try {
     await api('/api/accounts/switch', { method: 'POST', body: { username } });
+    clearBoot();
     saveNav({ view: 'home', chatId: null, y: 0 });
     location.reload();
   } catch (e) { toast(e.message); loadAccounts(); }
@@ -348,6 +462,7 @@ async function addAccount() {
   if (accounts.length >= accountsMax) return toast(`เข้าไว้ได้สูงสุด ${accountsMax} บัญชี`);
   try {
     await api('/api/accounts/add', { method: 'POST' });
+    clearBoot();
     setMe(null);
     chats = [];
     await loadAccounts();
@@ -366,6 +481,7 @@ async function doLogout(all = false) {
   if (all && !confirm('ออกจากระบบทุกบัญชีในเครื่องนี้?')) return;
   let r = {};
   clearChatCaches(all);
+  clearBoot();
   try { r = await api('/api/auth/logout', { method: 'POST', body: { all } }); } catch {}
   if (r.user) {
     // ยังมีบัญชีอื่นในเครื่อง: สลับไปใช้บัญชีถัดไปเลย
@@ -1178,7 +1294,10 @@ function enterChat(chat, fallback = null, bond = null) {
     : '';
   show('chat');
   saveNav({ chatId: chat.id });
-  renderMessages();
+  // ออกไปดูหน้าอื่นแล้วกลับเข้ามาระหว่างบัดดี้กำลังพิมพ์: เห็นข้อความที่กำลังพิมพ์ต่อ
+  const typing = sending && live.chatId === chat.id;
+  renderMessages(typing ? typingHtml() : '');
+  if (typing) paintLive();
   renderChatLevel();
   renderQuickShortcuts();
   const draft = readNav().drafts?.[chat.id];
@@ -1497,7 +1616,7 @@ async function saveEdit(resend) {
   if (resend) {
     current.chat.messages = current.chat.messages.slice(0, current.chat.messages.indexOf(m) + 1);
     m.content = text;
-    return runReply(() => api(url, { method: 'PUT', body: { text, resend: true, ...specialBody() } }));
+    return runReply(() => replyApi(url, { method: 'PUT', body: { text, resend: true, ...specialBody() } }));
   }
   try {
     const data = await api(url, { method: 'PUT', body: { text } });
@@ -1513,28 +1632,52 @@ async function saveEdit(resend) {
   }
 }
 
+const TYPING_DOTS = '<span class="typing"><i></i><i></i><i></i></span>';
 function typingHtml(note = '') {
   return `<div class="msg bot"><div class="av">${portrait(current.buddy, 'av')}</div>
-    <div class="bubble"><span class="typing"><i></i><i></i><i></i></span>${note ? `<small class="typing-note">${esc(note)}</small>` : ''}</div></div>`;
+    <div class="bubble" id="live-reply">${TYPING_DOTS}${note ? `<small class="typing-note">${esc(note)}</small>` : ''}</div></div>`;
 }
 
-const REPLY_TIMEOUT = 50000;   // รอคำตอบนานสุดเท่านี้ แล้วดึงแชทจากเซิร์ฟเวอร์ใหม่เอง
 const lastServerId = (msgs) => msgs.reduce((m, x) => (x.id != null && x.id > m ? x.id : m), 0);
 
+// เน็ตหลุดอยู่: รอจนกลับมา (ไม่เกินเวลาที่ให้)
+function whenOnline(maxMs) {
+  if (navigator.onLine !== false) return Promise.resolve();
+  return new Promise((r) => {
+    const t = setTimeout(done, maxMs);
+    function done() { clearTimeout(t); window.removeEventListener('online', done); r(); }
+    window.addEventListener('online', done);
+  });
+}
+
 // ดึงแชทจากเซิร์ฟเวอร์ซ้ำเรื่อยๆ จนกว่าคำตอบใหม่จะมา (ใช้ตอนคำขอค้างหรือเน็ตหลุด)
-async function resyncChat(chatId, sinceId, maxMs = 45000) {
+// sentText = true: ถ้าเช็กได้ 2 รอบแล้วข้อความของเรายังไม่ถึงเซิร์ฟเวอร์ แปลว่าหายกลางทาง เลิกรอแล้วส่งใหม่ได้เลย
+async function resyncChat(chatId, sinceId, { maxMs = 45000, sentText = false } = {}) {
   const until = Date.now() + maxMs;
   let last = null;
-  while (Date.now() < until) {
-    await new Promise((r) => setTimeout(r, 3000));
+  let absent = 0;
+  for (let round = 0; Date.now() < until; round++) {
+    await new Promise((r) => setTimeout(r, round ? 2500 : 1000));
+    await whenOnline(until - Date.now());
     try {
-      last = await api(`/api/chats/${chatId}`, { timeout: 15000, retries: 0 });
+      last = await api(`/api/chats/${chatId}`, { timeout: 12000, retries: 0 });
       const msgs = last.chat.messages;
       const newest = msgs[msgs.length - 1];
       if (newest && newest.role === 'assistant' && (newest.id || 0) > sinceId) return { done: true, data: last };
+      if (sentText && lastServerId(msgs) <= sinceId && ++absent >= 2) return { done: false, missing: true, data: last };
     } catch { /* เน็ตยังไม่กลับ ลองรอบถัดไป */ }
   }
   return { done: false, data: last };
+}
+
+// ห้องที่เปิดอยู่วาดไว้ตอนอีกห้องกำลังรอคำตอบ ปุ่ม "เล่าต่อ/ตอบใหม่" จึงยังไม่ขึ้น: วาดใหม่ให้ครบ
+function refreshOpenRoom() {
+  if (current && editingMsg < 0) renderMessages('', { keepScroll: true });
+}
+
+function noteChatRow(chat) {
+  const row = chats.find((c) => c.id === chat?.id);
+  if (row) { row.preview = chat.preview; row.updatedAt = chat.updatedAt; }
 }
 
 function applyReply(data) {
@@ -1542,25 +1685,28 @@ function applyReply(data) {
   if (data.bond) onBond(data.bond);
   if (data.count) onCount(data.count);
   onSpecialResult(data);
-  const row = chats.find((c) => c.id === data.chat.id);
-  if (row) { row.preview = data.chat.preview; row.updatedAt = data.chat.updatedAt; }
+  noteChatRow(data.chat);
 }
 
 // AI ทุกตัวคิวเต็มชั่วคราว: รอตามเวลาที่เซิร์ฟเวอร์บอกแล้วลองให้เองเงียบๆ (ผู้ใช้เห็นแค่บัดดี้กำลังพิมพ์)
 const AI_BUSY_AUTO_RETRIES = 2;
 
 // again = คำขอที่ใช้ตอนลองใหม่อัตโนมัติ (ส่งข้อความ: ข้อความถึงเซิร์ฟเวอร์แล้ว จึงขอให้ตอบใหม่แทนการส่งซ้ำ)
-async function runReply(request, { text = null, autoRegen = true, retry = 'retry', again = null, busyTries = 0 } = {}) {
+async function runReply(request, { text = null, autoRegen = true, retry = 'retry', again = null, busyTries = 0, resent = false } = {}) {
   sending = true;
   $('#send').disabled = true;
   const chatId = current.chat.id;
   const sinceId = lastServerId(current.chat.messages);
   renderMessages(typingHtml(busyTries ? 'บัดดี้กำลังเรียบเรียงคำตอบ อีกแป๊บนะ…' : ''));
   try {
-    applyReply(await request());
+    const data = await request();
     sending = false;
+    // ระหว่างรอ ผู้เล่นเปิดแชทอื่นไปแล้ว: คำตอบอยู่ในเซิร์ฟเวอร์แล้ว อัปเดตแค่รายการแชท ไม่ทับห้องที่เปิดอยู่
+    if (current?.chat.id !== chatId) { noteChatRow(data.chat); refreshOpenRoom(); return; }
+    applyReply(data);
     renderMessages();
   } catch (e) {
+    if (current?.chat.id !== chatId) { sending = false; refreshOpenRoom(); return; }
     if (e.code === 'ai_busy' && busyTries < AI_BUSY_AUTO_RETRIES && current?.chat.id === chatId) {
       const wait = Math.min(20, Math.max(4, Number(e.retryAfter) || 6));
       renderMessages(typingHtml('บัดดี้กำลังเรียบเรียงคำตอบ อีกแป๊บนะ…'));
@@ -1575,7 +1721,7 @@ async function runReply(request, { text = null, autoRegen = true, retry = 'retry
     if (e.code === 'timeout' || e.code === 'network') {
       // คำขอค้าง: ไม่ต้องรีเฟรชเอง ระบบดึงคำตอบล่าสุดให้อัตโนมัติ
       renderMessages(typingHtml('การเชื่อมต่อช้า กำลังดึงคำตอบล่าสุดให้อัตโนมัติ…'));
-      const r = await resyncChat(chatId, sinceId);
+      const r = await resyncChat(chatId, sinceId, { sentText: !!text });
       if (current?.chat.id !== chatId) { sending = false; $('#send').disabled = false; return; }
       if (r.done) {
         applyReply(r.data);
@@ -1584,6 +1730,8 @@ async function runReply(request, { text = null, autoRegen = true, retry = 'retry
         $('#send').disabled = false;
         return;
       }
+      // ข้อความหายกลางทาง ไม่ถึงเซิร์ฟเวอร์: ส่งให้ใหม่เองหนึ่งครั้ง
+      if (r.missing && !resent) { runReply(request, { text, autoRegen, retry, again, resent: true }); return; }
       const msgs = r.data?.chat.messages || [];
       const newest = msgs[msgs.length - 1];
       if (r.data) current.chat = mergeChat(current.chat, r.data.chat);
@@ -1591,7 +1739,7 @@ async function runReply(request, { text = null, autoRegen = true, retry = 'retry
       $('#send').disabled = false;
       // ข้อความของเราถึงเซิร์ฟเวอร์แล้วแต่บัดดี้ยังไม่ตอบ: ให้ตอบใหม่เองหนึ่งครั้ง
       if (newest?.role === 'user' && (newest.id || 0) > sinceId && autoRegen) {
-        runReply(() => api(`/api/chats/${chatId}/regenerate`, { method: 'POST', body: { style: 'again', ...specialBody() }, timeout: REPLY_TIMEOUT }), { autoRegen: false });
+        runReply(() => replyApi(`/api/chats/${chatId}/regenerate`, { body: { style: 'again', ...specialBody() } }), { autoRegen: false });
         return;
       }
       // ข้อความไม่ถึงเซิร์ฟเวอร์: คืนข้อความไว้ในช่องพิมพ์ ส่งใหม่ได้ทันที
@@ -1642,9 +1790,9 @@ function sendMessage(e) {
   // แสดงข้อความของเราทันที ระหว่างรอบัดดี้ตอบ
   current.chat.messages.push({ role: 'user', content: text });
   const chatId = current.chat.id;
-  runReply(() => api(`/api/chats/${chatId}/messages`, { method: 'POST', body: { text, ...specialBody() }, timeout: REPLY_TIMEOUT }), {
+  runReply(() => replyApi(`/api/chats/${chatId}/messages`, { body: { text, ...specialBody() } }), {
     text,
-    again: () => api(`/api/chats/${chatId}/regenerate`, { method: 'POST', body: { style: 'again', ...specialBody() }, timeout: REPLY_TIMEOUT }),
+    again: () => replyApi(`/api/chats/${chatId}/regenerate`, { body: { style: 'again', ...specialBody() } }),
   });
 }
 
@@ -1724,7 +1872,7 @@ function regenerate(style = 'again') {
   const old = msgs[msgs.length - 1]?.role === 'assistant' ? msgs.pop() : null;
   editingMsg = -1;
   selectedMsg = -1;
-  runReply(() => api(`/api/chats/${current.chat.id}/regenerate`, { method: 'POST', body: { style, ...specialBody() }, timeout: REPLY_TIMEOUT }).catch((e) => {
+  runReply(() => replyApi(`/api/chats/${current.chat.id}/regenerate`, { body: { style, ...specialBody() } }).catch((e) => {
     if (old) msgs.push(old);
     throw e;
   }));
@@ -1738,7 +1886,7 @@ function continueStory() {
   selectedMsg = -1;
   hideReplyOpts();
   closeTray();
-  runReply(() => api(`/api/chats/${current.chat.id}/continue`, { method: 'POST', body: { ...specialBody() }, timeout: REPLY_TIMEOUT }), { autoRegen: false, retry: 'continue' });
+  runReply(() => replyApi(`/api/chats/${current.chat.id}/continue`, { body: { ...specialBody() } }), { autoRegen: false, retry: 'continue' });
 }
 
 // ปุ่ม " ใส่ตัวเน้น
@@ -1813,12 +1961,18 @@ function autosize() {
 /* ---------- แชทของฉัน ---------- */
 async function refreshChats() {
   if (!me) { chats = []; return; }
-  try { chats = (await api('/api/chats')).chats; } catch { chats = []; }
+  try { chats = (await api('/api/chats')).chats; } catch (e) { if (e.status) chats = []; } // เน็ตสะดุด: ใช้รายการเดิมไปก่อน
 }
 
 async function loadChatList() {
-  $('#chat-list').innerHTML = '<p class="loading">กำลังโหลด…</p>';
+  // มีรายการอยู่แล้ว: โชว์ทันที แล้วค่อยอัปเดตเมื่อได้ของใหม่
+  if (chats.length) renderChatList();
+  else $('#chat-list').innerHTML = '<p class="loading">กำลังโหลด…</p>';
   await refreshChats();
+  renderChatList();
+}
+
+function renderChatList() {
   // 1 แถวต่อบัดดี้ 1 ตัว (แชทเรียงจากล่าสุดอยู่แล้ว แถวแรกของแต่ละบัดดี้คือแชทล่าสุด)
   const groups = new Map();
   for (const c of chats) {
@@ -3476,7 +3630,7 @@ function sendGift(id) {
   $('#info-modal').hidden = true;
   current.chat.messages.push({ role: 'user', content: `*ยื่น${g.emoji} ${g.name}ให้ ${current.buddy.name}*` });
   runReply(async () => {
-    const out = await api(`/api/chats/${current.chat.id}/gift`, { method: 'POST', body: { item: id } });
+    const out = await replyApi(`/api/chats/${current.chat.id}/gift`, { body: { item: id } });
     setWallet(out.wallet);
     return out;
   });
@@ -3972,6 +4126,7 @@ const AI_FAIL_KIND = {
   no_credit: 'เครดิตหมด',
   model_missing: 'ไม่มีโมเดลนี้แล้ว',
   too_large: 'ข้อความยาวเกิน',
+  slow_start: 'เริ่มตอบช้าเกินไป สลับไปตัวอื่น',
   empty: 'ตอบกลับว่างเปล่า',
   bad_request: 'คำขอไม่ถูกต้อง',
   subrequest_limit: 'Cloudflare: เรียกเว็บภายนอกครบโควตาต่อคำขอ',
@@ -3992,6 +4147,7 @@ async function loadAiLog() {
         <div><b>${d.totals.modelFailures}</b>โมเดลล้มทั้งหมด</div>
       </div>
       <p class="muted small-note">AI ที่ตั้งไว้ (ลองตามลำดับ): ${d.providers.map((p) => esc(`${p.name} (${p.model})`)).join(' → ') || 'ยังไม่ได้ตั้ง'}</p>
+      ${d.db ? `<p class="muted small-note">ฐานข้อมูล: ไป-กลับ ${d.db.ms} มิลลิวินาที${d.db.region ? ` · ฐานข้อมูลอยู่ ${esc(d.db.region)}` : ''}${d.db.colo ? ` · เซิร์ฟเวอร์อยู่ ${esc(d.db.colo)}` : ''}</p>` : ''}
       <ol class="admin-list">${d.summary.map((r) => `<li><b>${r.n}</b> × ${esc(r.provider)} ${esc(r.model)} · ${kind(r.kind)} · ล่าสุด ${timeAgo(r.last)}</li>`).join('') || '<li class="muted">24 ชม. ที่ผ่านมาไม่มีโมเดลล้ม</li>'}</ol>
       <details><summary class="muted">รายละเอียดล่าสุด ${d.recent.length} รายการ</summary>
         <div class="coin-admin-log">${d.recent.map((r) => `<div>${timeAgo(r.created_at)} · ${esc(AI_PURPOSE[r.purpose] || r.purpose)} · ${esc(r.provider)}${r.key_no > 1 ? ' #' + r.key_no : ''} ${esc(r.model)} · ${kind(r.kind)}${r.status ? ' (' + r.status + ')' : ''}${r.retry_after ? ' · รอ ' + r.retry_after + ' วิ' : ''}${r.served_by ? ' · ตอบได้ด้วย ' + esc(r.served_by) : ''}<br><small class="muted">${esc(r.detail)}</small></div>`).join('')}</div>
@@ -6042,31 +6198,29 @@ function bindNewFeatures() {
 }
 
 
-async function init() {
-  bindEvents();
-  setMe(null);
-  if (!local.seenGate) $('#gate').hidden = false;
-  // โหลดข้อมูลเริ่มต้น: ลองใหม่เองถ้าเน็ตสะดุดหรือเซิร์ฟเวอร์กำลัง deploy อยู่
-  // มีแค่รายชื่อบัดดี้ที่ขาดไม่ได้ ส่วนสถานะกับข้อมูลผู้ใช้ถ้าพลาดก็ใช้ค่าเริ่มต้นไปก่อน
-  // โหลดสถานะกับข้อมูลผู้ใช้พร้อมกับรายชื่อบัดดี้เลย ไม่ต้องรอทีละอย่าง
-  const early = Promise.all([
-    api('/api/status').catch(() => ({})),
-    api('/api/me').catch(() => ({ user: null })),
-  ]);
-  let b = null;
-  for (let i = 0; i < 4 && !b; i++) {
-    if (i) await new Promise((r) => setTimeout(r, 1200 * i));
-    b = await api('/api/buddies').catch((e) => { console.error('load buddies', e); return null; });
-  }
-  if (!b) {
-    hideBoot();
-    $('#buddy-grid').innerHTML = '<div class="empty">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่<br><button class="btn" type="button" id="boot-retry">ลองใหม่</button></div>';
-    $('#boot-retry').addEventListener('click', () => location.reload());
-    return;
-  }
-  const [s, m] = await early;
-  buddies = b.buddies || [];
-  buddiesLoaded = true;
+/* ---------- เปิดแอปจากข้อมูลในเครื่อง ----------
+   เก็บลานบัดดี้ รายการแชท และข้อมูลผู้ใช้ครั้งล่าสุดไว้ในเครื่อง เปิดครั้งถัดไปเห็นหน้าเดิมทันที แล้วค่อยอัปเดตจากเซิร์ฟเวอร์ */
+const BOOT_KEY = 'buddyai:boot';
+const BOOT_MAX = 1500000;             // ใหญ่กว่านี้ไม่เก็บ (localStorage จำกัดราว 5 ล้านตัวอักษร)
+const BOOT_AGE = 14 * 86400000;
+function readBoot() {
+  try {
+    const b = JSON.parse(localStorage.getItem(BOOT_KEY));
+    return b && Array.isArray(b.buddies) && b.buddies.length && Date.now() - b.t < BOOT_AGE ? b : null;
+  } catch { return null; }
+}
+let bootStatus = null;
+let bootFrozen = false;   // เพิ่งสลับบัญชี/ออกจากระบบ: ห้ามเก็บของบัญชีเดิมกลับลงเครื่องตอนปิดหน้า
+function saveBoot() {
+  if (bootFrozen || !buddiesLoaded) return;
+  try {
+    const s = JSON.stringify({ t: Date.now(), user: me, status: bootStatus, buddies, chats });
+    if (s.length <= BOOT_MAX) localStorage.setItem(BOOT_KEY, s); else localStorage.removeItem(BOOT_KEY);
+  } catch { try { localStorage.removeItem(BOOT_KEY); } catch {} }
+}
+function clearBoot() { bootFrozen = true; try { localStorage.removeItem(BOOT_KEY); } catch {} }
+
+function applyStatus(s) {
   $('#demo-banner').hidden = !s.demo;
   googleLogin = !!s.googleLogin;
   googleMissing = s.googleMissing || [];
@@ -6075,16 +6229,74 @@ async function init() {
   topupCfg = s.topup || null;
   $('#topup-panel').hidden = !topupCfg;
   setupDonate();
-  setMe(m.user);
+}
+
+async function init() {
+  bindEvents();
+  setMe(null);
+  if (!local.seenGate) $('#gate').hidden = false;
+  // เคยเปิดแอปในเครื่องนี้แล้ว: แสดงของเดิมทันที (ลิงก์ที่มีพารามิเตอร์ เช่น แชร์บัดดี้หรือกลับจาก Google รอข้อมูลจริงเสมอ)
+  const saved = location.search ? null : readBoot();
+  if (saved) {
+    buddies = saved.buddies;
+    chats = saved.chats || [];
+    applyStatus(saved.status || {});
+    setMe(saved.user || null);
+    renderGrid();
+    hideBoot();
+    restoreNav();
+  }
+  // โหลดข้อมูลเริ่มต้น: ลองใหม่เองถ้าเน็ตสะดุดหรือเซิร์ฟเวอร์กำลัง deploy อยู่
+  // มีแค่รายชื่อบัดดี้ที่ขาดไม่ได้ ส่วนสถานะถ้าพลาดก็ใช้ค่าเริ่มต้นไปก่อน
+  // โหลดสถานะกับข้อมูลผู้ใช้พร้อมกับรายชื่อบัดดี้เลย ไม่ต้องรอทีละอย่าง (คำขอชุดนี้ส่งไปแล้วตั้งแต่ index.html)
+  const early = Promise.all([
+    api('/api/status').catch(() => null),
+    api('/api/me').catch(() => null),
+  ]);
+  let b = null;
+  for (let i = 0; i < 4 && !b; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1200 * i));
+    b = await api('/api/buddies').catch((e) => { console.error('load buddies', e); return null; });
+  }
+  if (!b) {
+    if (saved) { toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กำลังแสดงข้อมูลล่าสุดในเครื่อง'); buddiesLoaded = true; return startBackground(); }
+    hideBoot();
+    $('#buddy-grid').innerHTML = '<div class="empty">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่<br><button class="btn" type="button" id="boot-retry">ลองใหม่</button></div>';
+    $('#boot-retry').addEventListener('click', () => location.reload());
+    return;
+  }
+  const [s, m] = await early;
+  buddies = b.buddies || [];
+  bootStatus = s || saved?.status || {};
+  if (s || !saved) applyStatus(bootStatus);
+  // ดึงข้อมูลผู้ใช้ไม่สำเร็จเพราะเน็ต ไม่ได้แปลว่าออกจากระบบ: ใช้ของเดิมไปก่อน
+  const user = m ? m.user : saved?.user || null;
+  const changed = !!saved && (saved.user?.id ?? null) !== (user?.id ?? null);
+  setMe(user);
+  buddiesLoaded = true;
+  if (current) current.buddy = buddies.find((x) => x.id === current.buddy.id) || current.buddy;
   captureInviteLink();
   loadAccounts();
-  renderGrid({ animate: true });
-  await waitForImages($('#buddy-grid'), 1500);
-  hideBoot();
+  renderGrid({ animate: !saved });
+  if (currentView === 'lab') renderLab();
+  if (!saved) {
+    await waitForImages($('#buddy-grid'), 800);
+    hideBoot();
+  } else if (changed) {
+    // ในเครื่องเป็นของบัญชีอื่น หรือหมดเวลาเข้าสู่ระบบแล้ว: ไม่ค้างอยู่ในห้องแชทของบัญชีเดิม
+    chats = [];
+    if (currentView !== 'home') { current = null; show('home'); }
+  }
   await refreshChats();
+  saveBoot();
+  window.addEventListener('pagehide', saveBoot);
   handleGoogleReturn();
   handleBuddyLink();
-  await restoreNav();
+  if (!saved) await restoreNav();
+  await startBackground();
+}
+
+async function startBackground() {
   await loadAnnouncements();
   // คนที่เปิดเว็บค้างไว้ก็ได้เห็นประกาศใหม่
   setInterval(() => loadAnnouncements(true), 3 * 60 * 1000);

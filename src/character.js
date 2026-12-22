@@ -42,8 +42,13 @@ export function needsCore(buddy) {
 
 // แก่นนิสัยที่ย่อไว้ (ถ้ายังไม่มีหรือผู้สร้างแก้ข้อมูลหลังย่อ ได้ '')
 export async function loadCore(db, buddy, creatorText = '') {
-  if (!needsCore(buddy)) return '';
-  const row = await db.prepare('SELECT core, src FROM buddy_core WHERE buddy_id = ?').bind(buddy.id).first();
+  return coreFromRow(await loadCoreRow(db, buddy), buddy, creatorText);
+}
+// แยกอ่านกับตรวจ: อ่านพร้อมข้อมูลอื่นได้ก่อนรู้คำสั่งจากผู้สร้าง
+export async function loadCoreRow(db, buddy) {
+  return needsCore(buddy) ? db.prepare('SELECT core, src FROM buddy_core WHERE buddy_id = ?').bind(buddy.id).first() : null;
+}
+export function coreFromRow(row, buddy, creatorText = '') {
   return row && row.src === hashText(coreSource(buddy, creatorText)) ? row.core : '';
 }
 

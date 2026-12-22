@@ -144,6 +144,22 @@ export async function addBond(db, userId, buddyId, delta, step = BOND_STEP) {
   };
 }
 
+// คิดค่าใหม่จากแต้มที่อ่านไว้แล้ว และคืนคำสั่งบันทึกไว้รวมกับการบันทึกคำตอบในรอบเดียว
+// บวกจากค่าล่าสุดในฐานข้อมูล (ไม่ใช่ค่าที่อ่านไว้) เผื่อระหว่างรอ AI ผู้เล่นได้แต้มจากทางอื่น เช่น เกมหรือของขวัญ
+export function bondChange(db, userId, buddyId, before, delta, step = BOND_STEP) {
+  const d = Math.max(-step, Math.min(step, Math.round(Number(delta) || 0)));
+  const after = Math.max(BOND_MIN, Math.min(BOND_MAX, before + d));
+  const from = bondLevel(before);
+  const to = bondLevel(after);
+  return {
+    bond: { ...bondView(after), delta: after - before, changed: from.id !== to.id ? (after > before ? 'up' : 'down') : null },
+    stmt: after === before ? null : db.prepare(
+      `INSERT INTO bonds (user_id, buddy_id, points, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id, buddy_id) DO UPDATE SET points = MAX(${BOND_MIN}, MIN(${BOND_MAX}, bonds.points + ?)), updated_at = excluded.updated_at`,
+    ).bind(userId, buddyId, after, now(), after - before),
+  };
+}
+
 const BOND_PROMPT = `คุณเป็นผู้ประเมินความสัมพันธ์ในเกมแชทกับตัวละคร ดูข้อความล่าสุดของผู้เล่นที่พูดกับตัวละคร แล้วให้คะแนนความสนิทที่เปลี่ยนไป
 - +3 ใส่ใจมาก อบอุ่น ช่วยเหลือ ชมจริงใจ เปิดใจเล่าเรื่องสำคัญ
 - +1 ถึง +2 เป็นมิตร คุยสนุก ถามไถ่
@@ -161,7 +177,8 @@ export async function scoreMessage(env, buddyName, text) {
       env,
       BOND_PROMPT,
       [{ role: 'user', content: `ตัวละคร: ${buddyName}\nข้อความของผู้เล่น: ${msg}` }],
-      { temperature: 0, maxTokens: 120, aux: true, purpose: 'score' },
+      // ผู้เล่นเห็นคำตอบแล้วแต่ยังพิมพ์ต่อไม่ได้จนกว่าจะได้แต้ม: ให้เวลาสั้นๆ ไม่ทันใช้กฎง่ายๆ แทน
+      { temperature: 0, maxTokens: 120, aux: true, purpose: 'score', budget: 1, deadlineMs: 5000 },
     );
     const m = res.text.match(/-?\d+/);
     return m ? Number(m[0]) : quickScore(msg);

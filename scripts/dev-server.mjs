@@ -83,7 +83,9 @@ http.createServer(async (req, res) => {
   const cookies = response.headers.getSetCookie();
   if (cookies.length) headers['Set-Cookie'] = cookies;
   res.writeHead(response.status, headers);
-  res.end(Buffer.from(await response.arrayBuffer()));
+  if (!response.body) return res.end();
+  for await (const chunk of response.body) res.write(chunk); // คำตอบแบบสตรีมส่งออกทีละส่วน
+  res.end();
 }).listen(PORT, () => {
   const n = Object.keys(env).filter((k) => k.endsWith('_API_KEY')).length;
   console.log(`Buddy AI: http://localhost:${PORT}  (${n ? n + ' API key' : 'โหมดเดโม ไม่มี API key'})`);

@@ -27,7 +27,7 @@ const discovered = new Map();
 const NOT_CHAT = /whisper|tts|speech|audio|guard|safeguard|embed|moderation|image|vision-only|transcrib|orpheus|playai|compound|rerank|aqa|imagen|veo|live/i;
 
 // ลำดับโมเดลที่อยากได้ (บนสุดก่อน) สำหรับเจ้าแบบ OpenAI-compatible
-const CHAT_PREFS = [/gpt-oss-120b/, /llama-4-maverick/, /kimi-k2/, /qwen3?.*-(235|72|32|27)b/, /llama-3\.3-70b/, /deepseek/, /70b/, /gpt-oss/, /mistral-(medium|small)/, /gpt-4o-mini|gpt-4\.1-mini|gpt-5-mini/];
+const CHAT_PREFS = [/gpt-oss-120b/, /gemma-4-31b/, /llama-4-maverick/, /kimi-k2/, /qwen3?.*-(235|72|32|27)b/, /llama-3\.3-70b/, /deepseek/, /70b/, /gpt-oss/, /mistral-(medium|small)/, /gpt-4o-mini|gpt-4\.1-mini|gpt-5-mini/];
 
 // คืนรายชื่อเจ้าที่ตั้ง key ไว้แล้ว เรียงตาม PROVIDER_ORDER (ถ้ามี)
 // งานเสริม (aux) เรียงตาม AUX_PROVIDER_ORDER ถ้าตั้งไว้ เช่น ให้ Groq ทำงานเบื้องหลังก่อน
@@ -92,7 +92,8 @@ const DEFAULT_FALLBACKS = {
   gemini: ['gemini-2.5-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'],
   // OpenRouter ฟรี: โควตารวมราว 50 ครั้ง/วันต่อบัญชี (1,000 ถ้าเคยเติมเครดิต $10) โมเดลฟรีเปลี่ยนบ่อย ตัวไหนหายไประบบข้ามเอง
   // ไม่ใส่ z-ai/glm-5.3:free ไว้ที่นี่ เพราะเป็นโมเดลของสายเติม (PREMIUM_MODELS) สายฟรีจะได้ไม่ได้โมเดลเดียวกัน
-  openrouter: ['openai/gpt-oss-120b:free', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'nvidia/nemotron-3.5-super-vl:free'],
+  // gemma-4-31b: หน้าโมเดลของ OpenRouter (21 ธ.ค. 2026) บอกว่าเริ่มตอบราว 1.3 วินาที ใช้งานได้ 99% ใช้แทนเมื่อ gpt-oss-120b รุ่นฟรีหายหรือเต็ม
+  openrouter: ['openai/gpt-oss-120b:free', 'google/gemma-4-31b-it:free'],
   workersai: WORKERS_AI_MODELS,
 };
 
@@ -113,6 +114,34 @@ const cooldown = new Map();   // `${slot}:${model}` -> เวลาที่ใ�
 const blocked = new Map();    // เจ้าทั้งเจ้าใช้ไม่ได้ชั่วคราว เช่น OpenRouter ฟรีครบโควตาต่อวัน: id -> เวลา
 const missing = new Map();    // โมเดลที่เจ้าบอกว่าไม่มีแล้ว: `${id}:${model}` -> เวลาที่ลองใหม่
 
+// Worker มีหลายตัวและถูกปิดเปิดใหม่บ่อย ถ้าจำแค่ในหน่วยความจำ ทุกตัวต้องไปโดนเจ้าที่โควตาหมดปฏิเสธเองใหม่ทุกครั้ง
+// จึงเก็บการพักที่นานเกิน 1 นาทีไว้ใน D1 (ตาราง ai_state) ให้ทุกตัวรู้พร้อมกัน แล้วข้ามไปเจ้าที่ใช้ได้เลย
+const SHARE_MIN_MS = 60 * 1000;
+const STATE_TTL_MS = 30 * 1000;
+const STATE_MAPS = { c: cooldown, b: blocked, m: missing };
+let stateAt = 0;
+let stateJob = null;
+export function loadAiState(db) {
+  if (!db || Date.now() - stateAt < STATE_TTL_MS) return Promise.resolve();
+  stateJob ||= db.prepare('SELECT k, until FROM ai_state WHERE until > ?').bind(Date.now()).all()
+    .then(({ results }) => {
+      for (const r of results) {
+        const map = STATE_MAPS[r.k[0]];
+        const key = r.k.slice(2);
+        if (map && !(map.get(key) >= r.until)) map.set(key, r.until);
+      }
+      stateAt = Date.now();
+    })
+    .catch((e) => console.error('ai state', e))
+    .finally(() => { stateJob = null; });
+  return stateJob;
+}
+// พัก = จำในเครื่องนี้ทันที และจดไว้ให้ Worker ตัวอื่นรู้ด้วยถ้าพักนาน
+function rest(run, type, key, until) {
+  STATE_MAPS[type].set(key, until);
+  if (until - Date.now() >= SHARE_MIN_MS) run.share.set(`${type}:${key}`, until);
+}
+
 // งบต่อการเรียกหนึ่งครั้ง: Workers ฟรีเรียกเว็บภายนอกได้ 50 ครั้งต่อคำขอ (บริการของ Cloudflare เอง 1,000 ครั้ง)
 // คำขอส่งแชทหนึ่งครั้งอาจเรียก AI หลายรอบ (ตอบ + ขอใหม่ถ้าหลุดบท + ซ่อมรูปแบบ + ให้แต้ม + สรุปความจำ)
 // จึงแบ่งงบ: ตอบแชท 12 ครั้ง งานเสริม 4 ครั้ง รวมแย่สุดไม่เกิน ~40
@@ -121,6 +150,18 @@ const WORKERS_AI_BUDGET = 6;
 // เวลารวมต่อการเรียก: หน้าเว็บรอคำตอบนานสุด 50 วินาที ต้องจบก่อนนั้น
 const DEADLINE_MS = { main: 38000, aux: 15000 };
 const CALL_TIMEOUT_MS = 25000;
+const STREAM_TIMEOUT_MS = 32000;
+// ตอบแบบสตรีม: ถ้าโมเดลยังไม่เริ่มพิมพ์ภายในเวลานี้ หรือหยุดกลางคันนานเกินไป ข้ามไปโมเดลถัดไปเลย (เดิมต้องรอครบ 25 วินาที)
+// ตัวแรกให้ 8 วินาที ถ้าเจอตัวที่ช้าไปแล้วหนึ่งตัว ตัวถัดไปให้แค่ 5 วินาที ผู้เล่นรอมาพอแล้ว
+const FIRST_TEXT_MS = 8000;
+const FIRST_TEXT_NEXT_MS = 5000;
+const IDLE_MS = 8000;
+// โมเดลที่เริ่มพิมพ์ช้าเกินไป พักไว้ก่อน ข้อความถัดไปจะได้ไม่ต้องรอซ้ำ
+const SLOW_REST_MS = 2 * 60 * 1000;
+const SLOW_REST_PREMIUM_MS = 10 * 60 * 1000;
+// Groq ฟรีรับได้ 8,000 token ต่อนาทีต่อโมเดล (นับคำถาม + ที่เผื่อไว้ตอบ) เกินนี้ถูกปฏิเสธทันที จึงจัดให้พอดีก่อนส่ง
+// บัญชีเสียเงินตั้งตัวแปร GROQ_TPM เป็นเพดานจริง หรือ 0 = ไม่ต้องตัด
+const GROQ_TPM = 8000;
 // ถ้าทุกตัวติดพักแต่ตัวที่ใกล้ใช้ได้สุดรออีกไม่เกินเท่านี้ (เช่น Groq บอก "try again in 2.5s") รอแล้วลองอีกรอบ
 const MAX_WAIT_MS = 8000;
 
@@ -140,6 +181,7 @@ function groupByProvider(list) {
 
 export async function chatWithFallback(env, system, messages, opts = {}) {
   const aux = !!opts.aux;
+  await loadAiState(env.DB);
   const regular = configuredProviders(env, { aux });
   let providers = opts.premium ? [...premiumProviders(env), ...regular] : regular;
   // งานเสริมมีทางสำรองของตัวเองอยู่แล้ว (ให้แต้มด้วยกฎง่ายๆ ซ่อมรูปแบบเอง ฯลฯ) ไม่ใช้ Workers AI
@@ -155,6 +197,8 @@ export async function chatWithFallback(env, system, messages, opts = {}) {
     soonest: 0,       // เวลาที่โมเดลที่พักอยู่ตัวแรกจะกลับมาใช้ได้
     budgetHit: false,
     stopped: '',
+    share: new Map(), // การพักที่ต้องบอก Worker ตัวอื่น
+    groqTpm: groqLimit(env),
   };
   let result = null;
   for (let pass = 0; pass < 2 && !result && !run.stopped; pass++) {
@@ -166,7 +210,10 @@ export async function chatWithFallback(env, system, messages, opts = {}) {
     }
     result = await onePass(env, providers, system, messages, opts, run);
   }
-  await logFailures(env, run, result, opts).catch((e) => console.error('ai log', e));
+  // จด log หลังส่งคำตอบได้ (opts.bg) ผู้เล่นไม่ต้องรอฐานข้อมูล
+  const logJob = logFailures(env, run, result, opts).catch((e) => console.error('ai log', e));
+  if (opts.bg) opts.bg(logJob);
+  else await logJob;
   if (result) return { ...result, fellBack: run.fails.length > 0 };
 
   const err = new Error(providers.length
@@ -227,14 +274,18 @@ function noteSoonest(run, t) {
 async function tryModel(p, model, system, messages, opts, run, canSwitchKey = false) {
   let msgs = messages;
   let o = opts;
+  let sys = system;
+  if (p.id === 'groq' && run.groqTpm) ({ system: sys, messages: msgs, opts: o } = fitTokens(run.groqTpm, system, messages, opts));
   for (let attempt = 0; attempt < 4; attempt++) {
     if (attempt > 0 && hasRoom(p, run) !== 'ok') return false;
     try {
       let text;
       try {
-        text = await callProvider(p, model, system, msgs, o, run);
+        text = await callProvider(p, model, sys, msgs, o, run);
       } catch (e) {
-        if (!e.modelMissing || p.premium || model !== p.model || isInternal(p) || hasRoom(p, run) !== 'ok') throw e;
+        // ยังมีโมเดลสำรองที่เลือกไว้แล้ว: ใช้ตัวนั้นก่อน ไม่ต้องเสียเวลาถามรายชื่อ
+        const spare = (DEFAULT_FALLBACKS[p.id] || []).some((m) => m !== model && !(missing.get(`${p.id}:${m}`) > Date.now()));
+        if (!e.modelMissing || spare || p.premium || model !== p.model || isInternal(p) || hasRoom(p, run) !== 'ok') throw e;
         // โมเดลหลักถูกยกเลิกแล้ว: ถามรายชื่อโมเดลจากเจ้านั้น แล้วเลือกตัวที่ยังใช้ได้
         record(run, p, model, e, 'model_missing', 0);
         run.external++;
@@ -242,16 +293,20 @@ async function tryModel(p, model, system, messages, opts, run, canSwitchKey = fa
         if (!next || hasRoom(p, run) !== 'ok') throw e;
         discovered.set(p.id, next);
         model = next;
-        text = await callProvider(p, model, system, msgs, o, run);
+        text = await callProvider(p, model, sys, msgs, o, run);
       }
       if (text && text.trim()) return { text: text.trim(), provider: p.id, model, premium: !!p.premium, trimmed: messages.length - msgs.length };
-      record(run, p, model, { message: 'ตอบกลับว่างเปล่า' }, 'empty', 0);
+      // ตอบว่างมักเพราะโมเดลใช้ token ไปกับการคิดจนหมด: พักไว้สั้นๆ ข้อความถัดไปไม่ต้องรอซ้ำ
+      record(run, p, model, { message: 'ตอบกลับว่างเปล่า' }, 'empty', SLOW_REST_MS);
+      rest(run, 'c', `${p.slot}:${model}`, Date.now() + SLOW_REST_MS);
       return false;
     } catch (e) {
       if (e.tooLarge && canSwitchKey) {
         record(run, p, model, e, 'too_large', 0);
         return false;
       }
+      // ยาวเกิน: ย่อข้อมูลตัวละครที่ยาวมากก่อน (บทสนทนาอยู่ครบ บัดดี้ไม่ลืมเรื่อง) แล้วค่อยตัดแชทเก่า
+      if (e.tooLarge && opts.slimSystem && sys !== opts.slimSystem) { sys = opts.slimSystem; continue; }
       const smaller = e.tooLarge ? shrink(msgs, o, e) : null;
       if (smaller) { msgs = smaller.messages; o = smaller.opts; continue; }
       return handleFailure(p, model, e, run);
@@ -280,10 +335,10 @@ function handleFailure(p, model, e, run) {
     record(run, p, model, e, daily ? 'daily_limit' : 'rate_limit', ms);
     noteSoonest(run, until(ms));
     // OpenRouter นับโควตาฟรีรวมทั้งบัญชี เปลี่ยนโมเดลก็ไม่ช่วย: พักทั้งเจ้า
-    if (p.id === 'openrouter' && daily) { blocked.set(p.id, until(ms)); return null; }
+    if (p.id === 'openrouter' && daily) { rest(run, 'b', p.id, until(ms)); return null; }
     // Workers AI ใช้ neuron ฟรีรายวันครบ: พักทั้งเจ้าจนเที่ยงคืน UTC
-    if (isInternal(p) && daily) { blocked.set(p.id, until(ms)); return null; }
-    cooldown.set(key, until(ms));
+    if (isInternal(p) && daily) { rest(run, 'b', p.id, until(ms)); return null; }
+    rest(run, 'c', key, until(ms));
     return false;
   }
   if (e.status === 401 || e.status === 403) {
@@ -293,12 +348,18 @@ function handleFailure(p, model, e, run) {
   if (e.status === 402) {
     // เครดิตหมด (OpenRouter): พักทั้งเจ้า 1 ชั่วโมง
     record(run, p, model, e, 'no_credit', 3600000);
-    blocked.set(p.id, until(3600000));
+    rest(run, 'b', p.id, until(3600000));
     return null;
   }
   if (e.modelMissing) {
     record(run, p, model, e, 'model_missing', 0);
-    missing.set(`${p.id}:${model}`, until(6 * 3600000));
+    rest(run, 'm', `${p.id}:${model}`, until(6 * 3600000));
+    return false;
+  }
+  if (e.slowStart) {
+    const ms = p.premium ? SLOW_REST_PREMIUM_MS : SLOW_REST_MS;
+    record(run, p, model, e, 'slow_start', ms);
+    rest(run, 'c', key, until(ms));
     return false;
   }
   if (e.name === 'TimeoutError' || e.name === 'AbortError' || e.timeout) {
@@ -363,7 +424,7 @@ const LOG_KEEP_DAYS = 14;
 
 // เก็บ log ลงตาราง ai_failures (เขียนเป็น batch เดียวต่อการเรียก และเฉพาะตอนมีตัวล้ม)
 async function logFailures(env, run, result, opts) {
-  if (!run.fails.length && result) return;
+  if (!run.fails.length && !run.share.size && result) return;
   const purpose = String(opts.purpose || (opts.aux ? 'aux' : 'chat')).slice(0, 20);
   const served = result ? `${result.provider} ${result.model}` : '';
   for (const f of run.fails) console.warn('AI call failed', JSON.stringify({ ...f, purpose }));
@@ -388,7 +449,11 @@ async function logFailures(env, run, result, opts) {
        VALUES (?, ?, '-', 0, '-', 0, 'all_failed', 0, ?, '')`,
     ).bind(t, purpose, why));
   }
+  for (const [k, until] of run.share) {
+    rows.push(db.prepare('INSERT INTO ai_state (k, until) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET until = MAX(until, excluded.until)').bind(k, until));
+  }
   if (Math.random() < 0.02) {
+    rows.push(db.prepare('DELETE FROM ai_state WHERE until < ?').bind(t));
     rows.push(db.prepare('DELETE FROM ai_failures WHERE created_at < ?').bind(t - LOG_KEEP_DAYS * 86400000));
   }
   if (rows.length) await db.batch(rows);
@@ -442,6 +507,27 @@ export function estimateTokens(text) {
   return Math.ceil(thai / 1.5 + (s.length - thai) / 3.5) + 4;
 }
 
+function groqLimit(env) {
+  const raw = String(env?.GROQ_TPM ?? '').trim();
+  return raw && Number(raw) >= 0 ? Number(raw) : GROQ_TPM;
+}
+
+// จัดคำขอให้พอดีเพดานก่อนส่ง: ย่อข้อมูลตัวละครที่ยาวก่อน แล้วค่อยตัดแชทเก่าทีละข้อความ (ข้อความล่าสุดอยู่เสมอ)
+// ตัวประมาณ token ด้านบนเผื่อไว้มาก วัดกับตัวนับจริงของ gpt-oss (o200k) ได้ราว 0.71–0.75 เท่า จึงคูณ 0.78
+function fitTokens(limit, system, messages, opts) {
+  const real = (t) => Math.ceil(estimateTokens(t) * 0.78);
+  const room = limit - (opts.maxTokens ?? 2048) - 100;
+  const sizes = messages.map((m) => real(m.content));
+  let total = sizes.reduce((a, b) => a + b, 0);
+  let sys = system;
+  if (real(sys) + total > room && opts.slimSystem) sys = opts.slimSystem;
+  const base = real(sys);
+  let cut = 0;
+  while (base + total > room && cut < messages.length - 1) total -= sizes[cut++];
+  if (cut) while (cut < messages.length - 1 && messages[cut].role !== 'user') cut++;
+  return { system: sys, messages: cut ? messages.slice(cut) : messages, opts };
+}
+
 // ตัดข้อความเก่าออก (เก็บข้อความล่าสุดไว้เสมอ) และลดที่เผื่อคำตอบลง
 function shrink(messages, opts, e) {
   const maxTokens = opts.maxTokens ?? 2048;
@@ -471,8 +557,9 @@ export function activeModel(p) {
 // run = งบของการเรียกครั้งนี้ (นับจำนวนครั้งและเวลาที่เหลือ) ไม่ส่งมาก็ใช้ค่าปกติ
 async function callProvider(p, model, system, messages, opts, run) {
   const left = run ? run.deadline - Date.now() : CALL_TIMEOUT_MS;
-  const timeout = Math.max(3000, Math.min(CALL_TIMEOUT_MS, left - 1000));
+  const timeout = Math.max(3000, Math.min(opts.aux || isInternal(p) ? CALL_TIMEOUT_MS : STREAM_TIMEOUT_MS, left - 1000));
   if (run) {
+    if (run.fails.some((x) => x.kind === 'slow_start')) opts = { ...opts, firstTextMs: FIRST_TEXT_NEXT_MS };
     if (isInternal(p)) run.internal++;
     else run.external++;
   }
@@ -506,7 +593,9 @@ async function callWorkersAI(p, model, system, messages, opts, timeout) {
       : typeof out?.response === 'string' ? out.response
       : out?.choices?.[0]?.message?.content || out?.output_text || '';
     // qwen3 ใส่ความคิดไว้ใน <think>…</think> ตัดทิ้ง
-    return String(text).replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^[\s\S]*<\/think>/i, '').trim();
+    const clean = String(text).replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^[\s\S]*<\/think>/i, '').trim();
+    if (clean) opts.onText?.(clean);
+    return clean;
   } catch (e) {
     if (e.name === 'TimeoutError') throw e;
     const msg = String(e?.message || e);
@@ -581,43 +670,162 @@ async function callGemini(p, model, system, messages, opts, timeout = CALL_TIMEO
   if (!contents.length || contents[0].role !== 'user') {
     contents.unshift({ role: 'user', parts: [{ text: '(เริ่มเรื่อง)' }] });
   }
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.apiKey },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents,
-      generationConfig: { temperature: opts.temperature ?? 0.9, maxOutputTokens: opts.maxTokens ?? 2048 },
-    }),
-    signal: AbortSignal.timeout(timeout),
+  const stream = !opts.aux;
+  // 2.5 flash ปิดการ "คิดก่อนตอบ" ได้ (ตอบเร็วขึ้น) รุ่นอื่นเผื่อ token สำหรับคิดไว้
+  const noThink = /2\.5-flash/.test(model);
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`;
+  const body = {
+    systemInstruction: { parts: [{ text: system }] },
+    contents,
+    generationConfig: {
+      temperature: opts.temperature ?? 0.9,
+      maxOutputTokens: (opts.maxTokens ?? 2048) + (noThink ? 0 : 1500),
+      ...(noThink ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+    },
+  };
+  const pick = (d) => ({
+    text: (d?.candidates?.[0]?.content?.parts || []).map((x) => (x.thought ? '' : x.text || '')).join(''),
+    finish: d?.candidates?.[0]?.finishReason === 'MAX_TOKENS' ? 'length' : '',
+    error: d?.error,
   });
-  if (!res.ok) throw await httpFailure(res);
-  const data = await res.json();
-  const parts = data?.candidates?.[0]?.content?.parts || [];
-  return parts.map((x) => x.text || '').join('');
+  return request(url, { 'x-goog-api-key': p.apiKey }, body, pick, p, opts, timeout, stream);
+}
+
+// โมเดลที่ไม่รับช่องปิด/ลดการคิด (จำไว้ จะได้ไม่ส่งซ้ำ)
+const noReasoning = new Set();
+
+// โมเดลที่ "คิดก่อนตอบ": ให้คิดน้อยที่สุดเท่าที่โมเดลนั้นยอม เพราะผู้เล่นต้องรอช่วงคิด และ token ที่คิดนับรวมกับโควตาและความยาวคำตอบ
+// GLM 5.3 ปิดการคิดไม่ได้ และถ้าไม่บอกจะคิดระดับสูงสุด (max) จนคำตอบว่างหรือหมดเวลา
+function reasoningParams(p, model) {
+  if (noReasoning.has(`${p.id}:${model}`)) return {};
+  if (p.id === 'openrouter') {
+    if (/gpt-oss|glm-/.test(model)) return { reasoning: { effort: 'low', exclude: true } };
+    if (/gemma-4|qwen3|nemotron/.test(model)) return { reasoning: { enabled: false } };
+    return {};
+  }
+  if (/gpt-oss/.test(model)) return { reasoning_effort: 'low', ...(p.id === 'groq' ? { include_reasoning: false } : {}) };
+  if (p.id === 'groq' && /qwen/.test(model)) return { reasoning_effort: 'none' };
+  return {};
 }
 
 async function callOpenAICompatible(p, model, system, messages, opts, timeout = CALL_TIMEOUT_MS) {
-  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${p.apiKey}` };
+  const headers = { Authorization: `Bearer ${p.apiKey}` };
   if (p.id === 'openrouter') headers['X-Title'] = 'Buddy AI';
-  const res = await fetch(p.base.replace(/\/$/, '') + '/chat/completions', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model,
-      messages: [{ role: 'system', content: system }, ...messages],
-      temperature: opts.temperature ?? 0.9,
-      max_tokens: opts.maxTokens ?? 2048,
-      // โมเดลที่ "คิดก่อนตอบ" (gpt-oss) นับ token ที่ใช้คิดด้วย: ให้คิดน้อยๆ พอ ประหยัดโควตามาก
-      // OpenRouter ใช้ช่อง reasoning ของตัวเอง (และไม่ส่งข้อความที่คิดกลับมา)
-      ...(/gpt-oss/.test(model) ? (p.id === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } } : { reasoning_effort: 'low' }) : {}),
-    }),
-    signal: AbortSignal.timeout(timeout),
-  });
-  if (!res.ok) throw await httpFailure(res);
-  const data = await res.json();
-  return data?.choices?.[0]?.message?.content || '';
+  const stream = !opts.aux;
+  const reasoning = reasoningParams(p, model);
+  const body = {
+    model,
+    messages: [{ role: 'system', content: system }, ...messages],
+    temperature: opts.temperature ?? 0.9,
+    // GLM คิดเสมอ ต้องเผื่อ token สำหรับคิดเพิ่ม ไม่งั้นคำตอบโดนตัด
+    max_tokens: (opts.maxTokens ?? 2048) + (/glm-/.test(model) ? 2000 : 0),
+    ...(stream ? { stream: true } : {}),
+    ...reasoning,
+  };
+  const pick = (d) => {
+    const c = d?.choices?.[0];
+    return { text: c?.delta?.content ?? c?.message?.content ?? '', finish: c?.finish_reason || '', error: d?.error };
+  };
+  const url = p.base.replace(/\/$/, '') + '/chat/completions';
+  try {
+    return await request(url, headers, body, pick, p, opts, timeout, stream);
+  } catch (e) {
+    if (e.status !== 400 || !Object.keys(reasoning).length || !/reasoning|thinking/i.test(e.detail || '')) throw e;
+    noReasoning.add(`${p.id}:${model}`);
+    for (const k of Object.keys(reasoning)) delete body[k];
+    return request(url, headers, body, pick, p, opts, timeout, stream);
+  }
+}
+
+// ส่งคำขอแล้วอ่านคำตอบ (สตรีมหรือทั้งก้อน) คืนข้อความเต็ม
+// ระหว่างสตรีม ส่งข้อความที่เพิ่งมาให้ opts.onText(ส่วนใหม่) ผู้เล่นเห็นบัดดี้พิมพ์ทันที
+// opts.partial = คำตอบที่ไม่ครบยังใช้ได้ (แชท) ถ้าโดนตัดจะเก็บถึงบรรทัดที่จบสมบูรณ์ · เกมที่ต้องได้ JSON ครบไม่ใช้
+async function request(url, headers, body, pick, p, opts, timeout, stream) {
+  const ctl = new AbortController();
+  let why = null;
+  const stop = (err) => { why = err; ctl.abort(err); };
+  const total = setTimeout(() => stop(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), timeout);
+  const firstMs = Math.min(timeout, opts.firstTextMs || FIRST_TEXT_MS);
+  let watch = stream ? setTimeout(() => stop(Object.assign(new Error(`ไม่เริ่มตอบใน ${Math.round(firstMs / 1000)} วินาที`), { slowStart: true })), firstMs) : 0;
+  let text = '';
+  let sent = 0;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+      signal: ctl.signal,
+    });
+    if (!res.ok) throw await httpFailure(res);
+    if (!stream || !/event-stream/i.test(res.headers.get('content-type') || '')) {
+      clearTimeout(watch);
+      const out = pick(await res.json());
+      if (!out.text && out.error) throw streamError(out.error);
+      if (out.text) opts.onText?.(out.text);
+      return out.finish === 'length' && opts.partial ? cutTail(out.text) : out.text;
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let finish = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      buf += done ? dec.decode() + '\n' : dec.decode(value, { stream: true });
+      const at = buf.lastIndexOf('\n');
+      if (at >= 0) {
+        for (const line of buf.slice(0, at).split('\n')) {
+          if (!line.startsWith('data:')) continue; // บรรทัด ": OPENROUTER PROCESSING" คือสัญญาณว่ายังรออยู่ ไม่ใช่คำตอบ
+          const data = line.slice(5).trim();
+          if (!data || data === '[DONE]') continue;
+          let part;
+          try { part = pick(JSON.parse(data)); } catch { continue; }
+          if (part.error) throw streamError(part.error);
+          text += part.text;
+          if (part.finish) finish = part.finish;
+        }
+        buf = buf.slice(at + 1);
+      }
+      if (text) {
+        clearTimeout(watch);
+        if (!done) watch = setTimeout(() => stop(Object.assign(new Error('หยุดตอบกลางคัน'), { name: 'TimeoutError' })), IDLE_MS);
+        // ความคิดของโมเดล (<think>) ไม่ส่งให้ผู้เล่นเห็น
+        const thinking = /^\s*<think/i.test(text) && !/<\/think>/i.test(text);
+        if (!thinking && text.length > sent) {
+          opts.onText?.(sent ? text.slice(sent) : text.replace(/^\s*<think[\s\S]*?<\/think>\s*/i, ''));
+          sent = text.length;
+        }
+      }
+      if (done) break;
+    }
+    if (finish === 'error') throw streamError({ message: 'stream error' });
+    return finish === 'length' && opts.partial ? cutTail(text) : text;
+  } catch (e) {
+    const err = why || e;
+    // หลุดกลางคันแต่ได้เนื้อหามาพอเป็นคำตอบแล้ว: ใช้เท่าที่จบบรรทัด ไม่ต้องให้ผู้เล่นรอเริ่มใหม่
+    if (stream && opts.partial && text) {
+      const kept = cutTail(text);
+      if (kept.split('\n').filter((l) => l.trim()).length >= 4 && kept.length >= 150) return kept;
+    }
+    if (sent) opts.onReset?.();
+    throw err;
+  } finally {
+    clearTimeout(total);
+    clearTimeout(watch);
+  }
+}
+
+function streamError(error) {
+  const detail = String(error?.message || JSON.stringify(error || '')).slice(0, 600);
+  const code = Number(error?.code) || 502;
+  return Object.assign(new Error(code === 429 ? 'เกินโควตา (429)' : detail), { status: code, detail });
+}
+
+// คำตอบโดนตัดกลางประโยค (token หมดหรือหลุดกลางคัน): เก็บถึงบรรทัดสุดท้ายที่เครื่องหมาย * และ " ปิดครบ
+export function cutTail(text) {
+  const lines = String(text || '').split('\n');
+  const open = (l) => (l.match(/\*/g) || []).length % 2 === 1 || (l.match(/"/g) || []).length % 2 === 1 || !/[*"”\]]\s*$/.test(l);
+  while (lines.length > 2 && open(lines[lines.length - 1])) lines.pop();
+  return lines.join('\n');
 }
 
 async function httpFailure(res) {
@@ -641,6 +849,6 @@ async function httpFailure(res) {
   if (lr) { err.limit = +lr[1]; err.requested = +lr[2]; }
   err.modelMissing =
     (res.status === 404 || res.status === 400) &&
-    /model_not_found|does not exist|not found|decommissioned|deprecated|no longer supported|is not supported for generateContent/i.test(detail);
+    /model_not_found|no endpoints found|unavailable for free|does not exist|not found|decommissioned|deprecated|no longer supported|is not supported for generateContent/i.test(detail);
   return err;
 }
