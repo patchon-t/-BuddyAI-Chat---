@@ -204,9 +204,10 @@ async function handleApi(request, env, url, ctx) {
     const buddies = await listBuddies(db, env, user);
     const ids = buddies.map((b) => b.id);
     const mineIds = buddies.filter((b) => b.mine && b.userMade).map((b) => b.id);
+    // creatorStats ต้องใช้ db ไม่ใช่ reads: มันสร้างแถวตัวนับให้บัดดี้ใหม่ และจดวันเริ่มแคมเปญ (reads เขียนไม่ได้)
     const [counts, bonds, likes, ratings, myLikes, earnings, settings, v3d] = await Promise.all([
       getChatCounts(reads, ids), user ? getBonds(reads, user.id) : {}, getLikeCounts(reads, ids), getRatings(reads, ids), getMyLikes(reads, user?.id),
-      user ? creatorStats(reads, mineIds, user.id) : {}, getSettings(reads), verified3dIds(reads),
+      mineIds.length ? creatorStats(db, mineIds, user.id) : {}, getSettings(reads), verified3dIds(reads),
     ]);
     const promoWindow = mineIds.length ? await creatorPromoWindow(db, settings) : null;
     return json({
