@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="th">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Buddy AI</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; box-sizing: border-box; background: #12142a; color: #c7cae8; text-align: center; font: 16px/1.7 system-ui, sans-serif; }
+  h1 { margin: 0; color: #eef0ff; font-size: 20px; }
+  p { margin: 0; }
+  button { padding: 12px 28px; border: 0; border-radius: 999px; background: #ff6b4a; color: #fff; font: inherit; font-weight: 600; }
+</style>
+<h1>ยังเข้า Buddy AI ไม่ได้</h1>
+<p>เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง</p>
+<button type="button" id="go">ลองใหม่</button>
+<script>
+  // ที่อยู่ต้องตรงกับ server.url ใน capacitor.config.json
+  function open() { location.replace('https://buddyai-chat.namo2024mntik.workers.dev/'); }
+  document.getElementById('go').onclick = open;
+  window.addEventListener('online', open);
+</script>
+</html>

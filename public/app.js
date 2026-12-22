@@ -3535,6 +3535,106 @@ async function saveDonateQr() {
   }
 }
 
+/* ---------- แอปมือถือ (โฟลเดอร์ mobile/) ---------- */
+// แอปเปิดเว็บนี้ใน WebView และเพิ่มคำว่า BuddyAIApp ใน user agent · ปลั๊กอินของแอปอยู่ที่ Capacitor.Plugins
+const appPlugins = /\bBuddyAIApp\//.test(navigator.userAgent) ? window.Capacitor?.Plugins : null;
+const inApp = !!appPlugins?.AdMob;
+const APP_LOGIN_KEY = 'bai_app_login';
+
+const toB64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+// Google ไม่ให้ล็อกอินใน WebView: เปิดเบราว์เซอร์ของเครื่อง แล้วรับรหัสใช้ครั้งเดียวกลับมาทางลิงก์ app.buddyai.chat://login
+async function appGoogleLogin() {
+  const verifier = toB64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = toB64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  localStorage.setItem(APP_LOGIN_KEY, verifier);
+  await appPlugins.Browser.open({ url: `${location.origin}/api/auth/google?app=${challenge}` });
+}
+
+async function onAppLink(link) {
+  const verifier = localStorage.getItem(APP_LOGIN_KEY);
+  if (!verifier || !/^app\.buddyai\.chat:\/\/login\?/.test(link || '')) return; // ไม่ได้เริ่มล็อกอินจากแอปนี้ หรือใช้ลิงก์นี้ไปแล้ว
+  localStorage.removeItem(APP_LOGIN_KEY);
+  appPlugins.Browser.close().catch(() => {});
+  const q = new URLSearchParams(link.slice(link.indexOf('?')));
+  if (q.get('error') || !q.get('code')) return openAuthWithError(q.get('error') || 'เข้าสู่ระบบไม่สำเร็จ ลองใหม่อีกครั้ง');
+  try {
+    await api('/api/auth/app-login', { method: 'POST', body: { code: q.get('code'), verifier } });
+    location.replace('/?login=google');
+  } catch (e) { openAuthWithError(e.message); }
+}
+
+// ปุ่มย้อนกลับของ Android: ปิดหน้าต่างบนสุดก่อน แล้วถอยทีละหน้า อยู่หน้าแรกแล้วจึงออกจากแอป
+function onAppBack() {
+  if (adBusy) return;
+  if (document.body.classList.contains('dream-open')) return closeDream();
+  const open = [...document.querySelectorAll('.modal:not([hidden])')].pop();
+  if (open) {
+    const x = open.querySelector('[data-close], [data-close-info], [data-close-auth], [data-close-pfedit], [data-close-bug], [data-close-idcard]');
+    return x ? x.click() : appPlugins.App.exitApp();
+  }
+  if (currentView === 'chat') return show('chats');
+  if (currentView !== 'home') return show('home');
+  appPlugins.App.exitApp();
+}
+
+function bindApp() {
+  if (!inApp) return;
+  appPlugins.App.addListener('backButton', onAppBack);
+  appPlugins.App.addListener('appUrlOpen', (e) => onAppLink(e?.url));
+  // แอปถูกปิดไประหว่างล็อกอินในเบราว์เซอร์: ลิงก์เป็นตัวเปิดแอปขึ้นมาใหม่
+  appPlugins.App.getLaunchUrl().then((r) => onAppLink(r?.url)).catch(() => {});
+}
+
+/* AdMob: โหลดโฆษณาหลังกดปุ่ม เพราะต้องแนบ token ของการดูครั้งนี้ไปให้ Google ส่งกลับมายืนยันกับเซิร์ฟเวอร์ */
+let admobReady = null;
+function setupAdmob() {
+  admobReady ||= (async () => {
+    const { AdMob } = appPlugins;
+    // ผู้เล่นมีทั้งวัยรุ่นและผู้ใหญ่ จึงรับเฉพาะโฆษณาที่เหมาะกับวัยรุ่น
+    await AdMob.initialize({ maxAdContentRating: 'Teen' });
+    try {
+      const c = await AdMob.requestConsentInfo(); // บางประเทศต้องถามความยินยอมก่อน
+      if (c.status === 'REQUIRED' && c.isConsentFormAvailable) await AdMob.showConsentForm();
+    } catch (e) { console.warn('consent', e); }
+  })().catch((e) => { admobReady = null; throw e; });
+  return admobReady;
+}
+
+async function watchAdmob() {
+  const { AdMob } = appPlugins;
+  const cur = { mode: 'admob', granted: false, startedAt: 0, token: null, subs: [] };
+  adBusy = true;
+  adCurrent = cur;
+  refreshAdOffer();
+  const on = async (name, fn) => { cur.subs.push(await AdMob.addListener(name, (e) => { if (adCurrent === cur) fn(e); })); };
+  try {
+    await setupAdmob();
+    await on('onRewardedVideoAdReward', () => { cur.granted = true; });
+    await on('onRewardedVideoAdDismissed', () => finishAd());
+    await on('onRewardedVideoAdFailedToShow', () => finishAd('เปิดโฆษณาไม่สำเร็จ ลองใหม่อีกครั้งนะ'));
+    const { token } = await api('/api/ads/start', { method: 'POST', body: { via: 'admob' } });
+    cur.token = token;
+    cur.startedAt = Date.now();
+    await AdMob.prepareRewardVideoAd({ adId: adsCfg.unit, isTesting: !!adsCfg.test, ssv: { userId: me.id, customData: token } });
+    // showRewardVideoAd ตอบกลับเฉพาะตอนได้รางวัล ถ้าปิดก่อนจบจะรู้จากเหตุการณ์ Dismissed จึงไม่รอที่นี่
+    AdMob.showRewardVideoAd({ adId: adsCfg.unit }).catch((e) => { console.warn('ad show', e); if (adCurrent === cur) finishAd('เปิดโฆษณาไม่สำเร็จ ลองใหม่อีกครั้งนะ'); });
+  } catch (e) {
+    console.warn('admob', e);
+    if (adCurrent === cur) finishAd(e.status ? e.message : 'ตอนนี้ยังไม่มีโฆษณา ลองใหม่ทีหลังนะ');
+  }
+}
+
+// รอ Google ยืนยันกับเซิร์ฟเวอร์ ปกติไม่กี่วินาที ถ้านานกว่านี้เหรียญจะเข้าเองทีหลัง
+async function claimAdReward(token) {
+  for (let i = 0; ; i++) {
+    try { return await api('/api/ads/claim', { method: 'POST', body: { token } }); } catch (e) {
+      if (e.code !== 'ad_pending' || i >= 7) throw e;
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+  }
+}
+
 /* ---------- ดูโฆษณาแลกเหรียญ (Rewarded) ---------- */
 // ดูได้วันละ adsCfg.perDay ครั้ง ได้ครั้งละ adsCfg.reward เหรียญ (5 ครั้ง × 5 เหรียญ = 25 เหรียญ)
 // โหมด adsense ใช้ Ad Placement API ของ AdSense (adBreak แบบ reward) ผ่านสคริปต์ AdSense ที่อยู่ใน <head> แล้ว
@@ -3563,7 +3663,7 @@ function adOfferHtml(ad, host) {
     <div><b>${ic('play')}ดูโฆษณา ${perDay} ครั้ง รับ ${(perDay * reward).toLocaleString()} เหรียญ</b>
       <span class="ad-dots" role="img" aria-label="วันนี้ดูแล้ว ${ad.used} จาก ${perDay} ครั้ง">${dots}</span>
       <small>${left > 0 ? `ได้ครั้งละ ${reward} เหรียญ · ดูให้จบจึงได้เหรียญ` : 'วันนี้ครบแล้ว พรุ่งนี้มาดูใหม่ได้'}${waiting && adPrep.failed ? ' · ตอนนี้ยังไม่มีโฆษณา' : ''}</small></div>
-    <button class="btn" id="watch-ad" type="button" ${enabled ? '' : 'disabled'}>${label}</button>
+    <button class="btn btn-primary" id="watch-ad" type="button" ${enabled ? '' : 'disabled'}>${label}</button>
   </div>`;
 }
 
@@ -3617,6 +3717,7 @@ function prepareAdsenseReward() {
 
 function watchAd() {
   if (adBusy || !adsCfg) return;
+  if (adsCfg.mode === 'admob') return watchAdmob();
   if (adsCfg.mode === 'adsense') return watchAdsense();
   return watchGpt();
 }
@@ -3700,15 +3801,16 @@ async function finishAd(msg) {
   adCurrent = null;
   if (!cur) return;
   clearTimeout(cur.timer);
+  for (const s of cur.subs || []) s?.remove?.();
   if (cur.mode === 'gpt') { try { window.googletag.destroySlots([cur.slot]); } catch {} }
   const granted = cur.mode === 'adsense' ? cur.run.viewed : cur.granted;
   if (granted) {
     try {
       const token = cur.token || (await cur.tokenP).token;
       // เซิร์ฟเวอร์ให้เหรียญหลังเริ่มไปแล้วอย่างน้อย 15 วิ
-      const wait = 15500 - (Date.now() - cur.startedAt);
+      const wait = cur.mode === 'admob' && !adsCfg.test ? 0 : 15500 - (Date.now() - cur.startedAt);
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      const out = await api('/api/ads/claim', { method: 'POST', body: { token } });
+      const out = await claimAdReward(token);
       setWallet(out.wallet);
       if (typeof out.left === 'number') adStat = { used: out.used, left: out.left };
       toast(out.left > 0
@@ -5798,7 +5900,7 @@ function toggleSpecial() {
   localStorage.setItem(SPECIAL_KEY, on ? '1' : '0');
   renderSpecialChip();
   toast(on
-    ? `เปิดโมเดลพิเศษแล้ว ใช้ ${sp.cost} เหรียญต่อคำตอบ (หักเฉพาะตอนตอบสำเร็จ)${sp.paidModelDays ? ` · เติมเหรียญแพ็กไหนก็ได้ ใช้ฟรี ${sp.paidModelDays} วัน` : ''}`
+    ? `เปิดโมเดลพิเศษแล้ว ใช้ ${sp.cost} เหรียญต่อคำตอบ (หักเฉพาะตอนตอบสำเร็จ)${sp.paidModelDays && topupCfg ? ` · เติมเหรียญแพ็กไหนก็ได้ ใช้ฟรี ${sp.paidModelDays} วัน` : ''}`
     : 'ปิดโมเดลพิเศษแล้ว คุยต่อได้ตามปกติ');
 }
 
@@ -6366,9 +6468,10 @@ function applyStatus(s) {
   $('#demo-banner').hidden = !s.demo;
   googleLogin = !!s.googleLogin;
   googleMissing = s.googleMissing || [];
-  adsCfg = s.ads || null;
-  donateCfg = s.donate || null;
-  topupCfg = s.topup || null;
+  adsCfg = (inApp ? s.admob : s.ads) || null;
+  // กติกา Play Store: ของดิจิทัลในแอปต้องจ่ายผ่าน Google เท่านั้น จึงไม่แสดงการจ่ายผ่านพร้อมเพย์ในแอป (บนเว็บยังใช้ได้)
+  donateCfg = (!inApp && s.donate) || null;
+  topupCfg = (!inApp && s.topup) || null;
   $('#topup-panel').hidden = !topupCfg;
   setupDonate();
 }
@@ -6418,6 +6521,7 @@ async function init() {
   handleGoogleReturn();
   handleBuddyLink();
   if (!saved) await restoreNav();
+  bindApp();
   await startBackground();
   // ตั้งตัวช่วยของเบราว์เซอร์ไว้: ครั้งหน้าถ้าเปิดเว็บแล้วเซิร์ฟเวอร์ไม่ตอบเลย จะได้เห็นหน้าแจ้งเตือนแทนหน้า error
   navigator.serviceWorker?.register('/sw.js').catch((e) => console.warn('sw', e));
@@ -6521,6 +6625,7 @@ function openAuthWithError(message) {
 
 // ปุ่ม Google แสดงตลอด ถ้าเซิร์ฟเวอร์ยังตั้งค่าไม่ครบ บอกให้ชัดว่าขาดอะไร
 $('#google-login').addEventListener('click', (e) => {
+  if (googleLogin && inApp) { e.preventDefault(); appGoogleLogin().catch(() => openAuthWithError('เปิดหน้าเข้าสู่ระบบไม่ได้ ลองใหม่อีกครั้ง')); return; }
   if (googleLogin) return;
   e.preventDefault();
   const what = googleMissing.length ? ` (ยังไม่มี ${googleMissing.join(' และ ')})` : '';

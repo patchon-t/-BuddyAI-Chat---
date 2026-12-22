@@ -1,0 +1,17 @@
+{
+  "appId": "app.buddyai.chat",
+  "appName": "Buddy AI",
+  "webDir": "www",
+  "appendUserAgent": "BuddyAIApp/1",
+  "backgroundColor": "#12142a",
+  "server": {
+    "url": "https://buddyai-chat.namo2024mntik.workers.dev",
+    "errorPath": "offline.html"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable",
+      "style": "DARK"
+    }
+  }
+}

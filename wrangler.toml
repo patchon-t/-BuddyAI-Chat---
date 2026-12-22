@@ -37,6 +37,8 @@ GOOGLE_CLIENT_ID = "197215038943-11osipvvvq85jvkj7i5b7s9tge49ec06.apps.googleuse
 ADS_PUBLISHER_ID = "pub-7536097275844301"
 # ดูโฆษณาแลกเหรียญด้วย AdSense (ดูครบ 5 ครั้งต่อวันได้ 25 เหรียญ) ปิดได้ด้วย ADS_REWARDED = "off"
 ADS_REWARDED = "adsense"
+# โฆษณาแลกเหรียญในแอปมือถือ (AdMob) ไม่ตั้ง = โฆษณาทดสอบของ Google ซึ่งไม่มีรายได้ · ดูขั้นตอนใน mobile/README.md
+# ADMOB_REWARDED_UNIT = "ca-app-pub-xxxxxxxxxxxxxxxx/yyyyyyyyyy"
 
 # ค่าสำหรับเว็บทดลอง (preview) ที่ Cloudflare สร้างให้ทุก Pull Request
 [previews.vars]
