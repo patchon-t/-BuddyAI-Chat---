@@ -11,10 +11,15 @@ const APP_LINK = 'app.buddyai.chat://login'; // ต้องตรงกับ i
 const APP_CODE_MS = 5 * 60 * 1000;
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 
-export const googleEnabled = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+// ตัดช่องว่าง/ขึ้นบรรทัดใหม่ที่ติดมาตอนวางค่าใน Cloudflare เพราะ Google จะถือว่าเป็นคนละรหัส
+const clean = (v) => String(v || '').trim();
+const clientId = (env) => clean(env.GOOGLE_CLIENT_ID);
+const clientSecret = (env) => clean(env.GOOGLE_CLIENT_SECRET);
+
+export const googleEnabled = (env) => !!(clientId(env) && clientSecret(env));
 // ชื่อค่าที่ยังขาด (บอกแค่ชื่อ ไม่เปิดเผยค่า)
 export const googleMissing = (env) =>
-  ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'].filter((k) => !env[k]);
+  ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'].filter((k) => !clean(env[k]));
 
 const enc = new TextEncoder();
 const b64url = (buf) =>
@@ -75,6 +80,15 @@ export async function redeemAppLogin(db, body) {
   return row.user_id;
 }
 
+// ข้อความตามสาเหตุที่ Google แจ้ง: ค่าที่ตั้งไว้ผิด ลองใหม่กี่ครั้งก็ไม่หาย ต้องให้ผู้ดูแลแก้
+function tokenError(reason) {
+  if (reason === 'invalid_grant') return 'การเข้าสู่ระบบหมดเวลา ลองใหม่อีกครั้ง';
+  if (reason === 'invalid_client' || reason === 'unauthorized_client') {
+    return `ระบบล็อกอิน Google ตั้งค่าไม่ถูกต้อง ผู้ดูแลต้องใส่ GOOGLE_CLIENT_SECRET ใหม่ (${reason})`;
+  }
+  return `Google ไม่ยืนยันการเข้าสู่ระบบ ลองใหม่อีกครั้ง (${reason})`;
+}
+
 // ขั้นที่ 1: ส่งผู้ใช้ไปหน้าเลือกบัญชีของ Google
 export async function startGoogleLogin(request, env) {
   if (!googleEnabled(env)) return fail(request, 'ยังไม่ได้เปิดการเข้าสู่ระบบด้วย Google');
@@ -85,7 +99,7 @@ export async function startGoogleLogin(request, env) {
   const app = new URL(request.url).searchParams.get('app') || '';
   const appPart = CHALLENGE_RE.test(app) ? `.${app}` : '';
   const params = new URLSearchParams({
-    client_id: env.GOOGLE_CLIENT_ID,
+    client_id: clientId(env),
     redirect_uri: redirectUri(request),
     response_type: 'code',
     scope: 'openid profile',
@@ -114,20 +128,25 @@ export async function finishGoogleLogin(request, env, db) {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       code,
-      client_id: env.GOOGLE_CLIENT_ID,
-      client_secret: env.GOOGLE_CLIENT_SECRET,
+      client_id: clientId(env),
+      client_secret: clientSecret(env),
       redirect_uri: redirectUri(request),
       grant_type: 'authorization_code',
       code_verifier: verifier,
     }),
   });
-  if (!res.ok) return fail(request, 'Google ไม่ยืนยันการเข้าสู่ระบบ ลองใหม่อีกครั้ง');
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    const reason = String(err.error || `http_${res.status}`).replace(/[^a-z0-9_]/gi, '').slice(0, 40);
+    console.error('google token exchange failed:', res.status, reason, err.error_description || '');
+    return fail(request, tokenError(reason));
+  }
   const { id_token: idToken } = await res.json();
 
   // id_token ได้มาจาก Google โดยตรงผ่าน HTTPS จึงอ่านข้อมูลได้เลย แต่ยังตรวจค่าที่สำคัญ
   const claims = decodeJwt(idToken);
   const validIssuer = claims && (claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com');
-  if (!validIssuer || claims.aud !== env.GOOGLE_CLIENT_ID || !claims.sub || claims.exp * 1000 < now()) {
+  if (!validIssuer || claims.aud !== clientId(env) || !claims.sub || claims.exp * 1000 < now()) {
     return fail(request, 'ข้อมูลจาก Google ไม่ถูกต้อง');
   }
 
