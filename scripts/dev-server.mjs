@@ -49,6 +49,7 @@ class D1Shim {
     catch (e) { this.db.exec('ROLLBACK'); throw e; }
   }
 }
+env.CF_VERSION_METADATA = { id: 'dev', tag: '', timestamp: process.env.DEV_VERSION || new Date().toISOString() };
 if (process.env.ADMIN_USERNAMES) env.ADMIN_USERNAMES = process.env.ADMIN_USERNAMES;
 for (const k of ['ADS_PUBLISHER_ID', 'ADS_REWARDED_UNIT', 'PROMPTPAY_ID', 'SLIP_VERIFY_KEY', 'SLIP_VERIFY_URL', 'TOPUP_RECEIVER_NAME', 'TOPUP_RECEIVER_ACCOUNT', 'PREMIUM_MODELS']) if (process.env[k]) env[k] = process.env[k];
 env.DB = new D1Shim(process.env.DEV_DB || join(root, '.dev-data.sqlite'));

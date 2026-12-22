@@ -12,6 +12,124 @@
   <meta name="apple-mobile-web-app-title" content="Buddy AI">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- หน้าแจ้งเตือนตอนเปิดแอปไม่ได้: อยู่ในไฟล์นี้ทั้งหมด (ไม่พึ่ง app.js หรือ style.css) เพราะต้องขึ้นได้แม้สองไฟล์นั้นโหลดไม่มา
+       ตอนที่แม้แต่หน้านี้ก็โหลดไม่ได้ sw.js จะเปิด offline.html แทน -->
+  <style>
+    .boot { position: fixed; inset: 0; z-index: 9999; display: grid; place-content: center; justify-items: center; background: #12142a; color: #c7cae8; }
+    .boot-note { max-width: 320px; padding: 0 20px; text-align: center; color: #c7cae8; font: 400 15px/1.7 'Anuphan', system-ui, sans-serif; }
+    .boot-note b { display: block; margin-bottom: 6px; color: #eef0ff; font-weight: 700; font-size: 18px; }
+    .boot-note button { margin-top: 16px; padding: 11px 26px; border: 0; border-radius: 999px; background: #ff6b4a; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    .boot-note button:disabled { opacity: .6; }
+    .boot-note small { display: block; margin-top: 10px; color: #8e93ba; font-size: 13px; }
+  </style>
+  <script>
+    (function () {
+      var KEY = 'buddyai:boot-tries';
+      var WAITS = [2, 4, 8, 15, 30];       // วินาทีก่อนลองรอบถัดไป นานขึ้นเรื่อยๆ จะได้ไม่วนรีเฟรชถี่และไม่รุมเซิร์ฟเวอร์
+      var SLOW = 12000, STUCK = 45000, GIVE_UP = 5;
+      var ended = false, shown = false, checking = false, left = 0, tick = 0, polls = 0, last = 'broken', slowT, stuckT;
+      function tries(v) {
+        try {
+          if (v === undefined) return Number(sessionStorage.getItem(KEY)) || 0;
+          if (v) sessionStorage.setItem(KEY, v); else sessionStorage.removeItem(KEY);
+        } catch (e) { return 3; }
+        return v;
+      }
+      function el(id) { return document.getElementById(id); }
+      function wait(n) { return WAITS[Math.min(n, WAITS.length - 1)]; }
+      // บอกตามที่รู้จริงเท่านั้น: "อัปเดต" ใช้เมื่อเซิร์ฟเวอร์ยืนยันมาเอง
+      var TEXT = {
+        offline: ['อินเทอร์เน็ตหลุดอยู่', 'พอเน็ตกลับมา แอปจะเปิดต่อให้เอง'],
+        down: ['ยังติดต่อเซิร์ฟเวอร์ไม่ได้', 'กำลังลองใหม่ให้เรื่อยๆ ไม่ต้องรีเฟรชเอง'],
+        updating: ['กำลังอัปเดตเซิร์ฟเวอร์', 'รอสักครู่นะ เสร็จแล้วแอปจะเปิดให้เอง'],
+        fresh: ['แอปเพิ่งอัปเดตเมื่อกี้', 'กำลังเปิดเวอร์ชันใหม่ให้'],
+        broken: ['แอปโหลดมาไม่ครบ', 'กำลังโหลดใหม่ให้เอง'],
+        stuck: ['ยังเปิดแอปไม่สำเร็จ', 'ลองกดอีกครั้ง หรืออัปเดตเบราว์เซอร์เป็นรุ่นล่าสุดแล้วเปิดใหม่นะ']
+      };
+      function paint(kind) {
+        var box = el('boot-note'), t = TEXT[kind];
+        last = kind;
+        if (!box) {
+          var boot = el('boot');
+          if (!boot) return;
+          var old = boot.querySelector('.boot-text');
+          if (old) old.style.display = 'none';
+          box = document.createElement('div');
+          box.id = 'boot-note';
+          box.className = 'boot-note';
+          box.innerHTML = '<b></b><span></span><br><button type="button">ลองเดี๋ยวนี้</button><small aria-live="off"></small>';
+          box.querySelector('button').onclick = function () { check(true); };
+          boot.appendChild(box);
+        }
+        box.querySelector('b').textContent = t[0];
+        box.querySelector('span').textContent = t[1];
+      }
+      function count(sec, then) {
+        clearInterval(tick);
+        left = sec;
+        var show = function () { var s = document.querySelector('#boot-note small'); if (s) s.textContent = left > 0 ? 'ลองใหม่ใน ' + left + ' วินาที' : 'กำลังลอง…'; };
+        show();
+        tick = setInterval(function () { left--; show(); if (left <= 0) { clearInterval(tick); then(); } }, 1000);
+      }
+      function reload() { tries(tries() + 1); location.reload(); }
+      function check(now) {
+        if (ended || checking) return;
+        checking = true;
+        clearInterval(tick);
+        var over = false;
+        var finish = function (kind, up) {
+          if (over || ended) return;
+          over = true;
+          checking = false;
+          paint(kind);
+          if (up && now) reload();
+          else if (up && tries() >= GIVE_UP) { paint('stuck'); var s = document.querySelector('#boot-note small'); if (s) s.textContent = ''; } // โหลดใหม่หลายรอบแล้วไม่หาย: ไม่วนต่อ
+          else if (up) { polls = 0; count(wait(tries()), reload); }
+          else count(wait(polls++), function () { check(); });
+        };
+        var bad = function () { finish(navigator.onLine === false ? 'offline' : 'down', false); };
+        setTimeout(bad, 8000);
+        fetch('/api/health', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+          if (r.status === 404) return finish('broken', true); // เซิร์ฟเวอร์ยังเป็นรุ่นก่อนที่จะมีหน้านี้
+          return r.json().then(function (d) {
+            if (r.ok) finish(d.age !== null && d.age < 180 ? 'fresh' : 'broken', true);
+            else finish(d.code === 'updating' ? 'updating' : 'down', false);
+          });
+        }).catch(bad);
+      }
+      function fail(kind) {
+        if (ended) return;
+        clearTimeout(slowT); clearTimeout(stuckT);
+        if (shown) return;
+        // app.js รุ่นก่อนหน้าเปิดแอปสำเร็จแล้วแต่ยังไม่รู้จักหน้านี้: ไม่ต้องทำอะไร
+        var boot = el('boot');
+        if (document.readyState !== 'loading' && (!boot || boot.classList.contains('done'))) return window.__boot.done();
+        shown = true;
+        paint(navigator.onLine === false ? 'offline' : kind);
+        if (!el('boot')) document.addEventListener('DOMContentLoaded', function () { paint(last); });
+        check();
+      }
+      window.__boot = {
+        failed: false,
+        fail: function (kind) { window.__boot.failed = true; fail(kind); },
+        // app.js เปิดหน้าได้แล้ว
+        done: function () { ended = true; window.__boot.failed = false; clearInterval(tick); clearTimeout(slowT); clearTimeout(stuckT); tries(0); }
+      };
+      // ไฟล์หลักโหลดไม่มา หรือโหลดมาคนละรุ่นกันจนเปิดไม่ขึ้น (เกิดได้ช่วงไม่กี่วินาทีที่เวอร์ชันใหม่กำลังขึ้น)
+      window.addEventListener('error', function (e) {
+        var t = e.target;
+        if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+          if (/^(app\.js|style\.css)$/.test(t.getAttribute('src') || t.getAttribute('href') || '')) window.__boot.fail('broken');
+        } else if (e.filename && /\/app\.js/.test(e.filename)) window.__boot.fail('broken');
+      }, true);
+      window.addEventListener('online', function () { if (shown) check(); });
+      slowT = setTimeout(function () {
+        var p = document.querySelector('.boot-text');
+        if (p && !ended && !shown) p.textContent = 'ใช้เวลานานกว่าปกติ กำลังโหลดต่อให้อยู่…';
+      }, SLOW);
+      stuckT = setTimeout(function () { fail('broken'); }, STUCK * (1 + tries())); // เน็ตช้ามาก: รอบถัดไปรอนานขึ้น
+    })();
+  </script>
   <!-- ขอข้อมูลเริ่มต้นตั้งแต่ตอนนี้ ไม่ต้องรอโหลด app.js เสร็จก่อน (app.js หยิบไปใช้ใน api()) -->
   <script>
     window.__early = {};
