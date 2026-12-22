@@ -111,6 +111,40 @@ export async function startGoogleLogin(request, env) {
   return redirect(`${AUTH_URL}?${params}`, [stateCookie(`${state}.${verifier}${appPart}`, request, 600)]);
 }
 
+const SETUP_ERROR = 'การเข้าสู่ระบบด้วย Google ยังตั้งค่าไม่ถูกต้อง โปรดแจ้งผู้ดูแล';
+// วิธีแก้ของผู้ดูแลแต่ละรหัสอยู่ใน README หัวข้อเข้าสู่ระบบด้วย Google
+const TOKEN_ERRORS = {
+  invalid_client: `${SETUP_ERROR} (invalid_client)`,
+  unauthorized_client: `${SETUP_ERROR} (unauthorized_client)`,
+  redirect_uri_mismatch: `${SETUP_ERROR} (redirect_uri_mismatch)`,
+  invalid_grant: 'การเข้าสู่ระบบหมดเวลาหรือถูกใช้ไปแล้ว ลองใหม่อีกครั้ง (invalid_grant)',
+  network: 'ติดต่อ Google ไม่ได้ชั่วคราว ลองใหม่อีกครั้ง',
+};
+
+// แลก code เป็น id_token · ถ้าไม่สำเร็จคืนรหัสข้อผิดพลาดแทน
+async function exchangeCode(request, env, code, verifier) {
+  try {
+    const res = await fetch(TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: setting(env, 'GOOGLE_CLIENT_ID'),
+        client_secret: setting(env, 'GOOGLE_CLIENT_SECRET'),
+        redirect_uri: redirectUri(request),
+        grant_type: 'authorization_code',
+        code_verifier: verifier,
+      }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) return { idToken: body.id_token };
+    if (res.status >= 500) return { error: 'network' };
+    return { error: /^[a-z_]{1,40}$/.test(body.error) ? body.error : `http_${res.status}` };
+  } catch {
+    return { error: 'network' };
+  }
+}
+
 // ขั้นที่ 2: Google ส่งผู้ใช้กลับมาพร้อม code → แลก token → สร้าง/หาบัญชี → ล็อกอิน
 export async function finishGoogleLogin(request, env, db) {
   if (!googleEnabled(env)) return fail(request, 'ยังไม่ได้เปิดการเข้าสู่ระบบด้วย Google');
