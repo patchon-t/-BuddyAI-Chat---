@@ -1,23 +1,36 @@
-# แอป Buddy AI สำหรับ Android
+# แอป Buddy AI (Android และเตรียมไว้สำหรับ iOS)
 
-แอปนี้เปิดเว็บจริง (`server.url` ใน `capacitor.config.json`) จึงใช้บัญชี แชท และเหรียญเดียวกับเว็บ
-แก้หน้าเว็บแล้ว deploy แอปก็เปลี่ยนตามทันที ต้องสร้างแอปใหม่เฉพาะตอนแก้ไฟล์ในโฟลเดอร์นี้
+แอปเนทีฟเขียนด้วย Kotlin และ Compose Multiplatform ทุกหน้าจอวาดในเครื่อง ไม่ได้เปิดเว็บ
+บัญชี แชท เหรียญ และ AI ใช้เซิร์ฟเวอร์เดียวกับเว็บ (`src/`) แชทที่เคยเปิดมีสำเนาในเครื่อง อ่านได้ตอนไม่มีเน็ต
 
-สิ่งที่ต่างจากเว็บ
-- โฆษณาแลกเหรียญใช้ Google AdMob แทน AdSense
-- ไม่แสดงการเติมเหรียญและสนับสนุนผ่านพร้อมเพย์ เพราะ Play Store ให้ขายของดิจิทัลผ่านระบบของ Google เท่านั้น
-- ล็อกอิน Google เปิดในเบราว์เซอร์ของเครื่อง แล้วกลับเข้าแอปเอง
+| โฟลเดอร์ | มีอะไร |
+| --- | --- |
+| `shared/src/commonMain` | หน้าจอและตรรกะทั้งหมด ใช้ร่วมกันทั้ง Android และ iOS |
+| `androidApp` | ส่วนของ Android: เลือกรูป เบราว์เซอร์ โฆษณา AdMob ที่เก็บไฟล์ |
+| `shared/src/iosMain` | ส่วนของ iOS |
+| `shared/src/desktopTest` | ทดสอบทั้งแอปกับเซิร์ฟเวอร์ในเครื่อง |
 
-## สร้าง APK
+## ขนาดจอ
 
-ต้องมี Node 24 ขึ้นไป, JDK 21 และ Android SDK (ตั้ง `ANDROID_HOME`)
+ดูจากขนาดหน้าต่างของแอป จึงใช้ได้กับการหมุนจอ แบ่งจอ และจอพับ (`Size` ใน `ui/Theme.kt`)
+
+- กว้างไม่ถึง 600dp: แถบเมนูอยู่ล่าง
+- 600dp ขึ้นไป: แถบเมนูอยู่ซ้าย
+- 840dp ขึ้นไป: รายการแชทอยู่ข้างห้องแชท
+- กว้างไม่ถึง 360dp หรือเตี้ยกว่า 480dp: ลดระยะและย้ายปุ่มรองไปไว้ในเมนู
+
+## สร้างและทดสอบ
+
+ต้องมี JDK 21 และ Android SDK (ตั้ง `ANDROID_HOME`) ส่วนการทดสอบต้องมี Node 22 ขึ้นไป
 
 ```bash
 cd mobile
-npm ci
-npm run sync
-npm run apk     # ได้ไฟล์ที่ android/app/build/outputs/apk/debug/app-debug.apk
+./gradlew :androidApp:assembleRelease      # androidApp/build/outputs/apk/release/androidApp-release.apk
+./gradlew :shared:desktopTest              # ทดสอบทั้งแอป ภาพทุกขนาดจออยู่ที่ shared/build/screens
 ```
+
+ถ้าไม่ตั้งกุญแจ APK จะเซ็นด้วยกุญแจทดสอบ ลงเครื่องลองได้แต่ขึ้น Play Store ไม่ได้
+กุญแจจริงส่งทาง `BUDDY_KEYSTORE`, `BUDDY_KEYSTORE_PASSWORD`, `BUDDY_KEY_ALIAS`, `BUDDY_KEY_PASSWORD` ห้ามใส่ใน git และต้องเก็บสำรองไว้
 
 ## เปลี่ยนจากโฆษณาทดสอบเป็นโฆษณาจริง
 
@@ -25,7 +38,7 @@ npm run apk     # ได้ไฟล์ที่ android/app/build/outputs/apk/d
 
 1. ใน [AdMob](https://admob.google.com) เพิ่มแอป Android แล้วสร้างหน่วยโฆษณาแบบ Rewarded
 2. ในหน่วยโฆษณานั้น เปิด Server-side verification และใส่ URL `https://buddyai-chat.namo2024mntik.workers.dev/api/ads/ssv`
-3. ใส่ App ID (มีเครื่องหมาย `~`) ที่ `admob_app_id` ใน `android/app/src/main/res/values/strings.xml` แล้วสร้างแอปใหม่
+3. ใส่ App ID (มีเครื่องหมาย `~`) ที่ `admob_app_id` ใน `androidApp/src/main/res/values/values.xml` แล้วสร้างแอปใหม่
 4. ใส่รหัสหน่วยโฆษณา (มีเครื่องหมาย `/`) ที่ `ADMOB_REWARDED_UNIT` ใน `wrangler.toml` แล้ว deploy
 
 เมื่อใช้หน่วยจริง เหรียญจะเข้าต่อเมื่อ Google เรียก URL ในข้อ 2 เท่านั้น ถ้าลืมตั้ง ผู้เล่นจะไม่ได้เหรียญ
@@ -33,6 +46,19 @@ npm run apk     # ได้ไฟล์ที่ android/app/build/outputs/apk/d
 
 ## ก่อนขึ้น Play Store
 
-- `applicationId` (`app.buddyai.chat`) เปลี่ยนไม่ได้หลังขึ้นร้านแล้ว ถ้าจะเปลี่ยนให้เปลี่ยนก่อน พร้อมกับ `custom_url_scheme` ใน `strings.xml`, `APP_LINK` ใน `src/google.js` และ `onAppLink` ใน `public/app.js`
-- สร้างกุญแจเซ็นแอปของตัวเองและเก็บสำรองไว้ ห้ามใส่ใน git
+- `applicationId` (`app.buddyai.chat`) เปลี่ยนไม่ได้หลังขึ้นร้านแล้ว ถ้าจะเปลี่ยน ให้เปลี่ยน `android:scheme` ใน `AndroidManifest.xml`, `APP_LINK` ใน `src/google.js` และ `onLink` ใน `AppState.kt` ด้วย
 - ต้องเพิ่มการลบบัญชีจากในแอป (ร้านบังคับ ตอนนี้ยังไม่มี)
+- แอปไม่แสดงการเติมเหรียญและสนับสนุนผ่านพร้อมเพย์ เพราะร้านให้ขายของดิจิทัลผ่านระบบของ Google เท่านั้น
+
+## iOS
+
+โค้ดใน `commonMain` และ `iosMain` คอมไพล์สำหรับ iOS ได้แล้ว แต่ยังไม่เคยรันบนเครื่องจริง ที่ต้องทำต่อ
+
+1. ใช้เครื่อง Mac ที่มี Xcode สร้างโปรเจกต์แอป แล้วต่อเฟรมเวิร์ก `Shared` (`./gradlew :shared:linkReleaseFrameworkIosArm64`)
+2. หน้าแรกเรียก `IosPlatform().viewController()` และส่งลิงก์จาก `onOpenURL` เข้า `onLink`
+3. เพิ่ม URL scheme `app.buddyai.chat` ใน Info.plist
+4. ต่อการเลือกรูป (PHPicker) และโฆษณา AdMob ของ iOS ใน `IosPlatform.kt`
+
+## ยังไม่มีในแอป
+
+ลานเกม ห้องความฝัน 3D กระดานอันดับ และแผงแอดมิน ยังใช้ได้บนเว็บ

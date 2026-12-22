@@ -7,7 +7,7 @@ import { cookiesForLogin } from './accounts.js';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const STATE_COOKIE = 'bai_oauth';
-const APP_LINK = 'app.buddyai.chat://login'; // ต้องตรงกับ intent-filter ใน mobile/android
+const APP_LINK = 'app.buddyai.chat://login'; // ต้องตรงกับ intent-filter ใน mobile/androidApp
 const APP_CODE_MS = 5 * 60 * 1000;
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 

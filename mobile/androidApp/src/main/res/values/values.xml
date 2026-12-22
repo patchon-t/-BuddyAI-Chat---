@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Buddy AI</string>
+    <!-- App ID ทดสอบของ Google: เปลี่ยนเป็นของจริงจาก AdMob ก่อนปล่อย (ดู mobile/README.md) -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
+    <color name="ic_launcher_background">#181442</color>
+    <color name="paper">#12142A</color>
+    <style name="Theme.Buddy" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:colorBackground">@color/paper</item>
+    </style>
+    <style name="Theme.Buddy.Start" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/paper</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Buddy</item>
+    </style>
+</resources>
