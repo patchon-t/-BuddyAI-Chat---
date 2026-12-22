@@ -11,10 +11,12 @@ const APP_LINK = 'app.buddyai.chat://login'; // ต้องตรงกับ i
 const APP_CODE_MS = 5 * 60 * 1000;
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 
-export const googleEnabled = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+// ตัดช่องว่างและขึ้นบรรทัดที่มักติดมาตอนคัดลอกค่าไปวางใน Cloudflare
+const setting = (env, key) => String(env[key] || '').trim();
+export const googleEnabled = (env) => googleMissing(env).length === 0;
 // ชื่อค่าที่ยังขาด (บอกแค่ชื่อ ไม่เปิดเผยค่า)
 export const googleMissing = (env) =>
-  ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'].filter((k) => !env[k]);
+  ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'].filter((k) => !setting(env, k));
 
 const enc = new TextEncoder();
 const b64url = (buf) =>
@@ -85,7 +87,7 @@ export async function startGoogleLogin(request, env) {
   const app = new URL(request.url).searchParams.get('app') || '';
   const appPart = CHALLENGE_RE.test(app) ? `.${app}` : '';
   const params = new URLSearchParams({
-    client_id: env.GOOGLE_CLIENT_ID,
+    client_id: setting(env, 'GOOGLE_CLIENT_ID'),
     redirect_uri: redirectUri(request),
     response_type: 'code',
     scope: 'openid profile',
@@ -95,6 +97,40 @@ export async function startGoogleLogin(request, env) {
     prompt: 'select_account',
   });
   return redirect(`${AUTH_URL}?${params}`, [stateCookie(`${state}.${verifier}${appPart}`, request, 600)]);
+}
+
+const SETUP_ERROR = 'การเข้าสู่ระบบด้วย Google ยังตั้งค่าไม่ถูกต้อง โปรดแจ้งผู้ดูแล';
+// วิธีแก้ของผู้ดูแลแต่ละรหัสอยู่ใน README หัวข้อเข้าสู่ระบบด้วย Google
+const TOKEN_ERRORS = {
+  invalid_client: `${SETUP_ERROR} (invalid_client)`,
+  unauthorized_client: `${SETUP_ERROR} (unauthorized_client)`,
+  redirect_uri_mismatch: `${SETUP_ERROR} (redirect_uri_mismatch)`,
+  invalid_grant: 'การเข้าสู่ระบบหมดเวลาหรือถูกใช้ไปแล้ว ลองใหม่อีกครั้ง (invalid_grant)',
+  network: 'ติดต่อ Google ไม่ได้ชั่วคราว ลองใหม่อีกครั้ง',
+};
+
+// แลก code เป็น id_token · ถ้าไม่สำเร็จคืนรหัสข้อผิดพลาดแทน
+async function exchangeCode(request, env, code, verifier) {
+  try {
+    const res = await fetch(TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: setting(env, 'GOOGLE_CLIENT_ID'),
+        client_secret: setting(env, 'GOOGLE_CLIENT_SECRET'),
+        redirect_uri: redirectUri(request),
+        grant_type: 'authorization_code',
+        code_verifier: verifier,
+      }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) return { idToken: body.id_token };
+    if (res.status >= 500) return { error: 'network' };
+    return { error: /^[a-z_]{1,40}$/.test(body.error) ? body.error : `http_${res.status}` };
+  } catch {
+    return { error: 'network' };
+  }
 }
 
 // ขั้นที่ 2: Google ส่งผู้ใช้กลับมาพร้อม code → แลก token → สร้าง/หาบัญชี → ล็อกอิน
@@ -109,25 +145,16 @@ export async function finishGoogleLogin(request, env, db) {
     return fail(request, 'การเข้าสู่ระบบหมดเวลา ลองใหม่อีกครั้ง');
   }
 
-  const res = await fetch(TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      code,
-      client_id: env.GOOGLE_CLIENT_ID,
-      client_secret: env.GOOGLE_CLIENT_SECRET,
-      redirect_uri: redirectUri(request),
-      grant_type: 'authorization_code',
-      code_verifier: verifier,
-    }),
-  });
-  if (!res.ok) return fail(request, 'Google ไม่ยืนยันการเข้าสู่ระบบ ลองใหม่อีกครั้ง');
-  const { id_token: idToken } = await res.json();
+  const { idToken, error } = await exchangeCode(request, env, code, verifier);
+  if (error) {
+    console.error('google login', error); // เป็นรหัสข้อผิดพลาดเท่านั้น ไม่มี code หรือ secret
+    return fail(request, TOKEN_ERRORS[error] || `Google ไม่ยืนยันการเข้าสู่ระบบ ลองใหม่อีกครั้ง (${error})`);
+  }
 
   // id_token ได้มาจาก Google โดยตรงผ่าน HTTPS จึงอ่านข้อมูลได้เลย แต่ยังตรวจค่าที่สำคัญ
   const claims = decodeJwt(idToken);
   const validIssuer = claims && (claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com');
-  if (!validIssuer || claims.aud !== env.GOOGLE_CLIENT_ID || !claims.sub || claims.exp * 1000 < now()) {
+  if (!validIssuer || claims.aud !== setting(env, 'GOOGLE_CLIENT_ID') || !claims.sub || claims.exp * 1000 < now()) {
     return fail(request, 'ข้อมูลจาก Google ไม่ถูกต้อง');
   }
 

@@ -36,6 +36,12 @@
 4. Client ID ใส่ไว้ใน `wrangler.toml` แล้ว (ไม่ใช่ความลับ)
 5. Client secret ใส่ใน Cloudflare (Settings → Variables and Secrets) แบบ **Secret** ชื่อ `GOOGLE_CLIENT_SECRET` ห้ามใส่ในโค้ดหรือส่งในแชท
 
+ถ้าเลือกบัญชี Google แล้วกลับมาเจอข้อผิดพลาด ให้ดูรหัสในวงเล็บ:
+
+- `invalid_client`: `GOOGLE_CLIENT_SECRET` ใน Cloudflare ผิดหรือถูกปิดใช้ ไปที่ Credentials → OAuth client ที่มี ID ตรงกับใน `wrangler.toml` → **Add secret** แล้วนำค่าใหม่ไปแทนใน Cloudflare
+- `redirect_uri_mismatch`: Authorized redirect URIs ไม่ตรงกับที่อยู่เว็บ
+- `invalid_grant`: รหัสหมดอายุหรือถูกใช้ไปแล้ว ให้เริ่มล็อกอินใหม่
+
 แอปขอข้อมูลจาก Google แค่ชื่อและรหัสบัญชี (ไม่เก็บอีเมล)
 
 ## 🧪 Buddy Lab (ปั้นบัดดี้เอง)
