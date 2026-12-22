@@ -27,9 +27,9 @@ PROVIDER_ORDER = "openrouter,groq,gemini,cerebras,mistral,openai,deepseek,custom
 # งานเบื้องหลัง (ให้แต้ม สรุปความจำ ย่อนิสัย ซ่อมรูปแบบ ตรวจเนื้อหา) ใช้ Groq ก่อนเหมือนเดิม
 # เพื่อเก็บโควตาฟรีรายวันของ OpenRouter ไว้ตอบแชทจริง
 AUX_PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"
-# สายเติม (สิทธิ์โมเดลที่ดีขึ้นจากการเติมเหรียญ หรือเปิดโมเดลพิเศษด้วยเหรียญ): GLM 5.3 ฟรีจาก OpenRouter ก่อน
+# สายเติม (สิทธิ์โมเดลที่ดีขึ้นจากการเติมเหรียญ หรือเปิดโมเดลพิเศษด้วยเหรียญ): Gemma 4 31B ฟรีจาก OpenRouter ก่อน
 # ถ้าใช้ไม่ได้จะกลับไปใช้ลำดับปกติ (OpenRouter สายฟรี แล้ว Groq) และไม่หักเหรียญ · ต้องมี Secret OPENROUTER_API_KEY
-PREMIUM_MODELS = "openrouter:z-ai/glm-5.3:free"
+PREMIUM_MODELS = "openrouter:google/gemma-4-31b-it:free"
 # Client ID ของ Google ไม่ใช่ความลับ (แสดงในลิงก์ล็อกอินอยู่แล้ว) จึงเก็บไว้ที่นี่ได้
 # ส่วน GOOGLE_CLIENT_SECRET ต้องใส่เป็น Secret ใน Cloudflare เท่านั้น ห้ามใส่ในไฟล์นี้
 GOOGLE_CLIENT_ID = "197215038943-11osipvvvq85jvkj7i5b7s9tge49ec06.apps.googleusercontent.com"
@@ -42,7 +42,7 @@ ADS_REWARDED = "adsense"
 [previews.vars]
 PROVIDER_ORDER = "openrouter,groq,gemini,cerebras,mistral,openai,deepseek,custom"
 AUX_PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"
-PREMIUM_MODELS = "openrouter:z-ai/glm-5.3:free"
+PREMIUM_MODELS = "openrouter:google/gemma-4-31b-it:free"
 GOOGLE_CLIENT_ID = "197215038943-11osipvvvq85jvkj7i5b7s9tge49ec06.apps.googleusercontent.com"
 # รหัสผู้เผยแพร่ AdSense (ไม่ใช่ความลับ) ใช้สร้าง /ads.txt
 ADS_PUBLISHER_ID = "pub-7536097275844301"
