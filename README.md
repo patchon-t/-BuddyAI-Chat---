@@ -185,7 +185,11 @@ npm run dev                      # เปิด http://localhost:8787
 ระบบใช้ key แรกก่อน ถ้าโมเดลนั้นเต็ม (429) จะลองโมเดลเดิมกับ key ถัดไปก่อน แล้วจึงลดไปโมเดลถัดไป · key ที่ผิด (401/403) ถูกข้าม
 ตรวจเงื่อนไขของผู้ให้บริการก่อนใช้หลายบัญชี (บางเจ้าห้ามใช้หลายบัญชีเพื่อเลี่ยงลิมิต)
 
-**โมเดลสำรองค่าเริ่มต้นของเจ้าอื่น:** Gemini `gemini-2.5-flash, gemini-3.1-flash-lite, gemini-2.5-flash-lite` (3.1-flash-lite ฟรีราว 500 ครั้ง/วัน) · OpenRouter `openai/gpt-oss-120b:free, nvidia/nemotron-3-ultra-550b-a55b:free, nvidia/nemotron-3.5-super-vl:free` · โมเดลที่เจ้าบอกว่าไม่มีแล้วจะถูกข้ามไป 6 ชั่วโมง
+**โมเดลสำรองค่าเริ่มต้นของเจ้าอื่น:** Gemini `gemini-2.5-flash, gemini-3.1-flash-lite, gemini-2.5-flash-lite` (3.1-flash-lite ฟรีราว 500 ครั้ง/วัน) · OpenRouter `openai/gpt-oss-120b:free, google/gemma-4-31b-it:free` · โมเดลที่เจ้าบอกว่าไม่มีแล้วจะถูกข้ามไป 6 ชั่วโมง
+
+**ตอบแบบทยอยขึ้น (สตรีม):** หน้าเว็บส่ง `stream: true` แล้วเซิร์ฟเวอร์ส่งข้อความมาทีละส่วน (`delta` / `reset` / `done` / `error`) · โมเดลที่ไม่เริ่มพิมพ์ใน 8 วินาที (ตัวถัดไป 5 วินาที) ถูกข้าม และพักไว้ 2 นาที (โมเดลสายเติม 10 นาที)
+การพักที่นานเกิน 1 นาที (โควตาหมด ถูกยกเลิก ช้า) เก็บในตาราง `ai_state` ให้ Worker ทุกตัวรู้ร่วมกัน
+Groq ฟรีรับได้ 8,000 token ต่อนาทีต่อโมเดล ระบบจึงจัดข้อความให้พอดีก่อนส่ง · บัญชีเสียเงินตั้ง `GROQ_TPM` เป็นเพดานจริง (0 = ไม่ตัด)
 
 **ตัวสำรองสุดท้าย: Cloudflare Workers AI** (binding `AI` ใน `wrangler.toml`, ไม่ต้องมี key) ใช้เมื่อเจ้าอื่นเต็มหมด แผนฟรีได้ 10,000 neuron/วัน (ราว 150–300 คำตอบ) ใช้ครบแล้วแค่ใช้ไม่ได้จนเที่ยงคืน UTC ไม่มีค่าใช้จ่าย
 โมเดล: `@cf/google/gemma-4-26b-a4b-it` → `@cf/aisingapore/gemma-sea-lion-v4-27b-it` → `@cf/qwen/qwen3-30b-a3b-fp8` เปลี่ยนได้ด้วย `WORKERSAI_MODEL` / `WORKERSAI_FALLBACK_MODELS` · ปิดด้วย `WORKERS_AI=off`

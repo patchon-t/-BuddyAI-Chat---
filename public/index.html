@@ -12,7 +12,17 @@
   <meta name="apple-mobile-web-app-title" content="Buddy AI">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&family=Anuphan:wght@300;400;500;600;700&display=swap">
+  <!-- ขอข้อมูลเริ่มต้นตั้งแต่ตอนนี้ ไม่ต้องรอโหลด app.js เสร็จก่อน (app.js หยิบไปใช้ใน api()) -->
+  <script>
+    window.__early = {};
+    ['/api/status', '/api/me', '/api/buddies'].forEach(function (u) {
+      var p = fetch(u, { credentials: 'same-origin' });
+      p.catch(function () {});
+      window.__early[u] = p;
+    });
+  </script>
+  <!-- ฟอนต์โหลดแบบไม่บังหน้าเว็บ: ระหว่างรอใช้ฟอนต์ของเครื่องไปก่อน -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&family=Anuphan:wght@300;400;500;600;700&display=swap" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="style.css">
   <meta name="google-adsense-account" content="ca-pub-7536097275844301">
   <!-- Google AdSense: ใช้เฉพาะ "ดูโฆษณาแลกเหรียญ" (adBreak แบบ reward) และยืนยันเว็บ ไม่มีแบนเนอร์ในแอป ต้องปิด Auto ads ในหน้า AdSense ไว้เสมอ -->

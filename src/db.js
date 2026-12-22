@@ -52,6 +52,11 @@ const SCHEMA = [
     served_by TEXT NOT NULL DEFAULT ''
   )`,
   `CREATE INDEX IF NOT EXISTS idx_ai_failures_time ON ai_failures(created_at)`,
+  // เจ้า/โมเดล AI ที่พักอยู่ (โควตาหมด ถูกยกเลิก ช้าเกินไป) ให้ Worker ทุกตัวรู้ร่วมกัน: k = 'b:เจ้า' 'c:เจ้า#key:โมเดล' 'm:เจ้า:โมเดล'
+  `CREATE TABLE IF NOT EXISTS ai_state (
+    k TEXT PRIMARY KEY,
+    until INTEGER NOT NULL
+  )`,
   // System Prompt ที่แก้จากหน้าเว็บ: scope = 'global' (ผู้พัฒนา) หรือ 'buddy:<id>' (ผู้สร้างบัดดี้)
   `CREATE TABLE IF NOT EXISTS prompts (
     scope TEXT PRIMARY KEY,
@@ -458,6 +463,31 @@ const SCHEMA = [
   )`,
 ];
 
+// คอลัมน์ที่เพิ่มให้ฐานข้อมูลเก่า
+const COLUMNS = [
+  'ALTER TABLE users ADD COLUMN google_sub TEXT',
+  "ALTER TABLE profiles ADD COLUMN public_name TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE buddies ADD COLUMN review_note TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE profiles ADD COLUMN avatar_id TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE profiles ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'",
+  'ALTER TABLE perks ADD COLUMN model_until INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE wallet_peeks ADD COLUMN free INTEGER NOT NULL DEFAULT 0',
+  // แบบร่างการแก้ไขของบัดดี้ที่เผยแพร่แล้ว (ตัวจริงยังเหมือนเดิมจนกว่าจะกดเผยแพร่)
+  "ALTER TABLE buddies ADD COLUMN draft TEXT NOT NULL DEFAULT ''",
+  // เวลาที่แอดมินตรวจผ่าน (0 = ยังไม่ผ่านการตรวจ ยังไม่ได้รางวัลครีเอเตอร์)
+  'ALTER TABLE buddies ADD COLUMN reviewed_at INTEGER NOT NULL DEFAULT 0',
+  // ความจำแบบใหม่: เก็บสำเนาไว้ย้อนกลับ
+  "ALTER TABLE chat_memory ADD COLUMN state TEXT NOT NULL DEFAULT '{}'",
+];
+
+// รุ่นของฐานข้อมูล คำนวณจากคำสั่งด้านบนเอง: แก้หรือเพิ่มตาราง/คอลัมน์เมื่อไร รุ่นเปลี่ยนเอง แล้วระบบสร้างให้ใหม่หลัง deploy
+function schemaVersion() {
+  const text = [...SCHEMA, ...COLUMNS].join('\n');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return `${(h >>> 0).toString(16)}-${text.length}`;
+}
+
 let ready = null;
 
 // ลบบัดดี้เดโมเดิม 6 ตัวและข้อมูลทั้งหมดที่ผูกกับตัวเหล่านั้น (ทำซ้ำได้ ไม่มีผลถ้าลบไปแล้ว)
@@ -516,33 +546,54 @@ export function ensureSchema(db) {
   }
   if (!ready) {
     ready = (async () => {
+      // ฐานข้อมูลเป็นรุ่นล่าสุดอยู่แล้ว: เช็กรอบเดียวแล้วใช้งานได้เลย (เดิม Worker ที่เพิ่งตื่นต้องสร้างตารางซ้ำทุกครั้ง 7 รอบ)
+      const version = schemaVersion();
+      const cur = await db.prepare("SELECT value FROM settings WHERE key = 'schema_version'").first().catch(() => null);
+      if (cur?.value === version) return;
       await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
       // เพิ่มคอลัมน์ให้ฐานข้อมูลเก่า (มีอยู่แล้วจะ error ซึ่งไม่เป็นไร) ยิงพร้อมกันเพื่อให้เปิดเว็บครั้งแรกเร็วขึ้น
-      await Promise.all([
-        'ALTER TABLE users ADD COLUMN google_sub TEXT',
-        "ALTER TABLE profiles ADD COLUMN public_name TEXT NOT NULL DEFAULT ''",
-        "ALTER TABLE buddies ADD COLUMN review_note TEXT NOT NULL DEFAULT ''",
-        "ALTER TABLE profiles ADD COLUMN avatar_id TEXT NOT NULL DEFAULT ''",
-        "ALTER TABLE profiles ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'",
-        'ALTER TABLE perks ADD COLUMN model_until INTEGER NOT NULL DEFAULT 0',
-        'ALTER TABLE wallet_peeks ADD COLUMN free INTEGER NOT NULL DEFAULT 0',
-        // แบบร่างการแก้ไขของบัดดี้ที่เผยแพร่แล้ว (ตัวจริงยังเหมือนเดิมจนกว่าจะกดเผยแพร่)
-        "ALTER TABLE buddies ADD COLUMN draft TEXT NOT NULL DEFAULT ''",
-        // เวลาที่แอดมินตรวจผ่าน (0 = ยังไม่ผ่านการตรวจ ยังไม่ได้รางวัลครีเอเตอร์)
-        'ALTER TABLE buddies ADD COLUMN reviewed_at INTEGER NOT NULL DEFAULT 0',
-        // ความจำแบบใหม่: เก็บสำเนาไว้ย้อนกลับ
-        "ALTER TABLE chat_memory ADD COLUMN state TEXT NOT NULL DEFAULT '{}'",
-      ].map((sql) => db.prepare(sql).run().catch(() => {})));
+      let complete = true;
+      await Promise.all(COLUMNS.map((sql) => db.prepare(sql).run().catch((e) => { if (!/duplicate column/i.test(String(e?.message))) complete = false; })));
       await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
       await removeDemoBuddies(db);
       await backfillChatters(db);
       await backfillReviewed(db);
+      // เพิ่มคอลัมน์ไม่สำเร็จเพราะฐานข้อมูลสะดุด: ยังไม่จดรุ่น รอบหน้าจะลองใหม่เอง
+      if (complete) await db.prepare("INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(version).run();
     })().catch((err) => {
       ready = null;
       throw err;
     });
   }
   return ready;
+}
+
+// รวมคำสั่งอ่านที่เรียกพร้อมกัน (ใน Promise.all เดียวกัน) ให้วิ่งไปฐานข้อมูลรอบเดียวด้วย batch
+// ใช้ฟังก์ชันเดิมได้เลย แค่ส่ง batchReads(db) แทน db · ใช้กับคำสั่งอ่านเท่านั้น
+export function batchReads(db) {
+  let queue = [];
+  const flush = async () => {
+    const q = queue;
+    queue = [];
+    if (q.length === 1) { q[0].stmt.all().then(q[0].ok, q[0].fail); return; }
+    try {
+      const out = await db.batch(q.map((x) => x.stmt));
+      q.forEach((x, i) => x.ok(out[i]));
+    } catch {
+      // มีคำสั่งหนึ่งพลาด ทั้งชุดจะพลาดหมด: แยกยิงทีละคำสั่ง ตัวที่ปกติจะได้ไม่พลาดตาม
+      for (const x of q) x.stmt.all().then(x.ok, x.fail);
+    }
+  };
+  const run = (stmt) => new Promise((ok, fail) => {
+    queue.push({ stmt, ok, fail });
+    if (queue.length === 1) Promise.resolve().then(flush);
+  });
+  const wrap = (stmt) => ({
+    bind: (...args) => wrap(stmt.bind(...args)),
+    all: () => run(stmt),
+    first: async () => (await run(stmt)).results[0] ?? null,
+  });
+  return { prepare: (sql) => wrap(db.prepare(sql)) };
 }
 
 export const now = () => Date.now();
