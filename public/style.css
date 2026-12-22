@@ -722,6 +722,14 @@ select.input option { background: var(--card); color: var(--ink); }
 .thread .icon-btn { align-self: center; color: var(--muted); }
 .thread .icon-btn:hover { color: var(--bad); }
 
+/* ความจำของบัดดี้ */
+.mem-open { margin-top: 8px; }
+.mem-list { display: grid; gap: 6px; margin: 8px 0 12px; }
+.mem-item { display: flex; gap: 6px; align-items: center; background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font-size: 14px; }
+.mem-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mem-item .icon-btn { color: var(--muted); flex: none; }
+.mem-item .icon-btn:hover { color: var(--bad); }
+
 /* ลานเกม: เกมค้าง ประวัติ สถิติ */
 .hist-list { display: grid; gap: 0; margin-bottom: 14px; }
 .hist-row {
@@ -1500,3 +1508,166 @@ body[data-theme="ocean"] {
 #view-editor .lab-shot .tools button { box-shadow: none; }
 #view-editor .input:focus, #view-wizard .input:focus { box-shadow: none; }
 #view-editor .btn-primary:not(:disabled):hover, #view-wizard .btn-primary:not(:disabled):hover { transform: none; filter: none; box-shadow: none; }
+
+/* ---------- เลือกหลายข้อความเพื่อลบพร้อมกัน ---------- */
+.btn-danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+.btn-danger:not(:disabled):hover { filter: brightness(1.05); }
+.btn-danger .ico { width: 16px; height: 16px; margin-right: 4px; }
+.select-bar {
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line); background: var(--card);
+}
+.select-bar[hidden] { display: none; }
+.select-count { flex: 1; text-align: center; font-weight: 600; font-size: 14px; color: var(--ink-2); }
+.view-chat.picking .persona-bar, .view-chat.picking .reply-opts, .view-chat.picking .plus-tray, .view-chat.picking .composer { display: none; }
+.view-chat.picking .msg[data-pick] { cursor: pointer; align-items: center; }
+.view-chat.picking .msg-tools { display: none; }
+/* ชื่อ class ต้องไม่ใช่ .pick เพราะ .pick คือปุ่มการ์ดในหน้าต่างของขวัญ เกม และโหมดเหมือนฝัน */
+.msg-pick {
+  width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  border: 2px solid var(--line-2); background: var(--card); color: transparent; transition: background .15s ease, border-color .15s ease;
+}
+.msg-pick .ico { width: 15px; height: 15px; margin: 0; stroke-width: 3; }
+.msg.picked .msg-pick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.msg.picked .bubble { box-shadow: 0 0 0 2px var(--accent), var(--shadow-sm); }
+.msg.no-pick { opacity: .55; }
+@media (prefers-reduced-motion: reduce) { .msg-pick { transition: none; } }
+
+/* ---------- โหมดเหมือนฝัน ---------- */
+/* ติ๊กถูกสีฟ้า: ตัวละคร 3D ผ่านการตรวจของแอดมินแล้ว */
+.v3d {
+  display: inline-grid; place-items: center; width: 18px; height: 18px; margin-inline-start: 5px; border-radius: 50%;
+  background: #2f8cff; color: #fff; vertical-align: -2px; box-shadow: 0 0 0 2px color-mix(in srgb, #2f8cff 30%, transparent);
+}
+.v3d .ico { width: 12px; height: 12px; margin: 0; stroke-width: 3; }
+.v3d.sm { width: 15px; height: 15px; vertical-align: -1px; }
+.v3d.sm .ico { width: 10px; height: 10px; }
+
+body.dream-open { overflow: hidden; }
+.dream { position: fixed; inset: 0; z-index: 70; background: #05060d; display: grid; grid-template-rows: 1fr auto; }
+.dream-view { position: relative; overflow: hidden; min-height: 0; }
+.dream-view canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; display: block; }
+/* ขอบภาพจางเหมือนฝัน */
+.dream-view::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 42%, transparent 55%, rgba(8, 6, 20, .55) 100%), linear-gradient(transparent 70%, rgba(5, 6, 13, .85));
+}
+.dream-top {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; align-items: center; gap: 8px;
+  padding: calc(env(safe-area-inset-top) + 10px) 12px 10px; background: linear-gradient(rgba(5, 6, 13, .7), transparent); color: #fff;
+}
+.dream-title { flex: 1; min-width: 0; font-family: var(--f-display); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dream-title .ico { margin-inline-end: 6px; color: var(--ochre); }
+.dream-step { font-size: 12px; color: #d7dbff; background: rgba(255, 255, 255, .12); padding: 2px 10px; border-radius: 999px; }
+.dream-top .icon-btn { background: rgba(255, 255, 255, .12); color: #fff; width: 38px; height: 38px; }
+.dream-panel {
+  position: relative; z-index: 2; max-height: 46dvh; overflow-y: auto; margin-top: -40px;
+  padding: 16px 16px calc(env(safe-area-inset-bottom) + 14px); width: 100%; max-width: 720px; justify-self: center;
+  background: linear-gradient(rgba(14, 15, 32, .86), rgba(14, 15, 32, .97)); border-radius: 22px 22px 0 0;
+  border: 1px solid rgba(255, 255, 255, .08); border-bottom: 0; backdrop-filter: blur(6px);
+}
+.dream-text { animation: dreamIn .5s ease both; }
+@keyframes dreamIn { from { opacity: 0; transform: translateY(8px); } }
+.dream-narr { margin: 0 0 8px; color: var(--ink-2); line-height: 1.7; font-size: 15px; }
+.dream-say { margin: 0 0 12px; font-size: 16px; line-height: 1.6; color: var(--ink); }
+.dream-say b { color: var(--accent); margin-inline-end: 6px; font-family: var(--f-display); }
+.dream-me { margin: 0; color: var(--muted); font-size: 13px; }
+.dream-choices { display: grid; gap: 8px; }
+.dream-choices.tight { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+.dream-choices .pick { padding: 11px 12px; text-align: start; font-weight: 500; border-radius: 16px; }
+.dream-choices.tight .pick { text-align: center; }
+.dream-reply { display: flex; gap: 8px; margin-top: 10px; }
+.dream-reply .input { flex: 1; }
+.dream-wait { margin-top: 10px; color: var(--muted); font-size: 13px; }
+.dream-end { margin-top: 12px; text-align: center; }
+.dream-end b { display: inline-flex; align-items: center; gap: 6px; color: var(--ochre); }
+.dream-past { margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+.dream-past summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.dream-past-row { border-left: 2px solid var(--line-2); padding: 6px 0 6px 10px; margin-top: 8px; }
+.dream-past-row .dream-narr, .dream-past-row .dream-say { font-size: 13px; margin-bottom: 4px; }
+.dream-loading { position: absolute; inset: 0; display: grid; place-content: center; gap: 10px; color: #c9cdf5; font-size: 13px; text-align: center; }
+.dream-bar { display: block; width: 180px; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.dream-bar b { display: block; width: 8%; height: 100%; background: var(--accent); transition: width .2s; }
+
+/* ภาพนิ่ง (เครื่องที่เปิด 3D ไม่ไหว): พื้นหลังไล่สีตามฉาก + รูปตัวละคร */
+.dream-view.still { background: linear-gradient(#2a2453, #f09a8a); }
+.dream-view.still.scene-eat { background: radial-gradient(circle at 50% 30%, #a8643a, #3b2418 70%); }
+.dream-view.still.scene-cafe { background: linear-gradient(#f6e9d8, #c69a73); }
+.dream-view.still.scene-cook { background: linear-gradient(#f8f2ea, #cdb497); }
+.dream-view.still.scene-hug { background: radial-gradient(circle at 25% 45%, #8c6a8f, #1d2340 70%); }
+.dream-view.still.scene-stars { background: linear-gradient(#050816, #1b2a58); }
+.dream-view.still.scene-movie { background: radial-gradient(ellipse at 50% 10%, #4a5a8a, #07070c 65%); }
+.dream-view.still.scene-rain { background: linear-gradient(#1a2230, #3d4a5e); }
+.still-fx { position: absolute; inset: 0; opacity: .5; background-image: radial-gradient(2px 2px at 20% 30%, #fff8, transparent), radial-gradient(2px 2px at 70% 20%, #fff6, transparent), radial-gradient(1.5px 1.5px at 40% 70%, #fff7, transparent), radial-gradient(2px 2px at 85% 60%, #fff5, transparent); animation: drift 9s ease-in-out infinite alternate; }
+.dream-view.still.scene-beach { background: linear-gradient(#f09a8a 0 45%, #2f78a8 45% 62%, #e3cf9e 62%); }
+.dream-view.still.scene-camp { background: radial-gradient(circle at 70% 80%, #a0521f, #1f2a1c 45%, #0b1020); }
+.dream-view.still.scene-classroom { background: linear-gradient(#e9e2c9 0 30%, #2e4a3a 30% 55%, #e9e2c9 55% 70%, #9c7b55 70%); }
+.dream-view.still.scene-library { background: repeating-linear-gradient(90deg, #4a3122 0 18px, #8a2f2f 18px 30px, #2f5a8a 30px 42px, #c9a24a 42px 52px); }
+.dream-view.still.scene-market { background: radial-gradient(circle at 30% 40%, #e3a63a55, transparent 30%), radial-gradient(circle at 75% 45%, #d95ba855, transparent 30%), linear-gradient(#0b1020, #2a2a30); }
+.dream-view.still.scene-carnival { background: radial-gradient(circle at 70% 35%, transparent 22%, #ff7ad0 22.5% 23.5%, transparent 24%), linear-gradient(#050816, #3a3550); }
+.dream-view.still.scene-aquarium { background: radial-gradient(ellipse at 50% 100%, #1b2b3a 20%, transparent 21%), linear-gradient(#0d4a7a, #0a2a4a); }
+.dream-view.still.scene-snow { background: linear-gradient(#1b2a58 0 60%, #e8eef5 60%); }
+.dream-view.still.scene-flowers { background: linear-gradient(#5aa0e6 0 50%, #6f9a4a 50%); }
+.dream-view.still.scene-sakura { background: radial-gradient(circle at 20% 25%, #f7b8cf 18%, transparent 19%), radial-gradient(circle at 85% 30%, #f3a5c0 16%, transparent 17%), linear-gradient(#bfe0ff 0 60%, #7a9a5a 60%); }
+.dream-view.still.scene-river { background: linear-gradient(#0b1230 0 50%, #1f3550 50%); }
+.dream-view.still.scene-station { background: linear-gradient(#2a2453 0 30%, #f09a8a 30% 55%, #6a6a72 55% 60%, #8a8a8a 60%); }
+.dream-view.still.scene-mountain { background: linear-gradient(#5aa0e6 0 40%, #4a5a6a 40% 50%, #f2f4fa 50% 70%, #5d6a58 70%); }
+.dream-view.still.scene-store { background: linear-gradient(#ffffff, #d9d9d9); }
+.dream-view.still.scene-gamecenter { background: radial-gradient(circle at 25% 40%, #ff5aa055, transparent 25%), radial-gradient(circle at 75% 40%, #5ad0ff55, transparent 25%), linear-gradient(#0c0a18, #231b33); }
+.dream-view.still.scene-rain .still-fx, .dream-view.still.w-rain .still-fx { opacity: .35; background-image: repeating-linear-gradient(105deg, transparent 0 14px, rgba(200, 215, 240, .45) 14px 15px); background-size: 100% 60px; animation: rain .5s linear infinite; }
+.dream-view.still.w-snow .still-fx { opacity: .8; background-image: radial-gradient(3px 3px at 10% 20%, #fff, transparent), radial-gradient(2px 2px at 40% 60%, #fff, transparent), radial-gradient(3px 3px at 70% 30%, #fff, transparent), radial-gradient(2px 2px at 90% 80%, #fff, transparent); background-size: 160px 160px; animation: snow 6s linear infinite; }
+.dream-view.still.scene-rain.w-clear .still-fx { animation: drift 9s ease-in-out infinite alternate; background-image: none; }
+@keyframes snow { to { background-position: 30px 160px; } }
+/* เวลาและโทนแสงของภาพนิ่ง */
+.still-tint { position: absolute; inset: 0; pointer-events: none; transition: background .6s; }
+.dream-view.still.t-night .still-tint { background: rgba(8, 12, 40, .38); }
+.dream-view.still.t-sunset .still-tint { background: rgba(240, 130, 90, .16); }
+.dream-view.still.tone-warm .still-tint { box-shadow: inset 0 0 0 100vmax rgba(255, 190, 120, .14); }
+.dream-view.still.tone-cool .still-tint { box-shadow: inset 0 0 0 100vmax rgba(140, 180, 255, .14); }
+.dream-view.still.tone-dreamy .still-tint { box-shadow: inset 0 0 0 100vmax rgba(242, 170, 230, .18); }
+/* ตำแหน่งและขนาดตัวละครในภาพนิ่ง */
+.still-char { transition: left .5s ease, max-height .5s ease; }
+.still-char[data-pos="left"] { left: 32%; }
+.still-char[data-pos="right"] { left: 68%; }
+.still-char[data-size="small"] { max-height: 52%; }
+.still-char.soft[data-size="small"] { max-height: 46%; }
+.still-char[data-size="large"] { max-height: 100%; bottom: -12%; }
+.still-char.shake { animation: shake .8s ease; }
+@keyframes shake { 20%, 60% { transform: translateX(calc(-50% - 6px)); } 40%, 80% { transform: translateX(calc(-50% + 6px)); } }
+/* ย้ายฉาก: ภาพจางสั้นๆ */
+.dream-view::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: #05060d; opacity: 0; transition: opacity .3s ease; }
+.dream-view.dream-fade::before { opacity: 1; }
+.dream-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+@keyframes drift { to { transform: translate(-10px, 8px); } }
+@keyframes rain { to { background-position: 0 60px; } }
+.still-char { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); max-height: 88%; max-width: 92%; object-fit: contain; animation: breathe 4s ease-in-out infinite; transform-origin: 50% 100%; }
+.still-char.soft { bottom: 8%; max-height: 74%; border-radius: 24px; -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 45%, #000 55%, transparent 100%); mask-image: radial-gradient(ellipse 50% 50% at 50% 45%, #000 55%, transparent 100%); }
+.still-char.ghost { width: 160px; height: 220px; bottom: 12%; border-radius: 80px 80px 30px 30px; background: rgba(255, 255, 255, .14); display: grid; place-items: center; font-size: 54px; }
+.still-char.pop { animation: pop .45s ease, breathe 4s ease-in-out .45s infinite; }
+.still-char.nod { animation: nod .9s ease; }
+.still-char[data-mood="shy"] { rotate: 2deg; }
+.still-char[data-mood="sulky"] { rotate: -2deg; }
+@keyframes breathe { 50% { transform: translateX(-50%) scale(1.012); } }
+@keyframes pop { 40% { transform: translateX(-50%) translateY(-10px); } }
+@keyframes nod { 30%, 70% { transform: translateX(-50%) translateY(5px); } }
+@media (prefers-reduced-motion: reduce) { .still-char, .still-fx { animation: none !important; } }
+@media (min-width: 900px) { .dream-panel { margin-bottom: 18px; border-radius: 22px; border-bottom: 1px solid rgba(255, 255, 255, .08); } }
+
+/* ตัวละครโหมดเหมือนฝัน: หน้าตั้งค่าของเจ้าของบัดดี้ */
+.stage-file { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; margin: 6px 0 8px; font-size: 13px; }
+.stage-file .ico { margin-inline-end: 6px; }
+.badge.st-pending { background: var(--ochre); }
+.badge.st-approved { background: #2f8cff; color: #fff; }
+.badge.st-rejected { background: var(--bad); color: #fff; }
+.badge .ico { width: 12px; height: 12px; margin-inline-end: 4px; }
+.check-row { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; font-size: 13px; color: var(--ink-2); }
+.check-row input { margin-top: 3px; accent-color: var(--accent); }
+.pose-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.pose-slot { display: grid; justify-items: center; gap: 4px; text-align: center; }
+.pose-slot small { color: var(--muted); }
+.pose-pick { width: 100%; aspect-ratio: 3 / 4; border: 1px dashed var(--line-2); border-radius: 14px; display: grid; place-items: center; cursor: pointer; overflow: hidden;
+  background: repeating-conic-gradient(var(--field) 0 25%, var(--paper-2) 0 50%) 0 0 / 16px 16px; }
+.pose-pick img { width: 100%; height: 100%; object-fit: contain; }
+#stage-model-label.busy { opacity: .5; pointer-events: none; }
+/* ข้อความแจ้งเตือนต้องอยู่เหนือฉากเหมือนฝัน และไม่บังทางเลือกด้านล่าง */
+body.dream-open .toast { z-index: 75; bottom: auto; top: calc(env(safe-area-inset-top) + 62px); }

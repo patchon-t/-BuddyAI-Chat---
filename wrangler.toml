@@ -18,8 +18,14 @@ run_worker_first = ["/api/*", "/ads.txt"]
 binding = "AI"
 
 [vars]
-# ลำดับเจ้าที่ใช้ก่อนหลัง (ถ้าเจ้าแรกล่มจะข้ามไปเจ้าถัดไป)
-PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"
+# ลำดับเจ้าที่ใช้ตอบแชทก่อนหลัง (ถ้าเจ้าแรกล่ม/เต็มโควตาจะข้ามไปเจ้าถัดไป): OpenRouter ก่อน แล้ว Groq
+PROVIDER_ORDER = "openrouter,groq,gemini,cerebras,mistral,openai,deepseek,custom"
+# งานเบื้องหลัง (ให้แต้ม สรุปความจำ ย่อนิสัย ซ่อมรูปแบบ ตรวจเนื้อหา) ใช้ Groq ก่อนเหมือนเดิม
+# เพื่อเก็บโควตาฟรีรายวันของ OpenRouter ไว้ตอบแชทจริง
+AUX_PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"
+# สายเติม (สิทธิ์โมเดลที่ดีขึ้นจากการเติมเหรียญ หรือเปิดโมเดลพิเศษด้วยเหรียญ): GLM 5.3 ฟรีจาก OpenRouter ก่อน
+# ถ้าใช้ไม่ได้จะกลับไปใช้ลำดับปกติ (OpenRouter สายฟรี แล้ว Groq) และไม่หักเหรียญ · ต้องมี Secret OPENROUTER_API_KEY
+PREMIUM_MODELS = "openrouter:z-ai/glm-5.3:free"
 # Client ID ของ Google ไม่ใช่ความลับ (แสดงในลิงก์ล็อกอินอยู่แล้ว) จึงเก็บไว้ที่นี่ได้
 # ส่วน GOOGLE_CLIENT_SECRET ต้องใส่เป็น Secret ใน Cloudflare เท่านั้น ห้ามใส่ในไฟล์นี้
 GOOGLE_CLIENT_ID = "197215038943-11osipvvvq85jvkj7i5b7s9tge49ec06.apps.googleusercontent.com"
@@ -30,7 +36,9 @@ ADS_REWARDED = "adsense"
 
 # ค่าสำหรับเว็บทดลอง (preview) ที่ Cloudflare สร้างให้ทุก Pull Request
 [previews.vars]
-PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"
+PROVIDER_ORDER = "openrouter,groq,gemini,cerebras,mistral,openai,deepseek,custom"
+AUX_PROVIDER_ORDER = "groq,gemini,cerebras,openrouter,mistral,openai,deepseek,custom"
+PREMIUM_MODELS = "openrouter:z-ai/glm-5.3:free"
 GOOGLE_CLIENT_ID = "197215038943-11osipvvvq85jvkj7i5b7s9tge49ec06.apps.googleusercontent.com"
 # รหัสผู้เผยแพร่ AdSense (ไม่ใช่ความลับ) ใช้สร้าง /ads.txt
 ADS_PUBLISHER_ID = "pub-7536097275844301"
@@ -44,3 +52,9 @@ database_name = "buddyai-db"
 
 # หมายเหตุ: เว็บทดลอง (preview) ของ Pull Request ไม่มีฐานข้อมูล
 # เพราะ wrangler preview ยังสร้าง D1 ให้อัตโนมัติไม่ได้ จึงใช้ดูหน้าตาได้อย่างเดียว ล็อกอินไม่ได้
+
+# โหมดเหมือนฝัน: ไฟล์ตัวละคร 3D (VRM) เก็บใน D1 ได้เลยโดยไม่ต้องตั้งค่า
+# ถ้าไฟล์เยอะจน D1 ใกล้เต็ม ให้สร้าง R2 bucket แล้วเอาเครื่องหมาย # หน้า 3 บรรทัดนี้ออก ไฟล์ใหม่จะไปอยู่ใน R2
+# [[r2_buckets]]
+# binding = "MODELS"
+# bucket_name = "buddyai-models"

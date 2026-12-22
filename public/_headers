@@ -1,0 +1,16 @@
+# รูปไอคอน โลโก้ และไลบรารี 3D แทบไม่เปลี่ยน: ใช้ของในเครื่องได้เลย แล้วค่อยเช็กของใหม่เบื้องหลัง
+# app.js style.css และ index.html ไม่ใส่ไว้ที่นี่ เพราะต้องได้รุ่นล่าสุดทันทีหลัง deploy
+/vendor/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/logo-128.webp
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/logo.webp
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/favicon.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/icon-192.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/icon-512.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/apple-touch-icon.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

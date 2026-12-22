@@ -13,8 +13,10 @@ const PORT = Number(process.env.PORT) || 8787;
 
 const env = {};
 const toml = readFileSync(join(root, 'wrangler.toml'), 'utf8');
-const order = toml.match(/^PROVIDER_ORDER\s*=\s*"([^"]*)"/m);
-if (order) env.PROVIDER_ORDER = order[1];
+for (const k of ['PROVIDER_ORDER', 'AUX_PROVIDER_ORDER', 'PREMIUM_MODELS']) {
+  const m = toml.match(new RegExp(`^${k}\\s*=\\s*"([^"]*)"`, 'm'));
+  if (m) env[k] = m[1];
+}
 const varsFile = join(root, '.dev.vars');
 if (existsSync(varsFile)) {
   for (const line of readFileSync(varsFile, 'utf8').split('\n')) {
@@ -81,7 +83,9 @@ http.createServer(async (req, res) => {
   const cookies = response.headers.getSetCookie();
   if (cookies.length) headers['Set-Cookie'] = cookies;
   res.writeHead(response.status, headers);
-  res.end(Buffer.from(await response.arrayBuffer()));
+  if (!response.body) return res.end();
+  for await (const chunk of response.body) res.write(chunk); // คำตอบแบบสตรีมส่งออกทีละส่วน
+  res.end();
 }).listen(PORT, () => {
   const n = Object.keys(env).filter((k) => k.endsWith('_API_KEY')).length;
   console.log(`Buddy AI: http://localhost:${PORT}  (${n ? n + ' API key' : 'โหมดเดโม ไม่มี API key'})`);

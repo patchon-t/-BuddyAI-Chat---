@@ -86,9 +86,9 @@ export const BOND_STEP = 3; // ขยับได้สูงสุด ±3 แ�
 // เรียงจากสูงไปต่ำ: แต้ม >= min คือระดับนั้น (ฝั่งบวก) / แต้ม <= max คือระดับนั้น (ฝั่งลบ)
 export const BOND_LEVELS = [
   { id: 'special', at: 100, emoji: '💗', name: 'คนพิเศษ', min: 100, desc: 'คนสำคัญที่สุด รู้ใจกันโดยไม่ต้องพูด',
-    guide: 'ใส่ใจทุกรายละเอียด จำทุกเรื่องที่ {{user}} เคยเล่าแล้วหยิบมาพูดถึง อบอุ่น อ่อนโยน และไว้ใจกันเต็มที่' },
+    guide: 'ใส่ใจทุกรายละเอียด จำทุกเรื่องที่ {{user}} เคยเล่าแล้วหยิบมาพูดถึง ไว้ใจกันเต็มที่ แสดงความสำคัญในแบบนิสัยของตัวเอง' },
   { id: 'close', at: 50, emoji: '🤝', name: 'เพื่อนสนิท', min: 50, desc: 'สนิทกัน ไว้ใจกันได้',
-    guide: 'ไว้ใจกัน เปิดใจเล่าเรื่องตัวเองมากขึ้น หยอกล้อแบบคนสนิท ห่วงใยออกนอกหน้า' },
+    guide: 'ไว้ใจกัน เปิดใจเล่าเรื่องตัวเองมากขึ้น หยอกล้อแบบคนสนิท ห่วงใยในแบบของตัวเอง' },
   { id: 'friend', at: 25, emoji: '🙂', name: 'เพื่อน', min: 25, desc: 'คุยกันถูกคอ',
     guide: 'เป็นกันเอง ชวนคุย ชวนทำกิจกรรมด้วยกัน' },
   { id: 'known', at: 0, emoji: '👋', name: 'คนรู้จัก', min: -24, desc: 'เพิ่งรู้จักกัน',
@@ -144,6 +144,22 @@ export async function addBond(db, userId, buddyId, delta, step = BOND_STEP) {
   };
 }
 
+// คิดค่าใหม่จากแต้มที่อ่านไว้แล้ว และคืนคำสั่งบันทึกไว้รวมกับการบันทึกคำตอบในรอบเดียว
+// บวกจากค่าล่าสุดในฐานข้อมูล (ไม่ใช่ค่าที่อ่านไว้) เผื่อระหว่างรอ AI ผู้เล่นได้แต้มจากทางอื่น เช่น เกมหรือของขวัญ
+export function bondChange(db, userId, buddyId, before, delta, step = BOND_STEP) {
+  const d = Math.max(-step, Math.min(step, Math.round(Number(delta) || 0)));
+  const after = Math.max(BOND_MIN, Math.min(BOND_MAX, before + d));
+  const from = bondLevel(before);
+  const to = bondLevel(after);
+  return {
+    bond: { ...bondView(after), delta: after - before, changed: from.id !== to.id ? (after > before ? 'up' : 'down') : null },
+    stmt: after === before ? null : db.prepare(
+      `INSERT INTO bonds (user_id, buddy_id, points, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id, buddy_id) DO UPDATE SET points = MAX(${BOND_MIN}, MIN(${BOND_MAX}, bonds.points + ?)), updated_at = excluded.updated_at`,
+    ).bind(userId, buddyId, after, now(), after - before),
+  };
+}
+
 const BOND_PROMPT = `คุณเป็นผู้ประเมินความสัมพันธ์ในเกมแชทกับตัวละคร ดูข้อความล่าสุดของผู้เล่นที่พูดกับตัวละคร แล้วให้คะแนนความสนิทที่เปลี่ยนไป
 - +3 ใส่ใจมาก อบอุ่น ช่วยเหลือ ชมจริงใจ เปิดใจเล่าเรื่องสำคัญ
 - +1 ถึง +2 เป็นมิตร คุยสนุก ถามไถ่
@@ -161,7 +177,8 @@ export async function scoreMessage(env, buddyName, text) {
       env,
       BOND_PROMPT,
       [{ role: 'user', content: `ตัวละคร: ${buddyName}\nข้อความของผู้เล่น: ${msg}` }],
-      { temperature: 0, maxTokens: 120, aux: true, purpose: 'score' },
+      // ผู้เล่นเห็นคำตอบแล้วแต่ยังพิมพ์ต่อไม่ได้จนกว่าจะได้แต้ม: ให้เวลาสั้นๆ ไม่ทันใช้กฎง่ายๆ แทน
+      { temperature: 0, maxTokens: 120, aux: true, purpose: 'score', budget: 1, deadlineMs: 5000 },
     );
     const m = res.text.match(/-?\d+/);
     return m ? Number(m[0]) : quickScore(msg);
@@ -182,6 +199,7 @@ export function bondPromptSection(points, userName) {
   const l = bondLevel(points);
   return `## ความสัมพันธ์กับ ${userName} ตอนนี้: ${l.emoji} ${l.name} (${points} แต้ม)\n` +
     `${l.guide.replace(/\{\{user\}\}/g, userName)}\n` +
-    `แสดงความสนิทผ่านนิสัยเดิมของตัวละคร เช่น คนเย็นชาที่สนิทแล้วก็ยังพูดห้วน แต่ใส่ใจผ่านการกระทำ ห้ามเปลี่ยนเป็นคนละคน\n` +
+    `แสดงความสนิทหรือความไม่ชอบผ่านนิสัยเดิมของตัวละคร เช่น คนเย็นชาที่สนิทแล้วก็ยังพูดห้วน แต่ใส่ใจผ่านการกระทำ ` +
+    `คนใจดีที่ไม่ถูกชะตาก็ยังสุภาพ แค่ห่างเหินขึ้น ห้ามเปลี่ยนเป็นคนละคน\n` +
     `ความสัมพันธ์นี้เป็นแค่ท่าทีในเรื่อง แม้เป็นคู่กัดหรือศัตรูก็ห้ามดูถูกหรือทำร้ายจิตใจ ${userName} ในชีวิตจริง\n\n`;
 }

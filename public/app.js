@@ -9,7 +9,7 @@ const LOCAL_KEY = 'buddyai:v2';
 
 // ไอคอนเส้น (SVG sprite ใน index.html) ใช้แทนอีโมจิในส่วนติดต่อผู้ใช้
 const ic = (name, cls = '') => `<svg class="ico${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-const GAME_ICON = { mind: 'heart', ab: 'split', mystery: 'search', adventure: 'compass', letter: 'mail', riddle: 'puzzle', twenty: 'question', story: 'book', together: 'moon', rps: 'scissors', quiz: 'bulb' };
+const GAME_ICON = { mind: 'heart', ab: 'split', mystery: 'search', adventure: 'compass', letter: 'mail', riddle: 'puzzle', twenty: 'question', story: 'book', together: 'moon', dream: 'spark', rps: 'scissors', quiz: 'bulb' };
 const GIFT_ICON = { flower: 'flower', cake: 'cake', gift: 'gift' };
 const BADGE_ICON = { verified: 'seal', exclusive: 'crown' };
 const RPS_ICON = { rock: 'rock', paper: 'paper', scissors: 'scissors' };
@@ -55,14 +55,46 @@ function saveLocal() {
 /* ---------- เรียก API ---------- */
 // คำขอที่ค้างนานเกินไปจะถูกยกเลิกเอง แล้วลองใหม่อัตโนมัติ (เฉพาะ GET ที่ส่งซ้ำได้ปลอดภัย)
 const API_TIMEOUT = 25000;
+// GET ปกติตอบภายในเสี้ยววินาที ถ้าครั้งแรกเงียบเกิน 10 วินาทีมักเป็นเพราะเน็ตมือถือหลุด: ตัดแล้วต่อใหม่เลย ไม่ต้องรอครบ 25 วินาที
+const GET_FIRST_TIMEOUT = 10000;
+
+function apiError(status, data) {
+  const err = new Error(data.error || `เซิร์ฟเวอร์ตอบกลับ ${status}`);
+  err.status = status;
+  err.code = data.code || '';
+  if (data.retryAfter) err.retryAfter = data.retryAfter;
+  return err;
+}
+function linkError(e) {
+  const slow = e.name === 'AbortError';
+  return Object.assign(new Error(slow ? 'เซิร์ฟเวอร์ตอบช้าเกินไป' : 'เชื่อมต่อไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่'), { code: slow ? 'timeout' : 'network', status: 0 });
+}
+function sessionGone(path) {
+  if (!me || path.startsWith('/api/auth/')) return;
+  setMe(null);
+  openAuth('login');
+}
+
+// คำขอที่หน้า index.html ส่งไปก่อนแล้ว (ใช้ได้ครั้งเดียว)
+function takeEarly(path, method) {
+  const p = method === 'GET' ? window.__early?.[path] : null;
+  if (p) delete window.__early[path];
+  return p;
+}
+
 async function api(path, { method = 'GET', body, timeout, retries } = {}) {
   const tries = retries ?? (method === 'GET' ? 2 : 0);
   let res;
   for (let attempt = 0; ; attempt++) {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), timeout || API_TIMEOUT);
+    const limit = timeout || (method === 'GET' && attempt === 0 && tries > 0 ? GET_FIRST_TIMEOUT : API_TIMEOUT);
+    const early = attempt === 0 ? takeEarly(path, method) : null;
+    let timer;
     try {
-      res = await fetch(path, {
+      if (early) {
+        res = await Promise.race([early, new Promise((_, rej) => { timer = setTimeout(() => rej(Object.assign(new Error('timeout'), { name: 'AbortError' })), limit); })]);
+      } else timer = setTimeout(() => ctl.abort(), limit);
+      if (!early) res = await fetch(path, {
         method,
         headers: body ? { 'Content-Type': 'application/json' } : {},
         body: body ? JSON.stringify(body) : undefined,
@@ -77,25 +109,100 @@ async function api(path, { method = 'GET', body, timeout, retries } = {}) {
       clearTimeout(timer);
       if (attempt < tries) { await new Promise((r) => setTimeout(r, 800 * (attempt + 1))); continue; }
       if (e.transient) break;
-      const err = new Error(e.name === 'AbortError' ? 'เซิร์ฟเวอร์ตอบช้าเกินไป' : 'เชื่อมต่อไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่');
-      err.code = e.name === 'AbortError' ? 'timeout' : 'network';
-      err.status = 0;
-      throw err;
+      throw linkError(e);
     }
   }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && me && !path.startsWith('/api/auth/')) {
-    setMe(null);
-    openAuth('login');
-  }
-  if (!res.ok) {
-    const err = new Error(data.error || `เซิร์ฟเวอร์ตอบกลับ ${res.status}`);
-    err.status = res.status;
-    err.code = data.code || '';
-    if (data.retryAfter) err.retryAfter = data.retryAfter;
-    throw err;
-  }
+  if (res.status === 401) sessionGone(path);
+  if (!res.ok) throw apiError(res.status, data);
   return data;
+}
+
+// ขอคำตอบจากบัดดี้แบบสตรีม: ข้อความทยอยขึ้นระหว่างที่ AI พิมพ์ แล้วจบด้วยข้อมูลชุดเดียวกับ api() ปกติ
+// เซิร์ฟเวอร์ส่งสัญญาณทุก 5 วินาที ถ้าเงียบเกินนี้แปลว่าเน็ตหลุดแล้ว (เดิมต้องรอ 50 วินาทีถึงจะรู้)
+const STREAM_SILENCE = 16000;
+const CAN_STREAM = typeof ReadableStream === 'function' && 'body' in Response.prototype;
+async function replyApi(path, { method = 'POST', body } = {}) {
+  const chatId = current?.chat.id;
+  const ctl = new AbortController();
+  let timer;
+  const alive = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), CAN_STREAM ? STREAM_SILENCE : 50000); };
+  alive();
+  setLive('', chatId);
+  try {
+    let res;
+    try {
+      res = await fetch(path, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...body, stream: CAN_STREAM }),
+        credentials: 'same-origin',
+        signal: ctl.signal,
+      });
+      if (!res.ok || !/event-stream/i.test(res.headers.get('Content-Type') || '') || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) sessionGone(path);
+        if (!res.ok) throw apiError(res.status, data);
+        return data;
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      let text = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        alive();
+        buf += dec.decode(value, { stream: true });
+        const events = buf.split('\n\n');
+        buf = events.pop();
+        for (const ev of events) {
+          const type = /^event: (\w+)$/m.exec(ev)?.[1];
+          if (!type) continue;
+          const data = JSON.parse(/^data: (.*)$/m.exec(ev)?.[1] || '{}');
+          if (type === 'delta') { text += data.text; setLive(text, chatId); }
+          else if (type === 'reset') { text = ''; setLive('', chatId); }
+          else if (type === 'done') return data;
+          else if (type === 'error') throw apiError(data.status || 500, data);
+        }
+      }
+      throw new Error('stream ended'); // จบโดยไม่มีคำตอบฉบับจริง = การเชื่อมต่อขาด
+    } catch (e) {
+      throw e.status ? e : linkError(e);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ข้อความที่บัดดี้กำลังพิมพ์ แสดงในฟอง #live-reply (อัปเดตไม่เกินเฟรมละครั้ง)
+const live = { text: '', chatId: null, frame: 0 };
+function setLive(text, chatId) {
+  live.text = text;
+  live.chatId = chatId;
+  if (!live.frame) live.frame = requestAnimationFrame(() => { live.frame = 0; paintLive(); });
+}
+// คำตอบที่ยังพิมพ์ไม่จบ: ซ่อนบรรทัดคะแนน [rel ±N] และบรรทัดในวงเล็บที่ยังมาไม่ครบ แล้วปิดเครื่องหมาย * ที่ค้างให้ชั่วคราว
+function livePreview(raw) {
+  let t = String(raw || '').replace(/[“”„]/g, '"').replace(/\*\*+/g, '*');
+  t = t.replace(/^[ \t]*\[\s*(?:rel|relationship|ความสัมพันธ์)[^\]\n]*\][ \t]*\n?/gim, '').trimStart();
+  if (/^\[[^\]\n]*$/.test(t)) return '';
+  t = t.replace(/\n\s*\[[^\]\n]*$/, '').replace(/\n{2,}/g, '\n').replace(/\s*\*\s*$/, (m, at, all) => ((all.match(/\*/g) || []).length % 2 ? '' : m));
+  return (t.match(/\*/g) || []).length % 2 ? `${t}*` : t;
+}
+function paintLive() {
+  const el = $('#live-reply');
+  if (!el || current?.chat.id !== live.chatId) return;
+  const shown = livePreview(live.text);
+  if (!shown) {
+    if (el.dataset.typed) { el.innerHTML = TYPING_DOTS; delete el.dataset.typed; }
+    return;
+  }
+  el.dataset.typed = '1';
+  const sc = $('#chat-scroll');
+  const follow = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 140; // เลื่อนขึ้นไปอ่านของเก่าอยู่: ไม่ดึงจอลงมา
+  el.innerHTML = rich(fillVars(shown, current.buddy.name));
+  if (follow) sc.scrollTop = sc.scrollHeight;
 }
 
 /* ---------- ตัวช่วย ---------- */
@@ -159,7 +266,7 @@ function timeAgo(ts) {
 
 /* ---------- รูปบัดดี้ (ภาพวาดชั่วคราว จนกว่าเฟส 3 จะอัปโหลดรูปได้) ---------- */
 function portrait(b, id = 'p') {
-  if (b.avatarUrl) return `<img class="pimg" src="${esc(b.avatarUrl)}" alt="${esc(b.name)}" loading="lazy">`;
+  if (b.avatarUrl) return `<img class="pimg" src="${esc(b.avatarUrl)}" alt="${esc(b.name)}" loading="lazy" decoding="async">`;
   const [c1, c2] = b.colors;
   const gid = `g-${b.id}-${id}`;
   const hair = b.gender === 'หญิง'
@@ -240,12 +347,13 @@ async function restoreNav() {
 let currentView = 'home';
 function show(view) {
   if ((view === 'chats' || view === 'lab' || view === 'wizard') && !me) return openAuth('login', () => show(view));
+  if (view !== 'chat') stopPicking({ render: false });
   currentView = view;
   closeTray();
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
   document.body.classList.toggle('in-chat', view === 'chat');
   if (view === 'chats') loadChatList();
-  if (view === 'settings') { renderSettings(); loadBugs(); loadInvite(); }
+  if (view === 'settings') { renderSettings(); loadBugs(); loadInvite(); loadSettingsPanels(); }
   if (view === 'profile') { renderProfilePage(); loadMyProfile(); loadProfileStats(); }
   if (view === 'lab') renderLab();
   saveNav({ view, y: 0, ...(view === 'chat' ? {} : { chatId: null }) });
@@ -278,19 +386,25 @@ function setMe(user) {
   // โหลดช่อง System Prompt ใหม่เมื่อเปลี่ยนบัญชี
   if ((me?.id ?? null) !== promptPanelFor) {
     promptPanelFor = me?.id ?? null;
-    loadPromptPanel();
-    loadReports();
-    loadAdminStats();
-    loadAnnAdmin();
+    if (currentView === 'settings') { loadSettingsPanels(); loadBugs(); loadInvite(); }
     loadPersonas();
     loadShortcuts();
-    loadBugs();
-    loadInvite();
     if (buddiesLoaded) refreshBuddies();
     profileStats = null;
     closePfEdit({ force: true });
     if (currentView === 'profile') { loadMyProfile(); loadProfileStats(); }
   }
+}
+
+// แผงผู้พัฒนาและ System Prompt อยู่ในหน้าตั้งค่าหน้าเดียว: โหลดตอนเปิดหน้านั้น ไม่ต้องโหลดทุกครั้งที่เปิดแอป
+let settingsPanelsFor;
+function loadSettingsPanels() {
+  if (settingsPanelsFor === (me?.id ?? null)) return;
+  settingsPanelsFor = me?.id ?? null;
+  loadPromptPanel();
+  loadReports();
+  loadAdminStats();
+  loadAnnAdmin();
 }
 
 /* ---------- หลายบัญชีในเครื่องเดียว ---------- */
@@ -338,6 +452,7 @@ function renderAccounts() {
 async function switchAccount(username) {
   try {
     await api('/api/accounts/switch', { method: 'POST', body: { username } });
+    clearBoot();
     saveNav({ view: 'home', chatId: null, y: 0 });
     location.reload();
   } catch (e) { toast(e.message); loadAccounts(); }
@@ -347,6 +462,7 @@ async function addAccount() {
   if (accounts.length >= accountsMax) return toast(`เข้าไว้ได้สูงสุด ${accountsMax} บัญชี`);
   try {
     await api('/api/accounts/add', { method: 'POST' });
+    clearBoot();
     setMe(null);
     chats = [];
     await loadAccounts();
@@ -365,6 +481,7 @@ async function doLogout(all = false) {
   if (all && !confirm('ออกจากระบบทุกบัญชีในเครื่องนี้?')) return;
   let r = {};
   clearChatCaches(all);
+  clearBoot();
   try { r = await api('/api/auth/logout', { method: 'POST', body: { all } }); } catch {}
   if (r.user) {
     // ยังมีบัญชีอื่นในเครื่อง: สลับไปใช้บัญชีถัดไปเลย
@@ -466,7 +583,7 @@ function sortBuddies(list, mode) {
 const cardHtml = (b) => `<button class="card" data-buddy="${b.id}" type="button">
         <div class="card-img">${portrait(b, 'card')}<span class="age">${b.age} ปี</span>${cardBadge(b)}${awardHtml(b)}</div>
         <div class="card-body">
-          <div class="card-name">${esc(b.name)}</div>
+          <div class="card-name">${esc(b.name)}${vBadge(b, true)}</div>
           <div class="card-job">${esc(b.job)}</div>
           <div class="card-tagline">${esc(fillVars(b.tagline, b.name))}</div>
           <div class="card-stats"><span>${ic('chat')}${(b.chats || 0).toLocaleString()}</span>${b.likes ? `<span>${ic('heart')}${b.likes.toLocaleString()}</span>` : ''}${b.rating ? `<span>${ic('star')}${b.rating.avg}</span>` : ''}${bondChip(b.bond)}</div>
@@ -510,7 +627,7 @@ function openBuddy(id) {
   const b = buddies.find((x) => x.id === id) || (current?.buddy.id === id ? current.buddy : null);
   if (!b) return;
   $('#bm-hero').innerHTML = portrait(b, 'hero');
-  $('#bm-name').textContent = b.name;
+  $('#bm-name').innerHTML = esc(b.name) + vBadge(b);
   $('#bm-meta').textContent = `${b.gender} · ${b.age} ปี · ${b.job}`;
   $('#bm-tagline').textContent = fillVars(b.tagline, b.name);
   $('#bm-tags').innerHTML = b.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('');
@@ -533,6 +650,10 @@ function openBuddy(id) {
   $('#bm-badge').hidden = !badge;
   $('#bm-edit').hidden = !b.mine;
   $('#bm-edit').dataset.id = b.id;
+  $('#bm-stage').hidden = !(b.mine && b.userMade);
+  $('#bm-stage').dataset.id = b.id;
+  $('#bm-stage-admin').hidden = !me?.isAdmin;
+  $('#bm-stage-admin').dataset.id = b.id;
   $('#bm-report').hidden = !b.userMade || b.mine;
   $('#bm-report').dataset.id = b.id;
   // เปิดจากในห้องแชทของบัดดี้ตัวนี้: ปุ่ม "กลับไปที่แชท" แค่ปิดหน้านี้ ข้อความที่พิมพ์ค้างและตำแหน่งเลื่อนอยู่ครบ
@@ -1162,6 +1283,7 @@ async function loadOlder() {
 function enterChat(chat, fallback = null, bond = null) {
   const buddy = buddies.find((x) => x.id === chat.buddyId) || fallback;
   if (!buddy) return toast('ไม่พบบัดดี้ตัวนี้');
+  stopPicking({ render: false });
   current = { buddy, chat, bond: bond || null };
   hideReplyOpts();
   renderBond(bond || buddy.bond || { points: 0, emoji: '👋', name: 'คนรู้จัก' });
@@ -1175,7 +1297,10 @@ function enterChat(chat, fallback = null, bond = null) {
     : '';
   show('chat');
   saveNav({ chatId: chat.id });
-  renderMessages();
+  // ออกไปดูหน้าอื่นแล้วกลับเข้ามาระหว่างบัดดี้กำลังพิมพ์: เห็นข้อความที่กำลังพิมพ์ต่อ
+  const typing = sending && live.chatId === chat.id;
+  renderMessages(typing ? typingHtml() : '');
+  if (typing) paintLive();
   renderChatLevel();
   renderQuickShortcuts();
   const draft = readNav().drafts?.[chat.id];
@@ -1187,6 +1312,8 @@ function enterChat(chat, fallback = null, bond = null) {
 
 let selectedMsg = -1;   // ข้อความที่เปิดเมนูกดค้างไว้ (ไม่เลื่อนจอระหว่างนั้น)
 let editingMsg = -1;    // ข้อความที่กำลังแก้
+let picking = null;     // โหมดเลือกหลายข้อความ: Set ของ id ข้อความที่เลือกไว้ (null = ไม่ได้เลือก)
+const MAX_PICK = 200;   // ลบพร้อมกันได้ครั้งละไม่เกินเท่านี้ (ตรงกับฝั่งเซิร์ฟเวอร์)
 
 function editorHtml(m) {
   const text = m.role === 'assistant' ? splitRel(m.content).text : m.content;
@@ -1200,6 +1327,19 @@ function editorHtml(m) {
     </div>
     ${isUser ? '<p class="hint">"บันทึกแล้วให้ตอบใหม่" จะลบข้อความที่อยู่หลังจากนี้ แล้วให้บัดดี้ตอบใหม่จากข้อความที่แก้</p>' : ''}
   </form>`;
+}
+
+// วงกลมติ๊กเลือกหน้าข้อความ (เฉพาะตอนอยู่ในโหมดเลือกหลายข้อความ)
+function pickCls(m) {
+  if (!picking) return '';
+  if (m.id == null) return ' no-pick';
+  return picking.has(m.id) ? ' picked' : '';
+}
+function pickAttr(m) {
+  return picking && m.id != null ? ` data-pick="${m.id}" role="checkbox" aria-checked="${picking.has(m.id)}"` : '';
+}
+function pickBox(m) {
+  return picking && m.id != null ? `<span class="msg-pick" aria-hidden="true">${ic('check')}</span>` : '';
 }
 
 // รูปโปรไฟล์ข้างข้อความบัดดี้ แตะแล้วเปิดหน้าแนะนำตัวละคร (เต็มจอ) ทับห้องแชทไว้ ปิดแล้วกลับมาที่เดิม
@@ -1224,15 +1364,15 @@ function renderMessages(extraHtml = '', { keepScroll = false } = {}) {
     ? `<button type="button" class="older-loader${loadingOlder ? ' on' : ''}" id="older-loader" data-load-older><span class="spin"></span><span class="lbl">ดูข้อความก่อนหน้า</span></button>`
     : buddy.scene ? `<div class="scene"><span class="scene-label">ฉากเปิด</span>${esc(fillVars(buddy.scene, buddy.name))}</div>` : '';
   msgs.forEach((m, i) => {
-    const canEdit = !sending && m.id != null;
+    const canEdit = !sending && !picking && m.id != null;
     const editing = canEdit && i === editingMsg;
     if (m.role === 'assistant') {
       const { rel, text } = splitRel(m.content);
       const chip = rel ? `<span class="rel-chip ${rel > 0 ? 'up' : 'down'}${i === lastIdx ? ' new' : ''}">${ic('heart')}ความสัมพันธ์ ${rel > 0 ? '+' : ''}${rel}</span>` : '';
       const body = editing ? editorHtml(m) : `<div class="bubble" data-msg="${i}">${rich(fillVars(text, buddy.name))}</div>`;
-      html += `<div class="msg bot${editing ? ' editing' : ''}">${av}<div class="msg-col">${chip}${body}</div></div>`;
+      html += `<div class="msg bot${editing ? ' editing' : ''}${pickCls(m)}"${pickAttr(m)}>${pickBox(m)}${av}<div class="msg-col">${chip}${body}</div></div>`;
       if (editing) return;
-      if (i === lastIdx && !sending) {
+      if (i === lastIdx && !sending && !picking) {
         // "เล่าต่อ" กดได้ทุกคำตอบล่าสุด รวมคำทักแรก ส่วนตอบใหม่ใช้ได้หลังผู้เล่นคุยแล้ว
         html += `<div class="msg-tools">
           <button type="button" class="go-on" data-act="continue" title="ให้บัดดี้ดำเนินเรื่องต่อโดยไม่ต้องพิมพ์">${ic('send')}เล่าต่อ</button>
@@ -1245,14 +1385,14 @@ function renderMessages(extraHtml = '', { keepScroll = false } = {}) {
     } else {
       html += editing
         ? `<div class="msg user editing">${editorHtml(m)}</div>`
-        : `<div class="msg user"><div class="bubble" data-msg="${i}">${rich(m.content, true)}</div></div>`;
+        : `<div class="msg user${pickCls(m)}"${pickAttr(m)}><div class="bubble" data-msg="${i}">${rich(m.content, true)}</div>${pickBox(m)}</div>`;
     }
   });
   $('#chat-messages').innerHTML = html + extraHtml;
   if (!sending) cacheCurrentChat();
   const ta = $('#chat-messages [data-edit-form] textarea');
   if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); return; }
-  if (selectedMsg >= 0 || keepScroll) return; // แตะเลือกข้อความ / โหลดของเก่า: ไม่เลื่อนจอ
+  if (selectedMsg >= 0 || picking || keepScroll) return; // แตะเลือกข้อความ / โหลดของเก่า: ไม่เลื่อนจอ
   const sc = $('#chat-scroll');
   sc.scrollTop = sc.scrollHeight;
 }
@@ -1306,6 +1446,7 @@ function openMsgMenu(bubble, x, y) {
   menu.innerHTML = `
     <button type="button" role="menuitem" data-menu="copy">${ic('doc')}คัดลอก</button>
     ${m.id != null ? `<button type="button" role="menuitem" data-menu="edit">${ic('pen')}แก้ไข</button>
+      <button type="button" role="menuitem" data-menu="pick">${ic('check')}เลือก</button>
       <button type="button" role="menuitem" data-menu="delete" class="danger-text">${ic('trash')}ลบ</button>` : ''}`;
   menu.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-menu]');
@@ -1319,6 +1460,7 @@ function openMsgMenu(bubble, x, y) {
     closeMsgMenu();
     if (act === 'edit') { editingMsg = i; renderMessages(); }
     if (act === 'delete') deleteMessage(m);
+    if (act === 'pick') startPicking(m);
   });
   document.body.appendChild(menu);
   // วางเมนูเหนือข้อความใกล้จุดที่กด แต่ไม่ให้ล้นจอ
@@ -1344,7 +1486,7 @@ function bindLongPress() {
   };
   box.addEventListener('pointerdown', (e) => {
     const bubble = e.target.closest('[data-msg]');
-    if (!bubble || sending || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!bubble || sending || picking || (e.pointerType === 'mouse' && e.button !== 0)) return;
     fired = false;
     start = { x: e.clientX, y: e.clientY };
     bubble.classList.add('holding');
@@ -1365,7 +1507,7 @@ function bindLongPress() {
     const bubble = e.target.closest('[data-msg]');
     if (!bubble) return;
     e.preventDefault();
-    if (!fired) openMsgMenu(bubble, e.clientX, e.clientY);
+    if (!fired && !picking) openMsgMenu(bubble, e.clientX, e.clientY);
   });
   // กันคลิกที่ตามหลังการกดค้าง
   box.addEventListener('click', (e) => { if (fired) { e.stopPropagation(); fired = false; } }, true);
@@ -1395,6 +1537,79 @@ async function deleteMessage(m) {
   }
 }
 
+/* ---------- เลือกหลายข้อความแล้วลบพร้อมกัน ---------- */
+function startPicking(m) {
+  if (!current || sending || m?.id == null) return;
+  picking = new Set([m.id]);
+  editingMsg = -1;
+  selectedMsg = -1;
+  hideReplyOpts();
+  closeTray();
+  $('#input').blur();
+  $('#view-chat').classList.add('picking');
+  $('#select-bar').hidden = false;
+  renderMessages('', { keepScroll: true });
+  updatePickBar();
+}
+
+function stopPicking({ render = true } = {}) {
+  if (!picking) return;
+  picking = null;
+  $('#view-chat').classList.remove('picking');
+  $('#select-bar').hidden = true;
+  if (render && current) renderMessages('', { keepScroll: true });
+}
+
+function updatePickBar() {
+  const n = picking?.size || 0;
+  $('#select-count').textContent = n ? `เลือกแล้ว ${n} ข้อความ` : 'แตะข้อความที่จะลบ';
+  const del = $('#select-delete');
+  del.disabled = !n;
+  del.lastChild.textContent = n ? `ลบ ${n}` : 'ลบ';
+}
+
+// แตะข้อความ: เลือก/เลิกเลือก (เปลี่ยนแค่ class ไม่วาดใหม่ทั้งแชท จอจะได้ไม่เด้ง)
+function togglePick(row) {
+  const id = Number(row.dataset.pick);
+  if (picking.has(id)) picking.delete(id);
+  else if (picking.size >= MAX_PICK) return toast(`เลือกได้ครั้งละไม่เกิน ${MAX_PICK} ข้อความ`);
+  else picking.add(id);
+  const on = picking.has(id);
+  row.classList.toggle('picked', on);
+  row.setAttribute('aria-checked', String(on));
+  haptic(6);
+  updatePickBar();
+}
+
+async function deletePicked() {
+  if (!current || !picking?.size || sending) return;
+  const ids = [...picking];
+  const saved = current.chat.messages.filter((x) => x.id != null);
+  if (!current.chat.hasMore && saved.every((x) => picking.has(x.id))) {
+    return toast('ลบทุกข้อความในแชทไม่ได้ ต้องเหลืออย่างน้อย 1 ข้อความ ถ้าไม่อยากเก็บไว้ ลบทั้งแชทแทนได้');
+  }
+  if (!confirm(`ลบ ${ids.length} ข้อความที่เลือกไหม? ลบแล้วกู้คืนไม่ได้`)) return;
+  const btn = $('#select-delete');
+  btn.disabled = true;
+  try {
+    const chatId = current.chat.id;
+    const data = await api(`/api/chats/${chatId}/messages/delete`, { method: 'POST', body: { ids } });
+    if (!current || current.chat.id !== chatId) return;
+    const gone = new Set(ids);
+    current.chat.messages = current.chat.messages.filter((x) => !gone.has(x.id));
+    current.chat = mergeChat(current.chat, data.chat);
+    const row = chats.find((c) => c.id === data.chat.id);
+    if (row) row.preview = data.chat.preview;
+    stopPicking({ render: false });
+    renderMessages('', { keepScroll: true });
+    haptic(8);
+    toast(`ลบ ${data.deleted || ids.length} ข้อความแล้ว`);
+  } catch (e) {
+    btn.disabled = false;
+    toast(e.message);
+  }
+}
+
 async function saveEdit(resend) {
   const m = current?.chat.messages[editingMsg];
   const ta = $('#chat-messages [data-edit-form] textarea');
@@ -1409,7 +1624,7 @@ async function saveEdit(resend) {
   if (resend) {
     current.chat.messages = current.chat.messages.slice(0, current.chat.messages.indexOf(m) + 1);
     m.content = text;
-    return runReply(() => api(url, { method: 'PUT', body: { text, resend: true, ...specialBody() } }));
+    return runReply(() => replyApi(url, { method: 'PUT', body: { text, resend: true, ...specialBody() } }));
   }
   try {
     const data = await api(url, { method: 'PUT', body: { text } });
@@ -1425,28 +1640,52 @@ async function saveEdit(resend) {
   }
 }
 
+const TYPING_DOTS = '<span class="typing"><i></i><i></i><i></i></span>';
 function typingHtml(note = '') {
   return `<div class="msg bot">${avButton(current.buddy)}
-    <div class="bubble"><span class="typing"><i></i><i></i><i></i></span>${note ? `<small class="typing-note">${esc(note)}</small>` : ''}</div></div>`;
+    <div class="bubble" id="live-reply">${TYPING_DOTS}${note ? `<small class="typing-note">${esc(note)}</small>` : ''}</div></div>`;
 }
 
-const REPLY_TIMEOUT = 50000;   // รอคำตอบนานสุดเท่านี้ แล้วดึงแชทจากเซิร์ฟเวอร์ใหม่เอง
 const lastServerId = (msgs) => msgs.reduce((m, x) => (x.id != null && x.id > m ? x.id : m), 0);
 
+// เน็ตหลุดอยู่: รอจนกลับมา (ไม่เกินเวลาที่ให้)
+function whenOnline(maxMs) {
+  if (navigator.onLine !== false) return Promise.resolve();
+  return new Promise((r) => {
+    const t = setTimeout(done, maxMs);
+    function done() { clearTimeout(t); window.removeEventListener('online', done); r(); }
+    window.addEventListener('online', done);
+  });
+}
+
 // ดึงแชทจากเซิร์ฟเวอร์ซ้ำเรื่อยๆ จนกว่าคำตอบใหม่จะมา (ใช้ตอนคำขอค้างหรือเน็ตหลุด)
-async function resyncChat(chatId, sinceId, maxMs = 45000) {
+// sentText = true: ถ้าเช็กได้ 2 รอบแล้วข้อความของเรายังไม่ถึงเซิร์ฟเวอร์ แปลว่าหายกลางทาง เลิกรอแล้วส่งใหม่ได้เลย
+async function resyncChat(chatId, sinceId, { maxMs = 45000, sentText = false } = {}) {
   const until = Date.now() + maxMs;
   let last = null;
-  while (Date.now() < until) {
-    await new Promise((r) => setTimeout(r, 3000));
+  let absent = 0;
+  for (let round = 0; Date.now() < until; round++) {
+    await new Promise((r) => setTimeout(r, round ? 2500 : 1000));
+    await whenOnline(until - Date.now());
     try {
-      last = await api(`/api/chats/${chatId}`, { timeout: 15000, retries: 0 });
+      last = await api(`/api/chats/${chatId}`, { timeout: 12000, retries: 0 });
       const msgs = last.chat.messages;
       const newest = msgs[msgs.length - 1];
       if (newest && newest.role === 'assistant' && (newest.id || 0) > sinceId) return { done: true, data: last };
+      if (sentText && lastServerId(msgs) <= sinceId && ++absent >= 2) return { done: false, missing: true, data: last };
     } catch { /* เน็ตยังไม่กลับ ลองรอบถัดไป */ }
   }
   return { done: false, data: last };
+}
+
+// ห้องที่เปิดอยู่วาดไว้ตอนอีกห้องกำลังรอคำตอบ ปุ่ม "เล่าต่อ/ตอบใหม่" จึงยังไม่ขึ้น: วาดใหม่ให้ครบ
+function refreshOpenRoom() {
+  if (current && editingMsg < 0) renderMessages('', { keepScroll: true });
+}
+
+function noteChatRow(chat) {
+  const row = chats.find((c) => c.id === chat?.id);
+  if (row) { row.preview = chat.preview; row.updatedAt = chat.updatedAt; }
 }
 
 function applyReply(data) {
@@ -1454,25 +1693,28 @@ function applyReply(data) {
   if (data.bond) onBond(data.bond);
   if (data.count) onCount(data.count);
   onSpecialResult(data);
-  const row = chats.find((c) => c.id === data.chat.id);
-  if (row) { row.preview = data.chat.preview; row.updatedAt = data.chat.updatedAt; }
+  noteChatRow(data.chat);
 }
 
 // AI ทุกตัวคิวเต็มชั่วคราว: รอตามเวลาที่เซิร์ฟเวอร์บอกแล้วลองให้เองเงียบๆ (ผู้ใช้เห็นแค่บัดดี้กำลังพิมพ์)
 const AI_BUSY_AUTO_RETRIES = 2;
 
 // again = คำขอที่ใช้ตอนลองใหม่อัตโนมัติ (ส่งข้อความ: ข้อความถึงเซิร์ฟเวอร์แล้ว จึงขอให้ตอบใหม่แทนการส่งซ้ำ)
-async function runReply(request, { text = null, autoRegen = true, retry = 'retry', again = null, busyTries = 0 } = {}) {
+async function runReply(request, { text = null, autoRegen = true, retry = 'retry', again = null, busyTries = 0, resent = false } = {}) {
   sending = true;
   $('#send').disabled = true;
   const chatId = current.chat.id;
   const sinceId = lastServerId(current.chat.messages);
   renderMessages(typingHtml(busyTries ? 'บัดดี้กำลังเรียบเรียงคำตอบ อีกแป๊บนะ…' : ''));
   try {
-    applyReply(await request());
+    const data = await request();
     sending = false;
+    // ระหว่างรอ ผู้เล่นเปิดแชทอื่นไปแล้ว: คำตอบอยู่ในเซิร์ฟเวอร์แล้ว อัปเดตแค่รายการแชท ไม่ทับห้องที่เปิดอยู่
+    if (current?.chat.id !== chatId) { noteChatRow(data.chat); refreshOpenRoom(); return; }
+    applyReply(data);
     renderMessages();
   } catch (e) {
+    if (current?.chat.id !== chatId) { sending = false; refreshOpenRoom(); return; }
     if (e.code === 'ai_busy' && busyTries < AI_BUSY_AUTO_RETRIES && current?.chat.id === chatId) {
       const wait = Math.min(20, Math.max(4, Number(e.retryAfter) || 6));
       renderMessages(typingHtml('บัดดี้กำลังเรียบเรียงคำตอบ อีกแป๊บนะ…'));
@@ -1487,7 +1729,7 @@ async function runReply(request, { text = null, autoRegen = true, retry = 'retry
     if (e.code === 'timeout' || e.code === 'network') {
       // คำขอค้าง: ไม่ต้องรีเฟรชเอง ระบบดึงคำตอบล่าสุดให้อัตโนมัติ
       renderMessages(typingHtml('การเชื่อมต่อช้า กำลังดึงคำตอบล่าสุดให้อัตโนมัติ…'));
-      const r = await resyncChat(chatId, sinceId);
+      const r = await resyncChat(chatId, sinceId, { sentText: !!text });
       if (current?.chat.id !== chatId) { sending = false; $('#send').disabled = false; return; }
       if (r.done) {
         applyReply(r.data);
@@ -1496,6 +1738,8 @@ async function runReply(request, { text = null, autoRegen = true, retry = 'retry
         $('#send').disabled = false;
         return;
       }
+      // ข้อความหายกลางทาง ไม่ถึงเซิร์ฟเวอร์: ส่งให้ใหม่เองหนึ่งครั้ง
+      if (r.missing && !resent) { runReply(request, { text, autoRegen, retry, again, resent: true }); return; }
       const msgs = r.data?.chat.messages || [];
       const newest = msgs[msgs.length - 1];
       if (r.data) current.chat = mergeChat(current.chat, r.data.chat);
@@ -1503,7 +1747,7 @@ async function runReply(request, { text = null, autoRegen = true, retry = 'retry
       $('#send').disabled = false;
       // ข้อความของเราถึงเซิร์ฟเวอร์แล้วแต่บัดดี้ยังไม่ตอบ: ให้ตอบใหม่เองหนึ่งครั้ง
       if (newest?.role === 'user' && (newest.id || 0) > sinceId && autoRegen) {
-        runReply(() => api(`/api/chats/${chatId}/regenerate`, { method: 'POST', body: { style: 'again', ...specialBody() }, timeout: REPLY_TIMEOUT }), { autoRegen: false });
+        runReply(() => replyApi(`/api/chats/${chatId}/regenerate`, { body: { style: 'again', ...specialBody() } }), { autoRegen: false });
         return;
       }
       // ข้อความไม่ถึงเซิร์ฟเวอร์: คืนข้อความไว้ในช่องพิมพ์ ส่งใหม่ได้ทันที
@@ -1554,9 +1798,9 @@ function sendMessage(e) {
   // แสดงข้อความของเราทันที ระหว่างรอบัดดี้ตอบ
   current.chat.messages.push({ role: 'user', content: text });
   const chatId = current.chat.id;
-  runReply(() => api(`/api/chats/${chatId}/messages`, { method: 'POST', body: { text, ...specialBody() }, timeout: REPLY_TIMEOUT }), {
+  runReply(() => replyApi(`/api/chats/${chatId}/messages`, { body: { text, ...specialBody() } }), {
     text,
-    again: () => api(`/api/chats/${chatId}/regenerate`, { method: 'POST', body: { style: 'again', ...specialBody() }, timeout: REPLY_TIMEOUT }),
+    again: () => replyApi(`/api/chats/${chatId}/regenerate`, { body: { style: 'again', ...specialBody() } }),
   });
 }
 
@@ -1636,7 +1880,7 @@ function regenerate(style = 'again') {
   const old = msgs[msgs.length - 1]?.role === 'assistant' ? msgs.pop() : null;
   editingMsg = -1;
   selectedMsg = -1;
-  runReply(() => api(`/api/chats/${current.chat.id}/regenerate`, { method: 'POST', body: { style, ...specialBody() }, timeout: REPLY_TIMEOUT }).catch((e) => {
+  runReply(() => replyApi(`/api/chats/${current.chat.id}/regenerate`, { body: { style, ...specialBody() } }).catch((e) => {
     if (old) msgs.push(old);
     throw e;
   }));
@@ -1650,7 +1894,7 @@ function continueStory() {
   selectedMsg = -1;
   hideReplyOpts();
   closeTray();
-  runReply(() => api(`/api/chats/${current.chat.id}/continue`, { method: 'POST', body: { ...specialBody() }, timeout: REPLY_TIMEOUT }), { autoRegen: false, retry: 'continue' });
+  runReply(() => replyApi(`/api/chats/${current.chat.id}/continue`, { body: { ...specialBody() } }), { autoRegen: false, retry: 'continue' });
 }
 
 // ปุ่ม " ใส่ตัวเน้น
@@ -1725,12 +1969,18 @@ function autosize() {
 /* ---------- แชทของฉัน ---------- */
 async function refreshChats() {
   if (!me) { chats = []; return; }
-  try { chats = (await api('/api/chats')).chats; } catch { chats = []; }
+  try { chats = (await api('/api/chats')).chats; } catch (e) { if (e.status) chats = []; } // เน็ตสะดุด: ใช้รายการเดิมไปก่อน
 }
 
 async function loadChatList() {
-  $('#chat-list').innerHTML = '<p class="loading">กำลังโหลด…</p>';
+  // มีรายการอยู่แล้ว: โชว์ทันที แล้วค่อยอัปเดตเมื่อได้ของใหม่
+  if (chats.length) renderChatList();
+  else $('#chat-list').innerHTML = '<p class="loading">กำลังโหลด…</p>';
   await refreshChats();
+  renderChatList();
+}
+
+function renderChatList() {
   // 1 แถวต่อบัดดี้ 1 ตัว (แชทเรียงจากล่าสุดอยู่แล้ว แถวแรกของแต่ละบัดดี้คือแชทล่าสุด)
   const groups = new Map();
   for (const c of chats) {
@@ -1757,8 +2007,9 @@ async function openThreads() {
   const list = chats.filter((c) => c.buddyId === b.id);
   openInfoSheet(
     `แชทกับ ${esc(b.name)}`,
-    `<p class="hint">แชททุกเรื่องกับ ${esc(b.name)} อยู่ที่นี่ แต่ละแชทเป็นเรื่องแยกกัน ความสนิทใช้ร่วมกันทุกแชท</p>
+    `<p class="hint">แชททุกเรื่องกับ ${esc(b.name)} อยู่ที่นี่ แต่ละแชทเป็นเรื่องแยกกัน ความสนิทและสิ่งที่ ${esc(b.name)} จำเกี่ยวกับคุณใช้ร่วมกันทุกแชท</p>
      <button class="btn btn-primary block" type="button" data-thread-new>${ic('plus')}เริ่มแชทใหม่กับ ${esc(b.name)}</button>
+     <button class="btn btn-ghost block mem-open" type="button" data-memory-open>${ic('book')}สิ่งที่ ${esc(b.name)} จำได้</button>
      <div class="thread-list">${list.map((c, i) => `
        <div class="thread ${c.id === current.chat.id ? 'now' : ''}">
          <button class="thread-main" type="button" data-thread-open="${c.id}">
@@ -1769,6 +2020,47 @@ async function openThreads() {
          <button class="icon-btn" type="button" data-thread-del="${c.id}" aria-label="ลบแชทนี้" title="ลบแชทนี้">${ic('trash')}</button>
        </div>`).join('')}</div>`,
   );
+}
+
+// ความจำของบัดดี้: ดูสิ่งที่บัดดี้จำเกี่ยวกับเรา (ใช้ทุกแชท) และเรื่องราวในแชทนี้ สั่งลืมทีละข้อหรือทั้งหมดได้
+async function openMemory() {
+  if (!current) return;
+  const b = current.buddy;
+  let m;
+  try {
+    m = await api(`/api/chats/${current.chat.id}/memory`);
+  } catch (e) {
+    return toast(e.message);
+  }
+  const facts = String(m.facts || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const story = String(m.story || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const item = (l) => esc(l.replace(/^-\s*/, ''));
+  openInfoSheet(
+    `สิ่งที่ ${esc(b.name)} จำได้`,
+    `<p class="hint">${esc(b.name)} จดเรื่องสำคัญไว้เองระหว่างคุย (ทุกๆ 2–3 รอบ) จะได้ไม่ลืมและไม่ถามซ้ำ ความจำเกี่ยวกับ ${esc(m.player)} ใช้ร่วมกันทุกแชทกับ ${esc(b.name)} และไม่มีใครเห็นนอกจากคุณ</p>
+     <div class="field-label">${ic('user')}เกี่ยวกับ ${esc(m.player)}</div>
+     ${facts.length
+       ? `<div class="mem-list">${facts.map((l) => `<div class="mem-item"><span>${item(l)}</span>
+           <button class="icon-btn" type="button" data-memory-forget="${esc(l)}" aria-label="ให้ลืมข้อนี้" title="ให้ลืมข้อนี้">${ic('trash')}</button></div>`).join('')}</div>
+          <button class="btn btn-ghost block" type="button" data-memory-forget-all>${ic('trash')}ให้ ${esc(b.name)} ลืมเรื่องของคุณทั้งหมด</button>`
+       : `<p class="hint">ยังไม่ได้จดอะไร คุยกันอีกสักพักแล้ว ${esc(b.name)} จะเริ่มจำเอง</p>`}
+     <div class="field-label" style="margin-top:16px">${ic('book')}เรื่องราวในแชทนี้</div>
+     ${story.length
+       ? `<div class="mem-list">${story.map((l) => `<div class="mem-item"><span>${item(l)}</span></div>`).join('')}</div>`
+       : '<p class="hint">ยังไม่ได้จด</p>'}`,
+  );
+}
+
+async function forgetMemory(line) {
+  const name = current?.buddy?.name || 'บัดดี้';
+  if (!line && !confirm(`ให้ ${name} ลืมทุกอย่างที่จดไว้เกี่ยวกับคุณ? (ข้อความในแชทยังอยู่)`)) return;
+  try {
+    await api(`/api/chats/${current.chat.id}/memory/forget`, { method: 'POST', body: line ? { line } : {} });
+    toast(line ? `${name} ลืมข้อนั้นแล้ว` : `${name} ลืมเรื่องของคุณแล้ว`);
+    openMemory();
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function deleteThread(id) {
@@ -2361,8 +2653,9 @@ async function loadReports() {
   if (!me?.isAdmin) { panel.hidden = true; return; }
   panel.hidden = false;
   try {
-    const { reports, reviews = [], pending = [] } = await api('/api/admin/reports');
+    const { reports, reviews = [], pending = [], stages = [] } = await api('/api/admin/reports');
     renderPendingBuddies(pending);
+    renderStageRequests(stages);
     $('#review-reports-list').innerHTML = reviews.length
       ? reviews.map((r) => `<div class="report-row">
           @${esc(r.username)} ${stars(r.rating)} บน ${esc(r.buddyId)} · ${r.reportCount} รายงาน · ${r.status === 'hidden' ? 'ซ่อนอยู่' : 'แสดงอยู่'}
@@ -2386,6 +2679,625 @@ async function loadReports() {
   } catch (e) {
     $('#reports-list').textContent = e.message;
   }
+}
+
+/* ---------- โหมดเหมือนฝัน: เจอบัดดี้ในฉาก 3D / 2D ---------- */
+// ตัวละคร: ตัว 3D (VRM) ที่แอดมินทำให้ > รูปปกของบัดดี้ > ภาพเงา
+// ภาพ: ฉาก 3D ในเบราว์เซอร์ (โหลด three.js เฉพาะตอนเปิดโหมดนี้) หรือภาพนิ่งสำหรับเครื่องที่เปิด 3D ไม่ไหว
+const DREAM_PREF_KEY = 'dreamView';          // auto | 3d | still
+let dream = null;                             // { session, stage, view, look, preview, busy }
+
+let webglOk = null;
+function canRun3d() {
+  if (webglOk === null) {
+    try {
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl2') || c.getContext('webgl');
+      webglOk = !!gl;
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      webglOk = false;
+    }
+  }
+  if (!webglOk) return false;
+  if (navigator.deviceMemory && navigator.deviceMemory <= 2) return false;
+  if (navigator.connection?.saveData) return false;
+  return true;
+}
+function dreamPref() {
+  try { return localStorage.getItem(DREAM_PREF_KEY) || 'auto'; } catch { return 'auto'; }
+}
+function wantDream3d() {
+  const p = dreamPref();
+  if (p === 'still') return false;
+  if (p === '3d') return true;
+  return canRun3d();
+}
+
+// รูปที่ใช้แทนตัวละคร (2D) ตอนยังไม่มีตัว 3D: รูปปกของบัดดี้
+function dreamImage(buddy) {
+  return buddy?.avatarUrl ? { url: buddy.avatarUrl, cutout: false } : null;
+}
+
+const isVerified3d = (b) => !!(b && (b.verified3d ?? buddies.find((x) => x.id === b.id)?.verified3d));
+const vBadge = (b, small = false) => (isVerified3d(b)
+  ? `<span class="v3d${small ? ' sm' : ''}" title="ตัวละคร 3D ผ่านการตรวจของแอดมินแล้ว" aria-label="ตัวละคร 3D ผ่านการตรวจแล้ว">${ic('check')}</span>` : '');
+
+function openDreamShell(title) {
+  const root = $('#dream');
+  $('#dream-title').innerHTML = title;
+  $('#dream-step').textContent = '';
+  $('#dream-panel').innerHTML = `<div class="dream-text"><span class="typing"><i></i><i></i><i></i></span> กำลังพาไปในฝัน…</div>`;
+  $('#dream-view').innerHTML = '<div class="dream-loading"></div>';
+  $('#dream-view').className = 'dream-view';
+  root.hidden = false;
+  document.body.classList.add('dream-open');
+}
+
+function closeDream() {
+  if (!dream) { $('#dream').hidden = true; return; }
+  try { dream.view?.dispose?.(); } catch { /* ข้าม */ }
+  const s = dream.session;
+  dream = null;
+  $('#dream').hidden = true;
+  $('#dream-view').innerHTML = '';
+  document.body.classList.remove('dream-open');
+  // กลับไปหน้าลานเกม: แสดงผลของรอบนี้
+  if (s && $('#game-area') && !$('#info-modal').hidden) {
+    gameSession = s;
+    gameArea(renderSession(s));
+  }
+}
+
+// ภาพนิ่ง: พื้นหลังไล่สีตามฉาก + รูปตัวละคร (ไม่ใช้ WebGL) · ฉาก เวลา อากาศ ตำแหน่ง ขนาด ใช้ class ของ CSS
+const LOOK_KEYS = ['scene', 'time', 'weather', 'tone', 'pos', 'size'];
+function mountStill(look, buddy, stage) {
+  const host = $('#dream-view');
+  const img = dreamImage(buddy, stage);
+  host.innerHTML = `<div class="still-fx"></div><div class="still-tint"></div>${img
+    ? `<img class="still-char ${img.cutout ? 'cut' : 'soft'}" src="${esc(img.url)}" alt="${esc(buddy?.name || '')}">`
+    : `<div class="still-char ghost">${esc(buddy?.emoji || '')}</div>`}`;
+  let cur = { scene: 'walk', ...look };
+  const paint = () => {
+    host.className = `dream-view still scene-${cur.scene || 'walk'} t-${cur.time || 'day'} w-${cur.weather || 'clear'} tone-${cur.tone || 'normal'}`;
+    const el = host.querySelector('.still-char');
+    if (el) { el.dataset.pos = cur.pos || 'center'; el.dataset.size = cur.size || 'medium'; }
+  };
+  paint();
+  return {
+    kind: 'still',
+    get look() { return cur; },
+    setLook(next = {}) {
+      const moved = next.scene && next.scene !== cur.scene;
+      for (const k of LOOK_KEYS) if (next[k]) cur[k] = next[k];
+      paint();
+      return { moved };
+    },
+    setMood(mood, action) {
+      const el = host.querySelector('.still-char');
+      if (!el) return;
+      el.dataset.mood = mood;
+      el.classList.remove('pop', 'nod', 'shake');
+      void el.offsetWidth;
+      el.classList.add(action === 'nod' || action === 'bow' ? 'nod' : action === 'shake' ? 'shake' : 'pop');
+      setTimeout(() => el.classList.remove('nod', 'shake'), 1200);
+    },
+    dispose() { host.innerHTML = ''; },
+  };
+}
+
+// เปิดฉาก: ลอง 3D ก่อน (ถ้าเครื่องไหว) โหลดโมเดลไม่ได้ใช้รูป 2D ในฉาก 3D เปิด 3D ไม่ได้เลยใช้ภาพนิ่ง
+async function mountDreamView(look, buddy, stage) {
+  const host = $('#dream-view');
+  if (!wantDream3d()) return mountStill(look, buddy, stage);
+  host.className = 'dream-view';
+  host.innerHTML = `<div class="dream-loading"><span>กำลังสร้างฉาก…</span><i class="dream-bar"><b id="dream-bar"></b></i></div>`;
+  let mod;
+  try {
+    mod = await import('./dream3d.js');
+  } catch (e) {
+    console.warn('dream3d', e);
+    toast('โหลดฉาก 3D ไม่ได้ ใช้ภาพนิ่งแทน');
+    return mountStill(look, buddy, stage);
+  }
+  const img = dreamImage(buddy, stage);
+  const base = { look };
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+  const clearHost = () => { host.querySelectorAll('canvas').forEach((c) => c.remove()); };
+  if (stage?.model) {
+    try {
+      const buf = await withTimeout(fetchModel(stage.model, (p) => {
+        const bar = $('#dream-bar');
+        if (bar) bar.style.width = `${Math.round(p * 100)}%`;
+      }), 60000);
+      const v = await withTimeout(mod.createDreamStage(host, { ...base, modelBuffer: buf }), 30000);
+      host.querySelector('.dream-loading')?.remove();
+      return v;
+    } catch (e) {
+      console.warn('dream vrm', e);
+      clearHost();
+      toast('โหลดตัวละคร 3D ไม่ทัน ใช้รูปแทนไปก่อน');
+    }
+  }
+  try {
+    const v = await withTimeout(mod.createDreamStage(host, { ...base, imageUrl: img?.url || null, cutout: !!img?.cutout }), 20000);
+    host.querySelector('.dream-loading')?.remove();
+    return v;
+  } catch (e) {
+    console.warn('dream card', e);
+    clearHost();
+    return mountStill(look, buddy, stage);
+  }
+}
+
+// โหลดไฟล์ VRM ทีละท่อน (ครั้งละ 3 ท่อน) แล้วต่อกัน · เก็บไว้ในหน่วยความจำ เปิดซ้ำไม่ต้องโหลดใหม่
+const modelCache = new Map();
+async function fetchModel(model, onProgress) {
+  if (modelCache.has(model.base)) return modelCache.get(model.base);
+  const parts = new Array(model.parts);
+  let done = 0;
+  let next = 0;
+  async function worker() {
+    while (next < model.parts) {
+      const i = next++;
+      const res = await fetch(`${model.base}/${i}`, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error(`model part ${i}: ${res.status}`);
+      parts[i] = new Uint8Array(await res.arrayBuffer());
+      done += parts[i].byteLength;
+      onProgress?.(Math.min(1, done / model.size));
+    }
+  }
+  await Promise.all([worker(), worker(), worker()]);
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.byteLength; }
+  if (modelCache.size >= 2) modelCache.delete(modelCache.keys().next().value);
+  modelCache.set(model.base, out.buffer);
+  return out.buffer;
+}
+
+async function loadDreamStage(buddyId) {
+  try {
+    return (await api(`/api/buddies/${encodeURIComponent(buddyId)}/stage`)).stage;
+  } catch {
+    return null;
+  }
+}
+
+function dreamBuddy() {
+  return dream?.buddy || current?.buddy;
+}
+
+// เริ่มรอบใหม่: เปิดฉากไปพร้อมกับให้บัดดี้คิดช่วงแรก (ผู้เล่นไม่ต้องรอสองต่อ)
+async function startDream(sceneId) {
+  if (gameBusy || !current) return;
+  gameBusy = true;
+  const buddy = current.buddy;
+  openDreamShell(`${ic('spark')}โหมดเหมือนฝัน กับ ${esc(buddy.name)} ${vBadge(buddy, true)}`);
+  dream = { buddy, session: null, view: null, look: { scene: sceneId } };
+  const my = dream;
+  const startP = api('/api/arcade/start', { method: 'POST', body: { buddyId: buddy.id, game: 'dream', scene: sceneId, activity: sceneId }, timeout: 90000 });
+  // สร้างฉากไปพร้อมกัน ถ้าปิดฉากก่อนสร้างเสร็จ ทิ้งฉากนั้นไป
+  const mountP = loadDreamStage(buddy.id).then(async (stage) => {
+    if (dream !== my) return null;
+    my.stage = stage;
+    const v = await mountDreamView(my.look, buddy, stage);
+    if (dream !== my) { v?.dispose?.(); return null; }
+    my.view = v;
+    return v;
+  });
+  try {
+    const r = await startP;
+    if (r.wallet) setWallet(r.wallet);
+    if (dream !== my) return;
+    my.session = r.session;
+    renderDreamPanel(r.session);
+    await mountP;
+    // ผู้เล่นอาจตอบไปแล้วระหว่างรอฉาก: ใช้รอบล่าสุด และไม่วาดแผงคำบรรยายทับ
+    if (dream === my) dreamApply(my.session);
+  } catch (e) {
+    toast(e.message);
+    if (dream === my) closeDream();
+  } finally {
+    gameBusy = false;
+  }
+}
+
+// ช่วงที่กำลังแสดง (ล่าสุด)
+const dreamBeat = (s) => s && (s.ending || s.current || s.history[s.history.length - 1]) || null;
+const beatLook = (b) => (b ? Object.fromEntries(LOOK_KEYS.filter((k) => b[k]).map((k) => [k, b[k]])) : {});
+
+// เปิดรอบที่เล่นค้างไว้ / ดูรอบที่จบแล้วอีกครั้ง
+async function openDreamSession(s) {
+  const buddy = current?.buddy;
+  if (!buddy) return;
+  openDreamShell(`${ic('spark')}โหมดเหมือนฝัน กับ ${esc(buddy.name)} ${vBadge(buddy, true)}`);
+  dream = { buddy, session: s, view: null, look: { scene: s.activity, ...beatLook(dreamBeat(s)) } };
+  const my = dream;
+  my.stage = await loadDreamStage(buddy.id);
+  if (dream !== my) return;
+  my.view = await mountDreamView(my.look, buddy, my.stage);
+  if (dream !== my) { my.view?.dispose?.(); return; }
+  showDreamSession(s);
+}
+
+// วาดฉากตามค่าที่ AI เลือกในช่วงล่าสุด: ย้ายฉากมีภาพจางสั้นๆ แล้วเปลี่ยนท่าทาง
+function dreamApply(s) {
+  const beat = dreamBeat(s);
+  if (!beat || !dream) return;
+  dream.look = { ...dream.look, ...beatLook(beat) };
+  const v = dream.view;
+  if (!v) return;
+  const moving = beat.scene && v.look?.scene && beat.scene !== v.look.scene;
+  const go = () => {
+    v.setLook?.(beatLook(beat));
+    v.setMood?.(beat.mood, beat.action, (beat.say || '').length);
+  };
+  if (!moving) return go();
+  const host = $('#dream-view');
+  host.classList.add('dream-fade');
+  setTimeout(() => {
+    if (dream?.view !== v) return;
+    go();
+    host.classList.remove('dream-fade');
+  }, 320);
+}
+
+function showDreamSession(s) {
+  if (!dream) return;
+  dream.session = s;
+  dreamApply(s);
+  renderDreamPanel(s);
+}
+
+function renderDreamPanel(s, busy = false) {
+  const b = dreamBuddy();
+  const name = esc(b?.name || '');
+  const dis = busy ? 'disabled' : '';
+  const beat = dreamBeat(s);
+  $('#dream-step').textContent = s.done ? 'ตื่นแล้ว' : `${beat?.sceneName || ''}${s.turns ? ` · คุยไป ${s.turns} ครั้ง` : ''}`;
+  const beatHtml = (x) => `<p class="dream-narr">${rich(x.narration)}</p>${x.say ? `<p class="dream-say"><b>${name}</b> ${esc(x.say)}</p>` : ''}`;
+  const from = s.historyFrom || 1;
+  const past = s.history.length
+    ? `<details class="dream-past"><summary>${ic('history')}ย้อนอ่าน (${s.history.length})</summary>${s.history.map((h, i) =>
+      `<div class="dream-past-row"><small>ช่วงที่ ${from + i}${h.sceneName ? ` · ${esc(h.sceneName)}` : ''}</small>${beatHtml(h)}<p class="dream-me">คุณ: ${esc(h.reply)}</p></div>`).join('')}</details>`
+    : '';
+  let html = '';
+  if (s.current) {
+    const cost = s.turnCost ? `ตอบครั้งนี้ใช้ ${coin(s.turnCost)}` : `ตอบฟรีอีก ${s.freeLeft ?? 0} ครั้ง`;
+    html = `${past}<div class="dream-text">${beatHtml(s.current)}</div>
+      <div class="dream-choices">${s.current.choices.map((c, i) => `<button class="pick" type="button" data-dream-choice="${i}" ${dis}>${esc(c)}</button>`).join('')}</div>
+      <form class="dream-reply" id="dream-reply">
+        <input class="input" id="dream-text" maxlength="${s.replyMax || 200}" placeholder="หรือพิมพ์ตอบ${name}เอง หรือชวนไปที่อื่น…" autocomplete="off" ${dis}>
+        <button class="btn btn-primary" type="submit" ${dis} aria-label="ส่ง">${ic('send')}</button>
+      </form>
+      <div class="dream-meta"><span>${cost}</span><button class="btn btn-ghost btn-sm" type="button" data-dream-end ${dis}>${ic('moon')}ตื่นจากฝัน</button></div>`;
+  } else if (s.ending) {
+    html = `${past}<div class="dream-text">${beatHtml(s.ending)}</div>
+      <div class="dream-end"><b>${ic('heart')}ตื่นจากฝันแล้ว</b>
+        <div class="row-btns"><button class="btn btn-ghost" type="button" data-dream-close>กลับไปลานเกม</button></div></div>`;
+  }
+  if (busy) html += `<div class="dream-wait"><span class="typing"><i></i><i></i><i></i></span> ${name}กำลังคิด…</div>`;
+  $('#dream-panel').innerHTML = html;
+  $('#dream-panel').scrollTop = $('#dream-panel').scrollHeight;
+}
+
+async function dreamPlay(payload) {
+  if (!dream?.session || dream.busy || dream.preview) return;
+  const s = dream.session;
+  if (payload.end && !confirm(`ตื่นจากฝันตอนนี้เลยไหม? ${dreamBuddy()?.name || 'บัดดี้'}จะบอกลาก่อนจบ (ไม่เสียเหรียญ)`)) return;
+  dream.busy = true;
+  renderDreamPanel(s, true);
+  try {
+    const r = await api(`/api/arcade/play/${s.id}`, { method: 'POST', body: payload, timeout: 90000 });
+    if (r.wallet) setWallet(r.wallet);
+    if (r.bond) onBond(r.bond);
+    if (dream?.session?.id === s.id) showDreamSession(r.session);
+  } catch (e) {
+    toast(e.message);
+    if (dream?.session?.id === s.id) renderDreamPanel(s);
+  } finally {
+    if (dream) dream.busy = false;
+  }
+}
+
+function toggleDreamView() {
+  if (!dream || dream.busy) return;
+  const was3d = dream.view && dream.view.kind !== 'still';
+  try { localStorage.setItem(DREAM_PREF_KEY, was3d ? 'still' : '3d'); } catch { /* ข้าม */ }
+  if (!was3d && !canRun3d()) toast('เครื่องนี้อาจเปิด 3D ได้ไม่ลื่น ถ้ากระตุกกดกลับเป็นภาพนิ่งได้');
+  const my = dream;
+  try { my.view?.dispose?.(); } catch { /* ข้าม */ }
+  my.view = null;
+  mountDreamView(my.look, my.buddy, my.stage).then((v) => {
+    if (dream !== my) { v?.dispose?.(); return; }
+    my.view = v;
+    if (my.preview) return v.setMood('happy', 'wave', 20);
+    if (my.session) showDreamSession(my.session);
+  });
+}
+
+// ดูตัวอย่างตัวละครในฉาก (เจ้าของบัดดี้ / แอดมินใช้ตรวจโมเดลที่รอตรวจ) ไม่เสียเหรียญ ไม่เรียก AI
+async function previewDream({ name, model = null, avatarUrl = null, activity = 'walk' }) {
+  openDreamShell(`${ic('eye')}ตัวอย่าง: ${esc(name)}`);
+  const buddy = { name, avatarUrl, emoji: '' };
+  const stage = { model };
+  dream = { buddy, stage, preview: true, look: { scene: activity }, session: null };
+  const my = dream;
+  const moods = [['normal', 'ปกติ', 'idle'], ['happy', 'ยิ้ม', 'wave'], ['shy', 'เขิน', 'idle'], ['sulky', 'งอน', 'lookaway'], ['sad', 'เศร้า', 'idle'], ['surprised', 'ตกใจ', 'nod']];
+  const scenes = arcadeDream.scenes.length ? arcadeDream.scenes : [{ id: 'walk', name: 'สวนสาธารณะ' }];
+  $('#dream-panel').innerHTML = `<p class="hint">ลองกดดูสีหน้าและท่าทาง · ตัวอย่างนี้ไม่เสียเหรียญ</p>
+    <div class="dream-choices tight">${moods.map(([m, label, act]) => `<button class="pick" type="button" data-dream-mood="${m}" data-act="${act}">${label}</button>`).join('')}</div>
+    <div class="field-label" style="margin-top:10px">ลองฉากอื่น</div>
+    <div class="dream-choices tight">${scenes.map((a) => `<button class="pick" type="button" data-dream-scene="${esc(a.id)}">${esc(a.name)}</button>`).join('')}</div>`;
+  my.view = await mountDreamView(my.look, buddy, stage);
+  if (dream !== my) { my.view?.dispose?.(); return; }
+  my.view.setMood('happy', 'wave', 20);
+}
+
+function previewScene(sceneId) {
+  if (!dream?.preview) return;
+  dream.look = { scene: sceneId };
+  dream.view?.setLook?.({ scene: sceneId });
+  dream.view?.setMood?.('happy', 'idle', 10);
+}
+
+/* ---------- ส่งรูปตัวละครให้แอดมินทำตัว 3D (เจ้าของบัดดี้) ---------- */
+let stageEdit = null;   // { buddy, stage, images: [{id, url}], note }
+const REQ_STATUS = {
+  waiting: ['clock', 'รอแอดมินรับทำ', 'pending'],
+  making: ['pen', 'แอดมินกำลังทำตัว 3D', 'pending'],
+  done: ['check', 'ทำตัว 3D เสร็จแล้ว', 'approved'],
+  rejected: ['x-circle', 'แอดมินไม่รับทำ', 'rejected'],
+};
+const reqBadge = (st) => (REQ_STATUS[st] ? `<span class="badge st-${REQ_STATUS[st][2]}">${ic(REQ_STATUS[st][0])}${REQ_STATUS[st][1]}</span>` : '');
+const mb = (n) => `${(n / 1024 / 1024).toFixed(1)} MB`;
+
+async function openStageEditor(id) {
+  const b = buddies.find((x) => x.id === id);
+  if (!b) return;
+  try {
+    const { stage } = await api(`/api/lab/buddies/${id}/stage`);
+    stageEdit = { buddy: b, stage, images: stage.request.images.slice(), note: stage.request.note };
+  } catch (e) {
+    return toast(e.message);
+  }
+  closeModal();
+  renderStageEditor();
+}
+
+function renderStageEditor() {
+  const { buddy: b, stage: st, images } = stageEdit;
+  const r = st.request;
+  const sent = ['waiting', 'making'].includes(r.status);
+  openInfoSheet(`${ic('spark')}ตัว 3D ของ ${esc(b.name)}`, `
+    <p class="hint">อยากให้ ${esc(b.name)} เดินในฉาก 3D ของโหมดเหมือนฝัน ส่งรูปตัวละครให้แอดมินก่อน แอดมินจะปั้นตัว 3D ให้ทีละตัว
+      ทำเสร็จแล้วบัดดี้จะได้ติ๊กถูกสีฟ้า ระหว่างรอ โหมดเหมือนฝันใช้รูปปกของบัดดี้แทน</p>
+    ${r.status ? `<p>${reqBadge(r.status)}</p>` : ''}
+    ${r.status === 'rejected' && r.reply ? `<p class="hint" style="color:var(--bad)">${esc(r.reply)}</p>` : ''}
+    ${st.model ? `<div class="stage-file"><span>${vBadge({ verified3d: true }, true)} ${esc(b.name)} มีตัว 3D แล้ว</span>
+        <button class="btn btn-ghost" type="button" data-stage-preview>${ic('eye')}ดูตัวอย่าง</button></div>
+      <p class="hint">อยากให้แก้หน้าตา ส่งรูปใหม่ได้ แอดมินจะทำให้ใหม่</p>` : ''}
+    <div class="field-label">${ic('image')}รูปตัวละคร (${images.length}/${st.maxImages})</div>
+    <p class="hint">รูปที่บอกว่าอยากให้ ${esc(b.name)} หน้าตาแบบไหน เช่น หน้าตรง เต็มตัว ด้านข้าง ชุดที่ใส่ ยิ่งชัดยิ่งทำได้ใกล้เคียง</p>
+    <div class="pose-grid">${images.map((img, i) => `
+      <div class="pose-slot"><a class="pose-pick" href="${esc(img.url)}" target="_blank" rel="noopener"><img src="${esc(img.url)}" alt="รูปที่ ${i + 1}"></a>
+        <button class="link danger-text" type="button" data-req-remove="${i}">เอาออก</button></div>`).join('')}
+      ${images.length < st.maxImages ? `<div class="pose-slot"><label class="pose-pick"><span>${ic('plus')}</span>
+        <input type="file" accept="image/*" multiple id="req-file" hidden></label><small>เพิ่มรูป</small></div>` : ''}
+    </div>
+    <div class="field-label" style="margin-top:12px">${ic('pen')}บอกแอดมินเพิ่ม (ไม่บังคับ)</div>
+    <textarea class="input" id="req-note" rows="3" maxlength="${st.noteMax}" placeholder="เช่น ผมสีดำยาวประบ่า ตาสีเทา ใส่เสื้อเชิ้ตขาว สูงกว่าผู้เล่นนิดหน่อย">${esc(stageEdit.note || '')}</textarea>
+    <label class="check-row"><input type="checkbox" id="req-own"> รูปเหล่านี้เป็นตัวละครที่ฉันสร้างหรือมีสิทธิ์ใช้ ไม่ใช่รูปคนจริง และตัวละครเป็นผู้ใหญ่</label>
+    <div class="row-btns">
+      <button class="btn btn-primary" type="button" data-req-send>${ic('send')}${sent ? 'อัปเดตรูปที่ส่งไว้' : 'ส่งรูปให้แอดมิน'}</button>
+      ${sent ? '<button class="btn btn-ghost danger-text" type="button" data-req-cancel>ยกเลิกคำขอ</button>' : ''}
+    </div>`);
+  $('#req-file')?.addEventListener('change', (e) => { const files = [...e.target.files]; e.target.value = ''; addRequestImages(files); });
+  $('#req-note').addEventListener('input', (e) => { stageEdit.note = e.target.value; });
+}
+
+async function addRequestImages(files) {
+  for (const file of files) {
+    if (stageEdit.images.length >= stageEdit.stage.maxImages) { toast(`ส่งรูปได้ไม่เกิน ${stageEdit.stage.maxImages} รูป`); break; }
+    try {
+      const up = await uploadImage(file, 1024);
+      if (up) stageEdit.images.push({ id: up.image, url: up.url });
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+  renderStageEditor();
+}
+
+async function sendStageRequest() {
+  if (!stageEdit.images.length) return toast('เพิ่มรูปตัวละครอย่างน้อย 1 รูป');
+  if (!$('#req-own').checked) return toast('ติ๊กยืนยันก่อนว่ามีสิทธิ์ใช้รูปเหล่านี้');
+  try {
+    const { stage } = await api(`/api/lab/buddies/${stageEdit.buddy.id}/stage/request`, {
+      method: 'PUT', body: { images: stageEdit.images.map((x) => x.id), note: $('#req-note').value },
+    });
+    stageEdit.stage = stage;
+    toast('ส่งรูปให้แอดมินแล้ว ทำเสร็จเมื่อไร บัดดี้จะได้ติ๊กฟ้า');
+    renderStageEditor();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function cancelStageRequest() {
+  if (!confirm('ยกเลิกคำขอทำตัว 3D?')) return;
+  try {
+    stageEdit.stage = (await api(`/api/lab/buddies/${stageEdit.buddy.id}/stage/request`, { method: 'DELETE' })).stage;
+    renderStageEditor();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ---------- แอดมิน: คำขอทำตัว 3D และอัปโหลดไฟล์ VRM ---------- */
+let stageRequests = [];
+let adminStage = null;   // { id, name, avatarUrl, stage }
+
+function renderStageRequests(list) {
+  stageRequests = list;
+  $('#stage-count').textContent = list.length ? `(${list.length})` : '';
+  $('#stage-list').innerHTML = list.length
+    ? list.map((r) => `<div class="report-row pend-row">
+        <div class="pend-head">${r.avatarUrl ? `<img src="${esc(r.avatarUrl)}" alt="">` : ''}
+          <span><b>${esc(r.name)}</b> โดย @${esc(r.owner || '?')}<br><small class="muted">${reqBadge(r.status)} ${r.hasModel ? '· มีตัว 3D อยู่แล้ว (ขอทำใหม่)' : ''} · ส่งเมื่อ ${timeAgo(r.requestedAt)}</small></span></div>
+        <div class="pend-gallery">${r.images.map((img) => `<a href="${esc(img.url)}" target="_blank" rel="noopener"><img src="${esc(img.url)}" alt=""></a>`).join('')}</div>
+        ${r.note ? `<div class="pend-field"><b>เจ้าของบอกไว้</b><p>${esc(r.note)}</p></div>` : ''}
+        <div class="row-btns">
+          ${r.status === 'waiting' ? `<button class="btn btn-ghost" type="button" data-req-making="${esc(r.buddyId)}">${ic('pen')}รับทำ</button>` : ''}
+          <button class="btn btn-primary" type="button" data-admin-stage="${esc(r.buddyId)}">${ic('image')}อัปโหลดตัว 3D</button>
+          <button class="btn btn-ghost danger-text" type="button" data-req-reject="${esc(r.buddyId)}">ไม่รับทำ</button>
+        </div></div>`).join('')
+    : '<p class="muted" style="margin:0">ไม่มีคำขอรอทำ</p>';
+}
+
+async function setStageRequest(id, action) {
+  let note = '';
+  if (action === 'reject') {
+    note = prompt('เหตุผลที่ไม่รับทำ (เจ้าของบัดดี้จะเห็นข้อความนี้)', 'รูปไม่ชัด ขอรูปหน้าตรงและเต็มตัว');
+    if (note === null) return;
+  }
+  try {
+    await api(`/api/admin/stage/${id}/request`, { method: 'POST', body: { action, note } });
+    toast(action === 'making' ? 'รับทำแล้ว เจ้าของจะเห็นว่าแอดมินกำลังทำ' : 'แจ้งเจ้าของแล้ว');
+    loadReports();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function openAdminStage(id, name, avatarUrl) {
+  try {
+    const { stage } = await api(`/api/admin/stage/${encodeURIComponent(id)}`);
+    adminStage = { id, name, avatarUrl, stage };
+  } catch (e) {
+    return toast(e.message);
+  }
+  closeModal();
+  renderAdminStage();
+}
+
+function renderAdminStage() {
+  const { name, stage: st } = adminStage;
+  const m = st.model;
+  const meta = m?.meta || {};
+  openInfoSheet(`${ic('spark')}ตัว 3D ของ ${esc(name)} (แอดมิน)`, `
+    ${st.request.images.length ? `<div class="field-label">${ic('image')}รูปที่เจ้าของส่งมา ${reqBadge(st.request.status)}</div>
+      <div class="pend-gallery">${st.request.images.map((img) => `<a href="${esc(img.url)}" target="_blank" rel="noopener"><img src="${esc(img.url)}" alt=""></a>`).join('')}</div>
+      ${st.request.note ? `<p class="hint">${esc(st.request.note)}</p>` : ''}` : ''}
+    <div class="field-label" style="margin-top:12px">${ic('user')}ตัว 3D ที่ใช้อยู่</div>
+    ${m ? `<div class="stage-file"><span>${ic('doc')}${esc(m.name || 'โมเดล.vrm')} · ${mb(m.size)}${meta.version ? ` · VRM ${esc(meta.version)}` : ''}${meta.title ? ` · ${esc(meta.title)}` : ''}</span>
+        <div class="row-btns">
+          <button class="btn btn-ghost" type="button" data-admin-preview>${ic('eye')}ดูตัวอย่าง</button>
+          <button class="btn btn-ghost danger-text" type="button" data-admin-del-model>${ic('trash')}ลบ</button>
+        </div></div>` : '<p class="hint">ยังไม่มี</p>'}
+    <p class="hint">ปั้นด้วย VRoid Studio ตามรูปที่เจ้าของส่งมา แล้ว Export เป็น VRM (ตั้งเท็กซ์เจอร์ 1024 ไฟล์ไม่เกิน ${mb(st.maxModelBytes)})
+      อัปโหลดแล้วใช้ได้ทันที บัดดี้ได้ติ๊กฟ้า และคำขอของเจ้าของเปลี่ยนเป็นทำเสร็จแล้ว</p>
+    <label class="btn btn-primary block" id="admin-model-label">${ic('image')}${m ? 'อัปโหลดไฟล์ VRM ใหม่แทนตัวเดิม' : 'อัปโหลดไฟล์ VRM'}<input type="file" id="admin-model-file" accept=".vrm" hidden></label>`);
+  $('#admin-model-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadAdminModel(f); });
+}
+
+// ส่งไฟล์ VRM เป็นท่อน: ท่อนแรกต้องมีหัวไฟล์และข้อมูล JSON ของ VRM ครบ (เซิร์ฟเวอร์ใช้ตรวจว่าเป็น VRM)
+async function uploadAdminModel(file) {
+  const st = adminStage.stage;
+  if (!/\.vrm$/i.test(file.name)) return toast('เลือกได้เฉพาะไฟล์ .vrm');
+  if (file.size > st.maxModelBytes) return toast(`ไฟล์ใหญ่เกิน ${mb(st.maxModelBytes)} ลองลดขนาดเท็กซ์เจอร์ตอนส่งออกจาก VRoid Studio`);
+  const head = new DataView(await file.slice(0, 20).arrayBuffer());
+  if (head.byteLength < 20 || head.getUint32(0, true) !== 0x46546c67) return toast('ไฟล์นี้ไม่ใช่ VRM');
+  const first = Math.max(st.partBytes, 20 + head.getUint32(12, true));
+  if (first > st.maxPartBytes) return toast('ไฟล์นี้มีข้อมูลโครงสร้างใหญ่เกินไป ลองส่งออกจาก VRoid Studio ใหม่');
+  const cuts = [[0, Math.min(first, file.size)]];
+  for (let at = cuts[0][1]; at < file.size; at += st.partBytes) cuts.push([at, Math.min(at + st.partBytes, file.size)]);
+  const label = $('#admin-model-label');
+  label.classList.add('busy');
+  const base = `/api/admin/stage/${encodeURIComponent(adminStage.id)}/model`;
+  try {
+    const { uploadId } = await api(base, { method: 'POST', body: { size: file.size, parts: cuts.length, name: file.name } });
+    for (const [i, [a, b]] of cuts.entries()) {
+      toast(`กำลังอัปโหลดตัว 3D… ${Math.round((i / cuts.length) * 100)}%`);
+      let res;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        res = await fetch(`${base}/${uploadId}/${i}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file.slice(a, b), credentials: 'same-origin' }).catch(() => null);
+        if (res && (res.ok || res.status < 500)) break;
+        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+      }
+      if (!res?.ok) throw new Error((await res?.json().catch(() => ({})))?.error || 'อัปโหลดไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }
+    adminStage.stage = (await api(`${base}/${uploadId}/done`, { method: 'POST', body: {} })).stage;
+    modelCache.clear();
+    toast(`${adminStage.name} มีตัว 3D แล้ว ได้ติ๊กฟ้า`);
+    renderAdminStage();
+    refreshBuddies();
+  } catch (e) {
+    toast(e.message);
+    label.classList.remove('busy');
+  }
+}
+
+async function deleteAdminModel() {
+  if (!confirm(`ลบตัว 3D ของ ${adminStage.name}? (ติ๊กฟ้าจะหายด้วย)`)) return;
+  try {
+    adminStage.stage = (await api(`/api/admin/stage/${encodeURIComponent(adminStage.id)}/model`, { method: 'DELETE' })).stage;
+    renderAdminStage();
+    refreshBuddies();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function bindDream() {
+  $('#dream-close').addEventListener('click', closeDream);
+  $('#dream-quality').addEventListener('click', toggleDreamView);
+  $('#dream-panel').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.dataset.dreamChoice !== undefined) dreamPlay({ choice: Number(t.dataset.dreamChoice) });
+    else if (t.dataset.dreamEnd !== undefined) dreamPlay({ end: true });
+    else if (t.dataset.dreamClose !== undefined) closeDream();
+    else if (t.dataset.dreamMood) dream?.view?.setMood(t.dataset.dreamMood, t.dataset.act, 16);
+    else if (t.dataset.dreamScene) previewScene(t.dataset.dreamScene);
+  });
+  $('#dream-panel').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = $('#dream-text')?.value.trim();
+    if (!v) return toast('พิมพ์ก่อนนะ');
+    dreamPlay({ text: v });
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#dream').hidden) closeDream(); });
+  $('#bm-stage').addEventListener('click', (e) => openStageEditor(e.currentTarget.dataset.id));
+  $('#bm-stage-admin').addEventListener('click', (e) => {
+    const b = buddies.find((x) => x.id === e.currentTarget.dataset.id);
+    if (b) openAdminStage(b.id, b.name, b.avatarUrl);
+  });
+  $('#info-body').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (stageEdit) {
+      if (t.dataset.stagePreview !== undefined) previewDream({ name: stageEdit.buddy.name, model: stageEdit.stage.model, avatarUrl: stageEdit.buddy.avatarUrl });
+      else if (t.dataset.reqRemove !== undefined) { stageEdit.images.splice(Number(t.dataset.reqRemove), 1); renderStageEditor(); }
+      else if (t.dataset.reqSend !== undefined) sendStageRequest();
+      else if (t.dataset.reqCancel !== undefined) cancelStageRequest();
+    }
+    if (adminStage) {
+      if (t.dataset.adminPreview !== undefined) previewDream({ name: adminStage.name, model: adminStage.stage.model, avatarUrl: adminStage.avatarUrl });
+      else if (t.dataset.adminDelModel !== undefined) deleteAdminModel();
+    }
+  });
+  $('#stage-list').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.dataset.reqMaking) setStageRequest(t.dataset.reqMaking, 'making');
+    else if (t.dataset.reqReject) setStageRequest(t.dataset.reqReject, 'reject');
+    else if (t.dataset.adminStage) {
+      const r = stageRequests.find((x) => x.buddyId === t.dataset.adminStage);
+      if (r) openAdminStage(r.buddyId, r.name, r.avatarUrl);
+    }
+  });
 }
 
 /* ---------- เฟส 5: เหรียญ เช็กอิน ของขวัญ Arcade ---------- */
@@ -2726,7 +3638,7 @@ function sendGift(id) {
   $('#info-modal').hidden = true;
   current.chat.messages.push({ role: 'user', content: `*ยื่น${g.emoji} ${g.name}ให้ ${current.buddy.name}*` });
   runReply(async () => {
-    const out = await api(`/api/chats/${current.chat.id}/gift`, { method: 'POST', body: { item: id } });
+    const out = await replyApi(`/api/chats/${current.chat.id}/gift`, { body: { item: id } });
     setWallet(out.wallet);
     return out;
   });
@@ -2734,6 +3646,7 @@ function sendGift(id) {
 
 let arcadeGames = null;
 let arcadeActivities = [];
+let arcadeDream = { scenes: [], freeTurns: 5, turnCost: 2 };   // ฉากของโหมดเหมือนฝัน (จากเซิร์ฟเวอร์)
 let gameSession = null;
 let gameBusy = false;
 
@@ -2742,11 +3655,12 @@ async function openArcade() {
   let hist = { sessions: [], stats: { total: { played: 0, won: 0 }, byGame: {} } };
   try {
     const [g, h] = await Promise.all([
-      arcadeGames ? { games: arcadeGames, activities: arcadeActivities } : api('/api/arcade/games'),
+      arcadeGames ? { games: arcadeGames, activities: arcadeActivities, dreamScenes: arcadeDream.scenes, dreamFreeTurns: arcadeDream.freeTurns, dreamTurnCost: arcadeDream.turnCost } : api('/api/arcade/games'),
       api(`/api/arcade/sessions?buddyId=${encodeURIComponent(current.buddy.id)}`).catch(() => hist),
     ]);
     arcadeGames = g.games;
     arcadeActivities = g.activities || [];
+    arcadeDream = { scenes: g.dreamScenes?.length ? g.dreamScenes : arcadeActivities, freeTurns: g.dreamFreeTurns ?? 5, turnCost: g.dreamTurnCost ?? 2 };
     hist = h;
   } catch (e) { return toast(e.message); }
   gameSession = null;
@@ -2808,6 +3722,12 @@ function startPaidGame(id) {
       <p class="hint">เขียนอะไรก็ได้ถึง ${esc(current.buddy.name)} แล้วรอจดหมายตอบกลับ</p>
       <textarea id="letter-text" class="input" rows="5" maxlength="1000" placeholder="ถึง ${esc(current.buddy.name)}…"></textarea>
       <button class="btn btn-primary block" type="button" data-send-letter style="margin-top:8px">${ic('mail')}ส่งจดหมาย · ${g.price} เหรียญ</button></div>`);
+  }
+  if (id === 'dream') {
+    return gameArea(`<div class="game-box"><div class="game-title">${ic(GAME_ICON[g.id] || 'dice')}${esc(g.name)} <small>${coin(g.price)}</small></div>
+      <p class="hint">ไปเจอ ${esc(current.buddy.name)} ในฉากจริง คุยต่อได้เรื่อยๆ และพากันไปที่ไหนก็ได้ ตอบฟรี ${arcadeDream.freeTurns} ครั้งแรก ต่อจากนั้นครั้งละ ${coin(arcadeDream.turnCost)} ${isVerified3d(current.buddy) ? `· ${esc(current.buddy.name)} มีตัวละคร 3D ${vBadge(current.buddy, true)}` : '· ใช้รูปของบัดดี้ในฉาก'}</p>
+      <div class="field-label">เริ่มฝันที่ไหนดี</div>
+      <div class="pick-grid two">${arcadeDream.scenes.map((a) => `<button class="pick" type="button" data-dream="${esc(a.id)}">${esc(a.name)}</button>`).join('')}</div></div>`);
   }
   if (id === 'together') {
     return gameArea(`<div class="game-box"><div class="game-title">${ic(GAME_ICON[g.id] || 'dice')}${esc(g.name)} <small>${coin(g.price)}</small></div>
@@ -2895,6 +3815,11 @@ function renderSession(s, locked = false) {
         <div class="pick-grid one">${s.current.choices.map((c, i) => `<button class="pick" type="button" data-gplay='{"choice":${i}}' ${dis}>${esc(c)}</button>`).join('')}</div>`;
     }
     if (s.done) html += `<div class="game-note">${ic('heart')}ก่อนแยกกัน</div>${bubble(s.ending)}` + endBox('วันนี้ได้ใช้เวลาด้วยกันแล้ว');
+  } else if (s.game === 'dream') {
+    html = `<div class="game-note">${ic('spark')}เริ่มที่${esc(s.activityName)} · ${s.done ? 'ตื่นแล้ว' : `คุยไป ${s.turns ?? 0} ครั้ง`}</div>` +
+      (s.done && s.ending ? `<div class="game-line">${rich(s.ending.narration)}</div>${bubble(s.ending.say)}` : '') +
+      `<button class="btn ${s.done ? 'btn-ghost' : 'btn-primary'} block" type="button" data-dream-open="${s.id}" ${dis}>${ic('spark')}${s.done ? 'ย้อนดูฝันนี้' : 'เข้าไปในฝันต่อ'}</button>`;
+    if (s.done) html += endBox('ตื่นจากฝันแล้ว');
   } else if (s.game === 'riddle') {
     html = bubble(s.riddle) +
       s.hints.map((h, i) => `<div class="game-note">${ic('bulb')}คำใบ้ ${i + 1}: ${esc(h)}</div>`).join('') +
@@ -3209,6 +4134,7 @@ const AI_FAIL_KIND = {
   no_credit: 'เครดิตหมด',
   model_missing: 'ไม่มีโมเดลนี้แล้ว',
   too_large: 'ข้อความยาวเกิน',
+  slow_start: 'เริ่มตอบช้าเกินไป สลับไปตัวอื่น',
   empty: 'ตอบกลับว่างเปล่า',
   bad_request: 'คำขอไม่ถูกต้อง',
   subrequest_limit: 'Cloudflare: เรียกเว็บภายนอกครบโควตาต่อคำขอ',
@@ -3229,6 +4155,7 @@ async function loadAiLog() {
         <div><b>${d.totals.modelFailures}</b>โมเดลล้มทั้งหมด</div>
       </div>
       <p class="muted small-note">AI ที่ตั้งไว้ (ลองตามลำดับ): ${d.providers.map((p) => esc(`${p.name} (${p.model})`)).join(' → ') || 'ยังไม่ได้ตั้ง'}</p>
+      ${d.db ? `<p class="muted small-note">ฐานข้อมูล: ไป-กลับ ${d.db.ms} มิลลิวินาที${d.db.region ? ` · ฐานข้อมูลอยู่ ${esc(d.db.region)}` : ''}${d.db.colo ? ` · เซิร์ฟเวอร์อยู่ ${esc(d.db.colo)}` : ''}</p>` : ''}
       <ol class="admin-list">${d.summary.map((r) => `<li><b>${r.n}</b> × ${esc(r.provider)} ${esc(r.model)} · ${kind(r.kind)} · ล่าสุด ${timeAgo(r.last)}</li>`).join('') || '<li class="muted">24 ชม. ที่ผ่านมาไม่มีโมเดลล้ม</li>'}</ol>
       <details><summary class="muted">รายละเอียดล่าสุด ${d.recent.length} รายการ</summary>
         <div class="coin-admin-log">${d.recent.map((r) => `<div>${timeAgo(r.created_at)} · ${esc(AI_PURPOSE[r.purpose] || r.purpose)} · ${esc(r.provider)}${r.key_no > 1 ? ' #' + r.key_no : ''} ${esc(r.model)} · ${kind(r.kind)}${r.status ? ' (' + r.status + ')' : ''}${r.retry_after ? ' · รอ ' + r.retry_after + ' วิ' : ''}${r.served_by ? ' · ตอบได้ด้วย ' + esc(r.served_by) : ''}<br><small class="muted">${esc(r.detail)}</small></div>`).join('')}</div>
@@ -3597,6 +4524,7 @@ function bindEvents() {
   $('#chat-gift').addEventListener('click', openGifts);
   $('#chat-threads').addEventListener('click', openThreads);
   $('#chat-arcade').addEventListener('click', openArcade);
+  bindDream();
   $('#info-body').addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
@@ -3610,6 +4538,9 @@ function bindEvents() {
       if (t.dataset.threadOpen !== current?.chat.id) openChat(t.dataset.threadOpen);
     } else if (t.dataset.threadNew !== undefined) { $('#info-modal').hidden = true; startNewChat(current.buddy.id); }
     else if (t.dataset.threadDel) deleteThread(t.dataset.threadDel);
+    else if (t.dataset.memoryOpen !== undefined) openMemory();
+    else if (t.dataset.memoryForget !== undefined) forgetMemory(t.dataset.memoryForget);
+    else if (t.dataset.memoryForgetAll !== undefined) forgetMemory('');
     else if (t.dataset.openBuddy) {
       if (!buddies.some((b) => b.id === t.dataset.openBuddy)) return toast('บัดดี้ตัวนี้เปิดดูไม่ได้');
       $('#info-modal').hidden = true;
@@ -3622,6 +4553,10 @@ function bindEvents() {
       if (!v) return toast('พิมพ์ก่อนนะ');
       playTurn({ [t.dataset.gsend]: v });
     } else if (t.dataset.start) startPaidGame(t.dataset.start);
+    else if (t.dataset.dream) startDream(t.dataset.dream);
+    else if (t.dataset.dreamOpen) {
+      if (gameSession?.id === t.dataset.dreamOpen) openDreamSession(gameSession);
+    }
     else if (t.dataset.together) runGame(() => api('/api/arcade/start', { method: 'POST', body: { buddyId: current.buddy.id, game: 'together', activity: t.dataset.together } }));
     else if (t.dataset.gplay) playTurn(JSON.parse(t.dataset.gplay));
     else if (t.dataset.ask !== undefined) {
@@ -3653,6 +4588,11 @@ function bindEvents() {
   });
   $('#insert-emph').addEventListener('click', insertEmphasis);
   $('#chat-messages').addEventListener('click', (e) => {
+    if (picking) {
+      const row = e.target.closest('[data-pick]');
+      if (row) { e.preventDefault(); togglePick(row); }
+      return;
+    }
     if (e.target.closest('[data-buddy-preview]')) { if (current) openBuddy(current.buddy.id); return; }
     if (e.target.closest('[data-edit-cancel]')) { editingMsg = -1; renderMessages(); return; }
     if (e.target.closest('[data-edit-resend]')) { saveEdit(true); return; }
@@ -3667,6 +4607,9 @@ function bindEvents() {
     }
   });
   bindLongPress();
+  $('#select-cancel').addEventListener('click', () => stopPicking());
+  $('#select-delete').addEventListener('click', deletePicked);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && picking) stopPicking(); });
   $('#chat-messages').addEventListener('submit', (e) => {
     if (!e.target.matches('[data-edit-form]')) return;
     e.preventDefault();
@@ -5268,31 +6211,29 @@ function bindNewFeatures() {
 }
 
 
-async function init() {
-  bindEvents();
-  setMe(null);
-  if (!local.seenGate) $('#gate').hidden = false;
-  // โหลดข้อมูลเริ่มต้น: ลองใหม่เองถ้าเน็ตสะดุดหรือเซิร์ฟเวอร์กำลัง deploy อยู่
-  // มีแค่รายชื่อบัดดี้ที่ขาดไม่ได้ ส่วนสถานะกับข้อมูลผู้ใช้ถ้าพลาดก็ใช้ค่าเริ่มต้นไปก่อน
-  // โหลดสถานะกับข้อมูลผู้ใช้พร้อมกับรายชื่อบัดดี้เลย ไม่ต้องรอทีละอย่าง
-  const early = Promise.all([
-    api('/api/status').catch(() => ({})),
-    api('/api/me').catch(() => ({ user: null })),
-  ]);
-  let b = null;
-  for (let i = 0; i < 4 && !b; i++) {
-    if (i) await new Promise((r) => setTimeout(r, 1200 * i));
-    b = await api('/api/buddies').catch((e) => { console.error('load buddies', e); return null; });
-  }
-  if (!b) {
-    hideBoot();
-    $('#buddy-grid').innerHTML = '<div class="empty">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่<br><button class="btn" type="button" id="boot-retry">ลองใหม่</button></div>';
-    $('#boot-retry').addEventListener('click', () => location.reload());
-    return;
-  }
-  const [s, m] = await early;
-  buddies = b.buddies || [];
-  buddiesLoaded = true;
+/* ---------- เปิดแอปจากข้อมูลในเครื่อง ----------
+   เก็บลานบัดดี้ รายการแชท และข้อมูลผู้ใช้ครั้งล่าสุดไว้ในเครื่อง เปิดครั้งถัดไปเห็นหน้าเดิมทันที แล้วค่อยอัปเดตจากเซิร์ฟเวอร์ */
+const BOOT_KEY = 'buddyai:boot';
+const BOOT_MAX = 1500000;             // ใหญ่กว่านี้ไม่เก็บ (localStorage จำกัดราว 5 ล้านตัวอักษร)
+const BOOT_AGE = 14 * 86400000;
+function readBoot() {
+  try {
+    const b = JSON.parse(localStorage.getItem(BOOT_KEY));
+    return b && Array.isArray(b.buddies) && b.buddies.length && Date.now() - b.t < BOOT_AGE ? b : null;
+  } catch { return null; }
+}
+let bootStatus = null;
+let bootFrozen = false;   // เพิ่งสลับบัญชี/ออกจากระบบ: ห้ามเก็บของบัญชีเดิมกลับลงเครื่องตอนปิดหน้า
+function saveBoot() {
+  if (bootFrozen || !buddiesLoaded) return;
+  try {
+    const s = JSON.stringify({ t: Date.now(), user: me, status: bootStatus, buddies, chats });
+    if (s.length <= BOOT_MAX) localStorage.setItem(BOOT_KEY, s); else localStorage.removeItem(BOOT_KEY);
+  } catch { try { localStorage.removeItem(BOOT_KEY); } catch {} }
+}
+function clearBoot() { bootFrozen = true; try { localStorage.removeItem(BOOT_KEY); } catch {} }
+
+function applyStatus(s) {
   $('#demo-banner').hidden = !s.demo;
   googleLogin = !!s.googleLogin;
   googleMissing = s.googleMissing || [];
@@ -5301,16 +6242,74 @@ async function init() {
   topupCfg = s.topup || null;
   $('#topup-panel').hidden = !topupCfg;
   setupDonate();
-  setMe(m.user);
+}
+
+async function init() {
+  bindEvents();
+  setMe(null);
+  if (!local.seenGate) $('#gate').hidden = false;
+  // เคยเปิดแอปในเครื่องนี้แล้ว: แสดงของเดิมทันที (ลิงก์ที่มีพารามิเตอร์ เช่น แชร์บัดดี้หรือกลับจาก Google รอข้อมูลจริงเสมอ)
+  const saved = location.search ? null : readBoot();
+  if (saved) {
+    buddies = saved.buddies;
+    chats = saved.chats || [];
+    applyStatus(saved.status || {});
+    setMe(saved.user || null);
+    renderGrid();
+    hideBoot();
+    restoreNav();
+  }
+  // โหลดข้อมูลเริ่มต้น: ลองใหม่เองถ้าเน็ตสะดุดหรือเซิร์ฟเวอร์กำลัง deploy อยู่
+  // มีแค่รายชื่อบัดดี้ที่ขาดไม่ได้ ส่วนสถานะถ้าพลาดก็ใช้ค่าเริ่มต้นไปก่อน
+  // โหลดสถานะกับข้อมูลผู้ใช้พร้อมกับรายชื่อบัดดี้เลย ไม่ต้องรอทีละอย่าง (คำขอชุดนี้ส่งไปแล้วตั้งแต่ index.html)
+  const early = Promise.all([
+    api('/api/status').catch(() => null),
+    api('/api/me').catch(() => null),
+  ]);
+  let b = null;
+  for (let i = 0; i < 4 && !b; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1200 * i));
+    b = await api('/api/buddies').catch((e) => { console.error('load buddies', e); return null; });
+  }
+  if (!b) {
+    if (saved) { toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กำลังแสดงข้อมูลล่าสุดในเครื่อง'); buddiesLoaded = true; return startBackground(); }
+    hideBoot();
+    $('#buddy-grid').innerHTML = '<div class="empty">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่<br><button class="btn" type="button" id="boot-retry">ลองใหม่</button></div>';
+    $('#boot-retry').addEventListener('click', () => location.reload());
+    return;
+  }
+  const [s, m] = await early;
+  buddies = b.buddies || [];
+  bootStatus = s || saved?.status || {};
+  if (s || !saved) applyStatus(bootStatus);
+  // ดึงข้อมูลผู้ใช้ไม่สำเร็จเพราะเน็ต ไม่ได้แปลว่าออกจากระบบ: ใช้ของเดิมไปก่อน
+  const user = m ? m.user : saved?.user || null;
+  const changed = !!saved && (saved.user?.id ?? null) !== (user?.id ?? null);
+  setMe(user);
+  buddiesLoaded = true;
+  if (current) current.buddy = buddies.find((x) => x.id === current.buddy.id) || current.buddy;
   captureInviteLink();
   loadAccounts();
-  renderGrid({ animate: true });
-  await waitForImages($('#buddy-grid'), 1500);
-  hideBoot();
+  renderGrid({ animate: !saved });
+  if (currentView === 'lab') renderLab();
+  if (!saved) {
+    await waitForImages($('#buddy-grid'), 800);
+    hideBoot();
+  } else if (changed) {
+    // ในเครื่องเป็นของบัญชีอื่น หรือหมดเวลาเข้าสู่ระบบแล้ว: ไม่ค้างอยู่ในห้องแชทของบัญชีเดิม
+    chats = [];
+    if (currentView !== 'home') { current = null; show('home'); }
+  }
   await refreshChats();
+  saveBoot();
+  window.addEventListener('pagehide', saveBoot);
   handleGoogleReturn();
   handleBuddyLink();
-  await restoreNav();
+  if (!saved) await restoreNav();
+  await startBackground();
+}
+
+async function startBackground() {
   await loadAnnouncements();
   // คนที่เปิดเว็บค้างไว้ก็ได้เห็นประกาศใหม่
   setInterval(() => loadAnnouncements(true), 3 * 60 * 1000);

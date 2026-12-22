@@ -83,7 +83,11 @@ export function check(text) {
     }
   }
   const unbalanced = (text.match(/\*/g) || []).length % 2 === 1 || (text.match(/"/g) || []).length % 2 === 1;
-  return { ok: lines.length > 0 && actions > 0 && stray === 0 && !unbalanced, actions, stray, unbalanced };
+  return {
+    ok: lines.length > 0 && actions > 0 && stray === 0 && !unbalanced, actions, stray, unbalanced,
+    // เพี้ยนเล็กน้อย (มีการกระทำอยู่แล้ว แค่ลืมปิดเครื่องหมายหรือหลุดไม่เกิน 2 จุด): ซ่อมเองได้ทันที ไม่ต้องเรียก AI อีกรอบ
+    minor: actions > 0 && stray <= 2,
+  };
 }
 
 // แท็กค่าความสัมพันธ์ที่ AI ใส่ไว้บรรทัดแรก เช่น [rel +3] ดึงออกจากข้อความแล้วคืนเป็นตัวเลข (±REL_MAX)
@@ -110,11 +114,15 @@ const TIME_SKIP = /(เช้าวัน(?:ต่อมา|รุ่งขึ�
 const ASK_SKIP = /(ข้าม|ตัด|ต่อมา|พรุ่งนี้|เช้า|คืนนี้|ตื่น|นอน|ฝันดี|ราตรี|เจอกันใหม่|บ๊ายบาย|บาย)/;
 export const isUnwantedTimeSkip = (reply, userText) => TIME_SKIP.test(reply) && !ASK_SKIP.test(String(userText || ''));
 
-// สั้นเกินไป: น้อยกว่า 4 บรรทัด หรือรวมแล้วไม่ถึง 120 ตัวอักษร
+// สั้นเกินไป: ขอใหม่ทำให้ผู้เล่นรอเพิ่มเท่าตัว จึงขอใหม่เฉพาะที่สั้นจนคุยต่อไม่ได้จริงๆ (เดิมต่ำกว่า 4 บรรทัดก็ขอใหม่)
 export const isTooShort = (text) => {
   const lines = text.split('\n').filter(Boolean);
-  return lines.length < 4 || text.length < 120;
+  return lines.length < 2 || text.length < 80;
 };
+
+// ภาษาอื่นหลุดมาแค่คำเดียวสั้นๆ: ตัดทิ้งได้เลย ไม่ต้องขอคำตอบใหม่ทั้งก้อน
+export const foreignCount = (text) => (String(text || '').match(new RegExp(FOREIGN, 'g')) || []).length;
+export const FOREIGN_SLIP = 4;
 
 // ซ่อมแบบไม่ต้องเรียก AI (ใช้เมื่อเรียกซ่อมแล้วยังไม่ผ่าน)
 const NARRATION_START = /^(เขา|เธอ|ร่าง|เสียง|มือ|สายตา|ดวงตา|ใบหน้า|แสง|ลม|ฝน|ประตู|ห้อง|รอยยิ้ม|ทันใดนั้น|จู่ๆ|ครู่หนึ่ง|หลังจาก|ขณะ|พลาง)/;
