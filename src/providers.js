@@ -2,7 +2,7 @@
 export const PROVIDERS = [
   { id: 'gemini',     name: 'Google Gemini', key: 'GEMINI_API_KEY',     type: 'gemini', model: 'gemini-2.5-flash' },
   { id: 'groq',       name: 'Groq',          key: 'GROQ_API_KEY',       type: 'openai', base: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b' },
-  // สายฟรีใช้ gpt-oss-120b ตัวเดียวกับที่เคยตอบจาก Groq (รุ่นฟรีของ OpenRouter) ส่วนสายเติมได้ GLM 5.3 ผ่าน PREMIUM_MODELS
+  // สายฟรีใช้ gpt-oss-120b ตัวเดียวกับที่เคยตอบจาก Groq (รุ่นฟรีของ OpenRouter) ส่วนสายเติมได้ Gemma 4 31B ผ่าน PREMIUM_MODELS
   { id: 'openrouter', name: 'OpenRouter',    key: 'OPENROUTER_API_KEY', type: 'openai', base: 'https://openrouter.ai/api/v1', model: 'openai/gpt-oss-120b:free' },
   { id: 'cerebras',   name: 'Cerebras',      key: 'CEREBRAS_API_KEY',   type: 'openai', base: 'https://api.cerebras.ai/v1', model: 'llama-3.3-70b' },
   { id: 'mistral',    name: 'Mistral',       key: 'MISTRAL_API_KEY',    type: 'openai', base: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
@@ -65,7 +65,7 @@ export function configuredProviders(env, { aux = false } = {}) {
   return list.sort((a, b) => rank(a.id) - rank(b.id));
 }
 
-// โมเดลที่ดีขึ้นสำหรับผู้ที่มีสิทธิ์ Amazing: PREMIUM_MODELS="openrouter:z-ai/glm-5.3:free,gemini:gemini-2.5-pro"
+// โมเดลที่ดีขึ้นสำหรับผู้ที่มีสิทธิ์ Amazing: PREMIUM_MODELS="openrouter:google/gemma-4-31b-it:free,gemini:gemini-2.5-pro"
 // ลองตามลำดับนี้ก่อน ถ้าใช้ไม่ได้ค่อยกลับไปใช้โมเดลปกติ
 export function premiumProviders(env) {
   const base = configuredProviders(env);
@@ -91,7 +91,7 @@ const DEFAULT_FALLBACKS = {
   // Gemini ฟรี: 2.5-flash ได้ราว 20 ครั้ง/วัน ส่วน 3.1-flash-lite ได้ราว 500 ครั้ง/วัน
   gemini: ['gemini-2.5-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'],
   // OpenRouter ฟรี: โควตารวมราว 50 ครั้ง/วันต่อบัญชี (1,000 ถ้าเคยเติมเครดิต $10) โมเดลฟรีเปลี่ยนบ่อย ตัวไหนหายไประบบข้ามเอง
-  // ไม่ใส่ z-ai/glm-5.3:free ไว้ที่นี่ เพราะเป็นโมเดลของสายเติม (PREMIUM_MODELS) สายฟรีจะได้ไม่ได้โมเดลเดียวกัน
+  // gemma-4-31b เป็นโมเดลหลักของสายเติมด้วย (PREMIUM_MODELS) สายฟรีได้ใช้เฉพาะตอน gpt-oss-120b รุ่นฟรีใช้ไม่ได้
   // gemma-4-31b: หน้าโมเดลของ OpenRouter (21 ธ.ค. 2026) บอกว่าเริ่มตอบราว 1.3 วินาที ใช้งานได้ 99% ใช้แทนเมื่อ gpt-oss-120b รุ่นฟรีหายหรือเต็ม
   openrouter: ['openai/gpt-oss-120b:free', 'google/gemma-4-31b-it:free'],
   workersai: WORKERS_AI_MODELS,

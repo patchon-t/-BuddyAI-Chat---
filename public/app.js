@@ -283,10 +283,32 @@ function livePreview(raw) {
   t = t.replace(/\n\s*\[[^\]\n]*$/, '').replace(/\n{2,}/g, '\n').replace(/\s*\*\s*$/, (m, at, all) => ((all.match(/\*/g) || []).length % 2 ? '' : m));
   return (t.match(/\*/g) || []).length % 2 ? `${t}*` : t;
 }
+// ผู้เล่นเลือกได้ว่าจะรอคำตอบครบแล้วขึ้นทีเดียว (ค่าเริ่มต้น) หรือดูข้อความทยอยขึ้น
+// ต่างกันแค่การแสดงผล: เซิร์ฟเวอร์ยังส่งมาทีละส่วนเหมือนกัน จะได้รู้เร็วว่าเน็ตหลุดหรือโมเดลค้างทั้งสองแบบ
+const REPLY_MODES = {
+  whole: { ico: 'chat', name: 'รอครบแล้วขึ้นทีเดียว', desc: 'เห็นบัดดี้กำลังพิมพ์ แล้วคำตอบขึ้นมาทั้งหมดพร้อมกัน' },
+  live: { ico: 'spark', name: 'ทยอยขึ้นแบบเรียลไทม์', desc: 'เริ่มอ่านได้เลยระหว่างที่บัดดี้กำลังพิมพ์' },
+};
+const replyMode = () => (local.replyMode === 'live' ? 'live' : 'whole');
+function renderReplyMode() {
+  $('#reply-mode').innerHTML = Object.entries(REPLY_MODES).map(([id, m]) => `
+    <button class="level-opt" role="radio" aria-checked="${id === replyMode()}" data-reply-mode="${id}" type="button">
+      <span class="ico">${ic(m.ico)}</span>
+      <span><b>${m.name}</b><span class="d">${m.desc}</span></span>
+    </button>`).join('');
+}
+
 function paintLive() {
   const el = $('#live-reply');
   if (!el || current?.chat.id !== live.chatId) return;
   const shown = livePreview(live.text);
+  if (replyMode() === 'whole') {
+    const now = shown ? 'whole' : '';
+    if ((el.dataset.typed || '') === now) return;
+    el.innerHTML = TYPING_DOTS + (now ? '<small class="typing-note">กำลังพิมพ์คำตอบ…</small>' : '');
+    el.dataset.typed = now;
+    return;
+  }
   if (!shown) {
     if (el.dataset.typed) { el.innerHTML = TYPING_DOTS; delete el.dataset.typed; }
     return;
@@ -4352,6 +4374,7 @@ function renderSettings() {
   pw.oldPassword.required = me.hasPassword;
   $('#pw-title').textContent = me.hasPassword ? 'เปลี่ยนรหัสผ่าน' : 'ตั้งรหัสผ่าน (ใช้เข้าสู่ระบบด้วยชื่อผู้ใช้ได้ด้วย)';
   $('#user-name').value = me.displayName;
+  renderReplyMode();
   $('#level-options').innerHTML = Object.entries(LEVELS).map(([id, lv]) => `
     <button class="level-opt" role="radio" aria-checked="${Number(id) === level()}" data-level="${id}" type="button">
       <span class="ico">${ic(lv.ico)}</span>
@@ -4716,6 +4739,14 @@ function bindEvents() {
     const v = e.target.value.replace(/[{}<>]/g, '').trim();
     if (!v) { e.target.value = me.displayName; return; }
     updateMe({ displayName: v }, 'บันทึกชื่อแล้ว');
+  });
+  $('#reply-mode').addEventListener('click', (e) => {
+    const o = e.target.closest('[data-reply-mode]');
+    if (!o || o.dataset.replyMode === replyMode()) return;
+    local.replyMode = o.dataset.replyMode;
+    saveLocal();
+    renderReplyMode();
+    toast(`เลือก "${REPLY_MODES[replyMode()].name}" แล้ว`);
   });
   $('#level-options').addEventListener('click', (e) => {
     const o = e.target.closest('[data-level]');
