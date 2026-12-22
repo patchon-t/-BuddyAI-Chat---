@@ -656,9 +656,12 @@ function openBuddy(id) {
   $('#bm-stage-admin').dataset.id = b.id;
   $('#bm-report').hidden = !b.userMade || b.mine;
   $('#bm-report').dataset.id = b.id;
-  const prev = latestChatFor(b.id);
+  // เปิดจากในห้องแชทของบัดดี้ตัวนี้: ปุ่ม "กลับไปที่แชท" แค่ปิดหน้านี้ ข้อความที่พิมพ์ค้างและตำแหน่งเลื่อนอยู่ครบ
+  const fromChat = currentView === 'chat' && current?.buddy.id === b.id ? current.chat : null;
+  const prev = fromChat || latestChatFor(b.id);
   $('#bm-continue').hidden = !prev;
   $('#bm-continue').dataset.chat = prev ? prev.id : '';
+  $('#bm-continue').textContent = fromChat ? 'กลับไปที่แชท' : 'คุยต่อ';
   $('#bm-continue').className = `btn ${prev ? 'btn-primary' : 'btn-ghost'}`;
   $('#bm-start').className = `btn ${prev ? 'btn-ghost' : 'btn-primary'}`;
   $('#bm-start').textContent = prev ? 'เริ่มแชทใหม่' : 'ทักบัดดี้ (เริ่มแชท)';
@@ -1339,14 +1342,19 @@ function pickBox(m) {
   return picking && m.id != null ? `<span class="msg-pick" aria-hidden="true">${ic('check')}</span>` : '';
 }
 
+// รูปโปรไฟล์ข้างข้อความบัดดี้ แตะแล้วเปิดหน้าแนะนำตัวละคร (เต็มจอ) ทับห้องแชทไว้ ปิดแล้วกลับมาที่เดิม
+const avButton = (buddy) =>
+  `<button type="button" class="av" data-buddy-preview aria-label="ดูหน้าตัวละคร ${esc(buddy.name)}">${portrait(buddy, 'av')}</button>`;
+
 function renderMessages(extraHtml = '', { keepScroll = false } = {}) {
   const { buddy, chat } = current;
-  const av = `<div class="av">${portrait(buddy, 'av')}</div>`;
+  const av = avButton(buddy);
   if (chat.loading) {
+    const skelAv = `<div class="av">${portrait(buddy, 'av')}</div>`;
     $('#chat-messages').innerHTML = `<div class="msg-skel" aria-label="กำลังโหลดข้อความ">
-      <div class="msg bot">${av}<div class="skel-bubble"></div></div>
+      <div class="msg bot">${skelAv}<div class="skel-bubble"></div></div>
       <div class="msg user"><div class="skel-bubble short"></div></div>
-      <div class="msg bot">${av}<div class="skel-bubble"></div></div></div>`;
+      <div class="msg bot">${skelAv}<div class="skel-bubble"></div></div></div>`;
     return;
   }
   const msgs = chat.messages;
@@ -1634,7 +1642,7 @@ async function saveEdit(resend) {
 
 const TYPING_DOTS = '<span class="typing"><i></i><i></i><i></i></span>';
 function typingHtml(note = '') {
-  return `<div class="msg bot"><div class="av">${portrait(current.buddy, 'av')}</div>
+  return `<div class="msg bot">${avButton(current.buddy)}
     <div class="bubble" id="live-reply">${TYPING_DOTS}${note ? `<small class="typing-note">${esc(note)}</small>` : ''}</div></div>`;
 }
 
@@ -4503,7 +4511,11 @@ function bindEvents() {
     }
   });
   $('#bm-start').addEventListener('click', (e) => startNewChat(e.currentTarget.dataset.id));
-  $('#bm-continue').addEventListener('click', (e) => openChat(e.currentTarget.dataset.chat));
+  $('#bm-continue').addEventListener('click', (e) => {
+    const id = e.currentTarget.dataset.chat;
+    if (currentView === 'chat' && current?.chat.id === id) return closeModal();
+    openChat(id);
+  });
   $('#chat-back').addEventListener('click', () => show('chats'));
   $('#chat-info').addEventListener('click', () => openBuddy(current.buddy.id));
   $('#chat-bond').addEventListener('click', showBondInfo);
@@ -4581,6 +4593,7 @@ function bindEvents() {
       if (row) { e.preventDefault(); togglePick(row); }
       return;
     }
+    if (e.target.closest('[data-buddy-preview]')) { if (current) openBuddy(current.buddy.id); return; }
     if (e.target.closest('[data-edit-cancel]')) { editingMsg = -1; renderMessages(); return; }
     if (e.target.closest('[data-edit-resend]')) { saveEdit(true); return; }
     if (e.target.closest('[data-edit-form]')) return;
