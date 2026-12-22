@@ -429,6 +429,20 @@ body[data-level="4"] .view-chat.active::after {
 }
 body.in-chat .toast { bottom: 90px; }
 
+/* แถบบอกสถานะการเชื่อมต่อ: ลอยใต้หัวหน้าจอ ไม่ดันเนื้อหาและไม่บังช่องพิมพ์ */
+.conn-note {
+  position: fixed; z-index: 74; left: 50%; top: calc(env(safe-area-inset-top) + 64px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(92vw, 460px); padding: 9px 14px;
+  border: 1px solid var(--line-2); border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: var(--shadow);
+  font-size: 13.5px; line-height: 1.5;
+}
+.conn-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ochre); animation: conn-blink 1.2s ease-in-out infinite; }
+.conn-note.is-new .conn-dot { background: var(--ok); animation: none; }
+.conn-note button { flex: none; min-height: 34px; padding: 5px 14px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.conn-note .conn-later { padding: 5px 8px; background: none; color: var(--muted); font-weight: 400; }
+@keyframes conn-blink { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .conn-dot { animation: none; } }
+
 @media (min-width: 721px) {
   .modal { place-items: center; }
   .sheet { border-radius: 28px; box-shadow: var(--shadow); max-height: 88dvh; }

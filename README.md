@@ -227,6 +227,7 @@ src/providers.js   ต่อ AI หลายเจ้า + สลับเจ้
 src/prompt.js      ระดับการคุย + คำสั่งให้ AI (กฎความปลอดภัยอยู่ที่นี่)
 src/buddies.js     บัดดี้ตัวอย่าง 6 ตัว
 public/            หน้าเว็บ (HTML / CSS / JS)
+public/sw.js + offline.html  หน้าแจ้งเตือนตอนเซิร์ฟเวอร์ไม่ตอบ (แก้ offline.html แล้วต้องเพิ่มเลขรุ่นใน sw.js)
 scripts/dev-server.mjs  เซิร์ฟเวอร์ทดสอบในเครื่อง
 ```
 

@@ -538,34 +538,63 @@ async function backfillReviewed(db) {
   ]);
 }
 
+// D1 สะดุดชั่วคราว (ฐานข้อมูลย้ายเครื่อง รีเซ็ต หรือคิวแน่น): ลองใหม่แล้วมักผ่าน ไม่ใช่คำสั่งผิด
+// ข้อความตามรายการใน https://developers.cloudflare.com/d1/observability/debug-d1
+export function isTransientDb(e) {
+  const m = `${e?.message || ''} ${e?.cause?.message || ''}`;
+  return /DB is overloaded|object to be reset|DB reset because|Network connection lost|Replica disconnected|Cannot resolve D1 DB|D1_ERROR: internal error|database is locked/i.test(m);
+}
+// ใช้กับงานที่ทำซ้ำได้โดยไม่เกิดผลซ้อนเท่านั้น
+async function retryDb(run, waits = [200, 700]) {
+  for (let i = 0; ; i++) {
+    try { return await run(); } catch (e) {
+      if (i >= waits.length || !isTransientDb(e)) throw e;
+      await new Promise((r) => setTimeout(r, waits[i] * (0.75 + Math.random() / 2)));
+    }
+  }
+}
+
 export function ensureSchema(db) {
   if (!db) {
     const e = new Error('ยังไม่ได้เชื่อมฐานข้อมูล (D1 binding "DB")');
     e.status = 503;
+    e.code = 'no_db';
     throw e;
   }
   if (!ready) {
+    let updating = false;
     ready = (async () => {
       // ฐานข้อมูลเป็นรุ่นล่าสุดอยู่แล้ว: เช็กรอบเดียวแล้วใช้งานได้เลย (เดิม Worker ที่เพิ่งตื่นต้องสร้างตารางซ้ำทุกครั้ง 7 รอบ)
       const version = schemaVersion();
-      const cur = await db.prepare("SELECT value FROM settings WHERE key = 'schema_version'").first().catch(() => null);
+      const cur = await retryDb(() => db.prepare("SELECT value FROM settings WHERE key = 'schema_version'").first())
+        .catch((e) => { if (isTransientDb(e)) throw e; return null; }); // ยังไม่มีตาราง = ฐานข้อมูลใหม่
       if (cur?.value === version) return;
-      await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
-      // เพิ่มคอลัมน์ให้ฐานข้อมูลเก่า (มีอยู่แล้วจะ error ซึ่งไม่เป็นไร) ยิงพร้อมกันเพื่อให้เปิดเว็บครั้งแรกเร็วขึ้น
-      let complete = true;
-      await Promise.all(COLUMNS.map((sql) => db.prepare(sql).run().catch((e) => { if (!/duplicate column/i.test(String(e?.message))) complete = false; })));
-      await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
-      await removeDemoBuddies(db);
-      await backfillChatters(db);
-      await backfillReviewed(db);
-      // เพิ่มคอลัมน์ไม่สำเร็จเพราะฐานข้อมูลสะดุด: ยังไม่จดรุ่น รอบหน้าจะลองใหม่เอง
-      if (complete) await db.prepare("INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(version).run();
+      updating = true;
+      await retryDb(() => upgrade(db, version));
     })().catch((err) => {
       ready = null;
-      throw err;
+      if (!updating || !isTransientDb(err)) throw err;
+      // เพิ่ง deploy รุ่นที่แก้ตาราง แล้วปรับฐานข้อมูลยังไม่เสร็จ: บอกหน้าเว็บตรงๆ ว่ากำลังอัปเดต
+      // เช็กก่อนทำคำขอใดๆ หน้าเว็บจึงส่งคำขอเดิมซ้ำได้โดยไม่มีอะไรซ้อน
+      console.error('schema upgrade', err);
+      throw Object.assign(new Error('กำลังอัปเดตเซิร์ฟเวอร์ รอสักครู่นะ'), { status: 503, code: 'updating', retryAfter: 2, cause: err });
     });
   }
   return ready;
+}
+
+// ปรับฐานข้อมูลให้เป็นรุ่นล่าสุด (ทำซ้ำได้ทุกขั้น)
+async function upgrade(db, version) {
+  await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
+  // เพิ่มคอลัมน์ให้ฐานข้อมูลเก่า (มีอยู่แล้วจะ error ซึ่งไม่เป็นไร) ยิงพร้อมกันเพื่อให้เปิดเว็บครั้งแรกเร็วขึ้น
+  let complete = true;
+  await Promise.all(COLUMNS.map((sql) => db.prepare(sql).run().catch((e) => { if (!/duplicate column/i.test(String(e?.message))) complete = false; })));
+  await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)').run();
+  await removeDemoBuddies(db);
+  await backfillChatters(db);
+  await backfillReviewed(db);
+  // เพิ่มคอลัมน์ไม่สำเร็จเพราะฐานข้อมูลสะดุด: ยังไม่จดรุ่น รอบหน้าจะลองใหม่เอง
+  if (complete) await db.prepare("INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(version).run();
 }
 
 // รวมคำสั่งอ่านที่เรียกพร้อมกัน (ใน Promise.all เดียวกัน) ให้วิ่งไปฐานข้อมูลรอบเดียวด้วย batch

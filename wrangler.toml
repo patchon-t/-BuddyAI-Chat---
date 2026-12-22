@@ -17,6 +17,10 @@ run_worker_first = ["/api/*", "/ads.txt"]
 [ai]
 binding = "AI"
 
+# เวลา deploy ของรุ่นที่ใช้อยู่: ใช้บอกผู้เล่นว่า "แอปเพิ่งอัปเดต" (Cloudflare ใส่ค่าให้เอง ไม่ต้องตั้งอะไร)
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+
 [vars]
 # ลำดับเจ้าที่ใช้ตอบแชทก่อนหลัง (ถ้าเจ้าแรกล่ม/เต็มโควตาจะข้ามไปเจ้าถัดไป): OpenRouter ก่อน แล้ว Groq
 PROVIDER_ORDER = "openrouter,groq,gemini,cerebras,mistral,openai,deepseek,custom"

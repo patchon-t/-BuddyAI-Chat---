@@ -12,7 +12,7 @@ import { coreFromRow, loadCore, loadCoreRow, refreshCore } from './character.js'
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, continueNote, REGEN_STYLES } from './prompt.js';
 import { activeModel, aiFailureReport, chatTemperature, chatWithFallback, configuredProviders, estimateTokens, loadAiState } from './providers.js';
 import { FOREIGN_SLIP, REL_MAX, foreignCount, allowsForeign, check, extractRel, forceFormat, hasForeignScript, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, statusLineOf, statusTemplate, ensureStatusLine, stripForeign, stripTimeSkip, thirdPersonActions } from './format.js';
-import { batchReads, ensureSchema, newId, now } from './db.js';
+import { batchReads, ensureSchema, isTransientDb, newId, now } from './db.js';
 import {
   BOND_LEVELS, BADGES, COUNT_PER_WINDOW, addBond, bondChange, badgeFor, bondPromptSection, bondView, countChat, getBond, getBonds,
   getChatCounts, nextBadge, scoreMessage,
@@ -59,12 +59,22 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
+      let res;
       try {
-        return await handleApi(request, env, url, ctx);
-      } catch (e) {
-        if (!e.status) console.error(e);
-        return json(errorBody(e), e.status || 500);
+        res = await handleApi(request, env, url, ctx);
+      } catch (err) {
+        let e = err;
+        if (!e.status) {
+          console.error(e);
+          // ฐานข้อมูลสะดุดชั่วคราว: 503 ทำให้หน้าเว็บลองโหลดใหม่เอง (500 จะถือว่าพังจริง)
+          if (isTransientDb(e)) e = Object.assign(httpError(503, 'เซิร์ฟเวอร์สะดุดชั่วคราว ลองใหม่อีกครั้ง'), { code: 'db_busy', retryAfter: 2 });
+        }
+        res = json(errorBody(e), e.status || 500, e.status === 503 && e.retryAfter ? { 'Retry-After': String(e.retryAfter) } : {});
       }
+      // เลขรุ่นของแอป (เวลาที่ deploy): หน้าเว็บที่เปิดค้างไว้จะได้รู้ว่ามีรุ่นใหม่แล้ว
+      const version = appVersion(env);
+      if (version) { try { res.headers.set('X-App-Version', String(version)); } catch { /* คำตอบแบบเปลี่ยนหน้า แก้ header ไม่ได้ */ } }
+      return res;
     }
     if (url.pathname === '/ads.txt') {
       const txt = adsTxt(env);
@@ -73,6 +83,9 @@ export default {
     return env.ASSETS.fetch(request);
   },
 };
+
+// เวลา (มิลลิวินาที) ที่รุ่นนี้ถูก deploy · 0 = ไม่รู้ (เครื่องทดสอบ)
+const appVersion = (env) => Date.parse(env.CF_VERSION_METADATA?.timestamp || '') || 0;
 
 function errorBody(e) {
   return {
@@ -100,6 +113,16 @@ async function handleApi(request, env, url, ctx) {
   if (path === '/api/status' && method === 'GET') {
     const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: activeModel(p) }));
     return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env), ads: adsConfig(env), donate: donateConfig(env), topup: topupConfig(env) });
+  }
+
+  // เซิร์ฟเวอร์และฐานข้อมูลพร้อมใช้ไหม: หน้าแจ้งเตือนถามซ้ำที่นี่จนกว่าจะพร้อม แล้วค่อยพาผู้เล่นกลับเข้าแอป
+  if (path === '/api/health' && method === 'GET') {
+    if (env.DB) {
+      await ensureSchema(env.DB);
+      await env.DB.prepare('SELECT 1').first();
+    }
+    const version = appVersion(env);
+    return json({ ok: true, database: !!env.DB, version, age: version ? Math.max(0, Math.round((Date.now() - version) / 1000)) : null });
   }
 
   // QR พร้อมเพย์สำหรับบริจาค (ไม่ต้องล็อกอิน)

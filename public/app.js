@@ -82,7 +82,98 @@ function takeEarly(path, method) {
   return p;
 }
 
-async function api(path, { method = 'GET', body, timeout, retries } = {}) {
+/* ---------- สถานะการเชื่อมต่อ: บอกผู้เล่นว่าเกิดอะไรขึ้น แล้วต่อให้เอง ---------- */
+const CONN_TEXT = {
+  offline: 'อินเทอร์เน็ตหลุดอยู่ กลับมาเมื่อไรจะต่อให้เอง',
+  down: 'ยังติดต่อเซิร์ฟเวอร์ไม่ได้ กำลังลองใหม่ให้เอง',
+  updating: 'กำลังอัปเดตเซิร์ฟเวอร์ รอสักครู่ เดี๋ยวไปต่อให้เอง',
+  fresh: 'แอปมีเวอร์ชันใหม่แล้ว',
+};
+const CONN_WAITS = [2, 4, 8, 15, 30];
+const conn = { kind: '', polls: 0, timer: 0, checking: false, version: 0, newer: 0, skipped: 0 };
+
+function showConn(kind) {
+  conn.kind = kind;
+  let el = $('#conn-note');
+  if (!kind) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'conn-note';
+    el.setAttribute('role', 'status');
+    document.body.append(el);
+    el.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-conn]')?.dataset.conn;
+      if (act === 'reload') { saveDraft(); saveBoot(); location.reload(); }
+      if (act === 'later') { conn.skipped = conn.newer; showConn(''); }
+    });
+  }
+  el.className = `conn-note${kind === 'fresh' ? ' is-new' : ''}`;
+  el.innerHTML = `<i class="conn-dot"></i><span>${CONN_TEXT[kind]}</span>${kind === 'fresh' ? '<button type="button" data-conn="reload">เปิดเลย</button><button type="button" class="conn-later" data-conn="later">ไว้ก่อน</button>' : ''}`;
+}
+
+// คำขอพลาดเพราะติดต่อไม่ได้: ถามเซิร์ฟเวอร์ตรงๆ ก่อนว่าล่มจริงไหม ถ้าแค่สะดุดครั้งเดียวไม่ต้องรบกวนผู้เล่น
+async function checkConn() {
+  if (conn.checking) return;
+  conn.checking = true;
+  clearTimeout(conn.timer);
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 8000);
+  let kind = '';
+  try {
+    const res = await fetch('/api/health', { cache: 'no-store', credentials: 'same-origin', signal: ctl.signal });
+    if (!res.ok && res.status !== 404) kind = (await res.json().catch(() => ({}))).code === 'updating' ? 'updating' : 'down';
+    noteVersion(res);
+  } catch { kind = navigator.onLine === false ? 'offline' : 'down'; }
+  clearTimeout(t);
+  conn.checking = false;
+  const was = conn.kind && conn.kind !== 'fresh';
+  if (kind) {
+    if (conn.kind !== kind) showConn(kind);
+    conn.timer = setTimeout(checkConn, CONN_WAITS[Math.min(conn.polls++, CONN_WAITS.length - 1)] * 1000);
+    return;
+  }
+  conn.polls = 0;
+  if (was) { showConn(''); toast('กลับมาเชื่อมต่อแล้ว'); backOnline(); }
+}
+// ต่อได้แล้ว: เติมข้อมูลที่ค้างอยู่ โดยไม่เปลี่ยนหน้าและไม่แตะข้อความที่พิมพ์ไว้
+function backOnline() {
+  if (bootStale) refreshBoot();
+  if (currentView === 'chat' && current && !sending) refreshCurrentChat();
+}
+const isDown = (e) => e.code === 'network' || e.code === 'timeout' || e.code === 'db_busy' || (!e.code && (e.status === 429 || e.status >= 502));
+function noteDown(e) { if (isDown(e) && conn.kind !== 'offline' && conn.kind !== 'down') checkConn(); }
+
+// เซิร์ฟเวอร์บอกเลขรุ่นมากับทุกคำตอบ: ใหม่กว่าตอนเปิดหน้านี้ = มีอัปเดตระหว่างที่เปิดค้างไว้
+function noteVersion(res) {
+  const v = Number(res.headers?.get('X-App-Version')) || 0;
+  if (!v) return;
+  if (!conn.version) { conn.version = v; return; }
+  if (v > conn.version && v > conn.newer) conn.newer = v;
+  // ไม่ชวนรีเฟรชตอนกำลังกรอกฟอร์มหรือเปิดหน้าต่างอยู่ จะได้ไม่เสียของที่ยังไม่บันทึก
+  const calm = ['home', 'chats', 'chat'].includes(currentView) && !sending && !document.body.classList.contains('dream-open') && !document.querySelector('.modal:not([hidden])');
+  if (conn.newer > conn.skipped && !conn.kind && calm) showConn('fresh');
+}
+
+// เซิร์ฟเวอร์ตอบว่า "กำลังอัปเดต" ก่อนเริ่มทำคำขอเสมอ จึงส่งซ้ำได้ทุกแบบโดยไม่มีอะไรเกิดซ้อน
+async function throughUpdate(run) {
+  for (let i = 0; ; i++) {
+    try {
+      const r = await run();
+      if (conn.kind === 'updating' && !conn.checking) checkConn();
+      return r;
+    } catch (e) {
+      if (e.code !== 'updating' || i >= 6) { noteDown(e); throw e; }
+      const bootText = $('#boot .boot-text');
+      if (bootText) bootText.textContent = 'กำลังอัปเดตเซิร์ฟเวอร์ รอสักครู่นะ…';
+      if (!conn.kind || conn.kind === 'fresh') { showConn('updating'); conn.timer = setTimeout(checkConn, 5000); }
+      await new Promise((r) => setTimeout(r, Math.min(6, (e.retryAfter || 2) + i) * 1000));
+    }
+  }
+}
+const api = (path, opts) => throughUpdate(() => apiOnce(path, opts));
+const replyApi = (path, opts) => throughUpdate(() => replyOnce(path, opts));
+
+async function apiOnce(path, { method = 'GET', body, timeout, retries } = {}) {
   const tries = retries ?? (method === 'GET' ? 2 : 0);
   let res;
   for (let attempt = 0; ; attempt++) {
@@ -112,6 +203,7 @@ async function api(path, { method = 'GET', body, timeout, retries } = {}) {
       throw linkError(e);
     }
   }
+  noteVersion(res);
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) sessionGone(path);
   if (!res.ok) throw apiError(res.status, data);
@@ -122,7 +214,7 @@ async function api(path, { method = 'GET', body, timeout, retries } = {}) {
 // เซิร์ฟเวอร์ส่งสัญญาณทุก 5 วินาที ถ้าเงียบเกินนี้แปลว่าเน็ตหลุดแล้ว (เดิมต้องรอ 50 วินาทีถึงจะรู้)
 const STREAM_SILENCE = 16000;
 const CAN_STREAM = typeof ReadableStream === 'function' && 'body' in Response.prototype;
-async function replyApi(path, { method = 'POST', body } = {}) {
+async function replyOnce(path, { method = 'POST', body } = {}) {
   const chatId = current?.chat.id;
   const ctl = new AbortController();
   let timer;
@@ -139,6 +231,7 @@ async function replyApi(path, { method = 'POST', body } = {}) {
         credentials: 'same-origin',
         signal: ctl.signal,
       });
+      noteVersion(res);
       if (!res.ok || !/event-stream/i.test(res.headers.get('Content-Type') || '') || !res.body) {
         const data = await res.json().catch(() => ({}));
         if (res.status === 401) sessionGone(path);
@@ -1961,7 +2054,7 @@ function autosize() {
 /* ---------- แชทของฉัน ---------- */
 async function refreshChats() {
   if (!me) { chats = []; return; }
-  try { chats = (await api('/api/chats')).chats; } catch (e) { if (e.status) chats = []; } // เน็ตสะดุด: ใช้รายการเดิมไปก่อน
+  try { chats = (await api('/api/chats')).chats; } catch (e) { if (e.status === 401) chats = []; } // เน็ตหรือเซิร์ฟเวอร์สะดุด: ใช้รายการเดิมไปก่อน
 }
 
 async function loadChatList() {
@@ -4732,6 +4825,8 @@ function waitForImages(root, maxMs) {
   ]);
 }
 function hideBoot() {
+  if (window.__boot?.failed) return; // style.css ไม่มา: หน้าแจ้งเตือนกำลังโหลดใหม่ให้อยู่
+  window.__boot?.done();
   const b = $('#boot');
   if (!b || b.classList.contains('done')) return;
   b.classList.add('done');
@@ -5418,8 +5513,11 @@ function bindUiPack() {
   $('#chat-messages').addEventListener('click', (e) => { if (e.target.closest('[data-load-older]')) loadOlder(); });
   window.addEventListener('scroll', saveScrollSoon, { passive: true });
   // กลับมาที่แท็บหลังจากหายไปนาน: ดึงแชทล่าสุดให้เอง ไม่ต้องรีเฟรช
+  window.addEventListener('offline', checkConn);
+  window.addEventListener('online', () => { if (conn.kind) checkConn(); });
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && conn.kind && conn.kind !== 'fresh') checkConn();
     if (document.hidden) { hiddenAt = Date.now(); return; }
     if (hiddenAt && Date.now() - hiddenAt > 30000 && currentView === 'chat' && current && !sending) refreshCurrentChat();
   });
@@ -6254,18 +6352,45 @@ async function init() {
     api('/api/me').catch(() => null),
   ]);
   let b = null;
-  for (let i = 0; i < 4 && !b; i++) {
+  let why = null;
+  const deaf = () => ['network', 'timeout', 'updating'].includes(why?.code); // api() ลองซ้ำให้ 3 รอบแล้ว ไม่ต้องรอเงียบๆ ต่อ
+  for (let i = 0; i < 4 && !b && !deaf(); i++) {
     if (i) await new Promise((r) => setTimeout(r, 1200 * i));
-    b = await api('/api/buddies').catch((e) => { console.error('load buddies', e); return null; });
+    b = await api('/api/buddies').catch((e) => { console.error('load buddies', e); why = e; return null; });
   }
   if (!b) {
-    if (saved) { toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กำลังแสดงข้อมูลล่าสุดในเครื่อง'); buddiesLoaded = true; return startBackground(); }
+    // มีข้อมูลในเครื่อง: ใช้ต่อไปก่อน พอเซิร์ฟเวอร์กลับมา backOnline() จะเติมของใหม่ให้เอง
+    if (saved) { buddiesLoaded = true; bootStale = saved; window.addEventListener('pagehide', saveBoot); checkConn(); return startBackground(); }
+    // เปิดครั้งแรกแล้วไม่ได้ข้อมูลเลย: หน้าแจ้งเตือนเดียวกับตอนไฟล์โหลดไม่มา ลองใหม่ให้เองจนกว่าจะเข้าได้
+    if (why?.code !== 'no_db' && window.__boot) return window.__boot.fail(why?.code === 'updating' ? 'updating' : why?.status ? 'broken' : 'down');
     hideBoot();
     $('#buddy-grid').innerHTML = '<div class="empty">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่<br><button class="btn" type="button" id="boot-retry">ลองใหม่</button></div>';
     $('#boot-retry').addEventListener('click', () => location.reload());
     return;
   }
   const [s, m] = await early;
+  await applyBoot(b, s, m, saved);
+  window.addEventListener('pagehide', saveBoot);
+  handleGoogleReturn();
+  handleBuddyLink();
+  if (!saved) await restoreNav();
+  await startBackground();
+  // ตั้งตัวช่วยของเบราว์เซอร์ไว้: ครั้งหน้าถ้าเปิดเว็บแล้วเซิร์ฟเวอร์ไม่ตอบเลย จะได้เห็นหน้าแจ้งเตือนแทนหน้า error
+  navigator.serviceWorker?.register('/sw.js').catch((e) => console.warn('sw', e));
+}
+
+// เปิดจากข้อมูลในเครื่องไว้ก่อนเพราะต่อเซิร์ฟเวอร์ไม่ได้: ต่อได้แล้วจึงดึงของจริงมาแทน
+let bootStale = null;
+async function refreshBoot() {
+  const saved = bootStale;
+  bootStale = null;
+  try {
+    const [s, m, b] = await Promise.all([api('/api/status').catch(() => null), api('/api/me').catch(() => null), api('/api/buddies')]);
+    await applyBoot(b, s, m, saved);
+  } catch { bootStale = saved; }
+}
+
+async function applyBoot(b, s, m, saved) {
   buddies = b.buddies || [];
   bootStatus = s || saved?.status || {};
   if (s || !saved) applyStatus(bootStatus);
@@ -6289,11 +6414,6 @@ async function init() {
   }
   await refreshChats();
   saveBoot();
-  window.addEventListener('pagehide', saveBoot);
-  handleGoogleReturn();
-  handleBuddyLink();
-  if (!saved) await restoreNav();
-  await startBackground();
 }
 
 async function startBackground() {
@@ -6364,4 +6484,7 @@ $('#google-login').addEventListener('click', (e) => {
   $('#auth-error').hidden = false;
 });
 
-init();
+init().catch((e) => {
+  console.error('init', e);
+  if ($('#boot')) window.__boot?.fail('broken'); // หน้าเว็บกับ app.js อาจเป็นคนละรุ่นกันช่วงเพิ่งอัปเดต
+});
