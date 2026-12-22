@@ -7,6 +7,9 @@ import { cookiesForLogin } from './accounts.js';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const STATE_COOKIE = 'bai_oauth';
+const APP_LINK = 'app.buddyai.chat://login'; // ต้องตรงกับ intent-filter ใน mobile/android
+const APP_CODE_MS = 5 * 60 * 1000;
+const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 
 export const googleEnabled = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 // ชื่อค่าที่ยังขาด (บอกแค่ชื่อ ไม่เปิดเผยค่า)
@@ -33,8 +36,44 @@ function stateCookie(value, request, maxAge) {
   return `${STATE_COOKIE}=${value}; Path=/api/auth/google; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 }
 
-const fail = (request, message) =>
-  redirect(`/?login_error=${encodeURIComponent(message)}`, [stateCookie('', request, 0)]);
+const readState = (request) => {
+  const m = (request.headers.get('Cookie') || '').match(new RegExp(`(?:^|;\\s*)${STATE_COOKIE}=([^;]+)`));
+  return m ? m[1].split('.') : [];
+};
+
+const fail = (request, message) => {
+  const cookies = [stateCookie('', request, 0)];
+  if (readState(request)[2]) return backToApp({ error: message }, cookies);
+  return redirect(`/?login_error=${encodeURIComponent(message)}`, cookies);
+};
+
+// หน้าคั่นในเบราว์เซอร์: พากลับเข้าแอปเอง ถ้าเบราว์เซอร์ไม่ยอมเปิดให้ มีปุ่มให้กด
+function backToApp(params, cookies) {
+  const link = `${APP_LINK}?${new URLSearchParams(params)}`.replace(/&/g, '&amp;');
+  const headers = new Headers({
+    'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'",
+  });
+  for (const c of cookies) headers.append('Set-Cookie', c);
+  return new Response(`<!DOCTYPE html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Buddy AI</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:18px;background:#12142a;color:#eef0ff;font:16px/1.7 system-ui,sans-serif}a{padding:12px 28px;border-radius:999px;background:#ff6b4a;color:#fff;text-decoration:none;font-weight:600}</style>
+<div>กำลังพากลับเข้าแอป Buddy AI</div><a id="go" href="${link}">กลับเข้าแอป</a><script>location.replace(document.getElementById('go').href)</script></html>`, { headers });
+}
+
+const sha256url = async (text) => b64url(await crypto.subtle.digest('SHA-256', enc.encode(text)));
+
+// แอปนำรหัสจากหน้าคั่นมาแลก session · verifier อยู่ในแอปที่เริ่มล็อกอินเท่านั้น แอปอื่นที่ดักลิงก์ได้ก็ใช้รหัสไม่ได้
+export async function redeemAppLogin(db, body) {
+  const code = String(body?.code || '');
+  const verifier = String(body?.verifier || '');
+  const row = code.length <= 100 && code
+    ? await db.prepare('DELETE FROM app_logins WHERE code_hash = ? RETURNING user_id, challenge, expires_at').bind(await sha256url(code)).first()
+    : null;
+  if (!row || row.expires_at < now() || verifier.length > 200 || (await sha256url(verifier)) !== row.challenge) {
+    throw Object.assign(new Error('การเข้าสู่ระบบหมดเวลา ลองใหม่อีกครั้ง'), { status: 401 });
+  }
+  return row.user_id;
+}
 
 // ขั้นที่ 1: ส่งผู้ใช้ไปหน้าเลือกบัญชีของ Google
 export async function startGoogleLogin(request, env) {
@@ -42,6 +81,9 @@ export async function startGoogleLogin(request, env) {
   const state = randomToken(16);
   const verifier = randomToken(32);
   const challenge = b64url(await crypto.subtle.digest('SHA-256', enc.encode(verifier)));
+  // เปิดจากแอปมือถือ: จำ challenge ของแอปไว้ แล้วขากลับส่งเข้าแอปแทนการล็อกอินในเบราว์เซอร์
+  const app = new URL(request.url).searchParams.get('app') || '';
+  const appPart = CHALLENGE_RE.test(app) ? `.${app}` : '';
   const params = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID,
     redirect_uri: redirectUri(request),
@@ -52,7 +94,7 @@ export async function startGoogleLogin(request, env) {
     code_challenge_method: 'S256',
     prompt: 'select_account',
   });
-  return redirect(`${AUTH_URL}?${params}`, [stateCookie(`${state}.${verifier}`, request, 600)]);
+  return redirect(`${AUTH_URL}?${params}`, [stateCookie(`${state}.${verifier}${appPart}`, request, 600)]);
 }
 
 // ขั้นที่ 2: Google ส่งผู้ใช้กลับมาพร้อม code → แลก token → สร้าง/หาบัญชี → ล็อกอิน
@@ -61,8 +103,7 @@ export async function finishGoogleLogin(request, env, db) {
   const url = new URL(request.url);
   if (url.searchParams.get('error')) return fail(request, 'ยกเลิกการเข้าสู่ระบบด้วย Google');
 
-  const cookie = (request.headers.get('Cookie') || '').match(new RegExp(`(?:^|;\\s*)${STATE_COOKIE}=([^;]+)`));
-  const [savedState, verifier] = cookie ? cookie[1].split('.') : [];
+  const [savedState, verifier, appChallenge] = readState(request);
   const code = url.searchParams.get('code');
   if (!savedState || !verifier || !code || url.searchParams.get('state') !== savedState) {
     return fail(request, 'การเข้าสู่ระบบหมดเวลา ลองใหม่อีกครั้ง');
@@ -91,6 +132,15 @@ export async function finishGoogleLogin(request, env, db) {
   }
 
   const userId = await findOrCreateGoogleUser(db, claims);
+  if (appChallenge) {
+    const loginCode = randomToken(32);
+    await db.batch([
+      db.prepare('DELETE FROM app_logins WHERE expires_at < ?').bind(now()),
+      db.prepare('INSERT INTO app_logins (code_hash, user_id, challenge, expires_at) VALUES (?, ?, ?, ?)')
+        .bind(await sha256url(loginCode), userId, appChallenge, now() + APP_CODE_MS),
+    ]);
+    return backToApp({ code: loginCode }, [stateCookie('', request, 0)]);
+  }
   const token = await createSession(db, userId);
   return redirect('/?login=google', [...(await cookiesForLogin(db, request, token, userId)), stateCookie('', request, 0)]);
 }

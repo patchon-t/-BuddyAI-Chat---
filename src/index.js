@@ -29,6 +29,7 @@ import { PERK_DAILY, PERK_THEMES, adminSetPerks, getPerks, hasPremiumModel, setP
 import { SHORTCUT_EXAMPLES, SHORTCUT_MAX, createBug, createShortcut, deleteBug, deleteShortcut, listBugs, listShortcuts, setBugStatus, updateShortcut } from './extras.js';
 import { donateConfig, donateQrSvg } from './donate.js';
 import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
+import { admobConfig, handleSsv } from './admob.js';
 import { canRewind, forgetFacts, loadActiveFacts, loadFacts, loadMemory, memoryReminder, memorySection, rewindMemory, updateMemory } from './memory.js';
 import { ACTIVITIES, GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, listSessions, loadSession, playGame, sessionView, startGame } from './arcade.js';
 import { DREAM_FREE_TURNS, DREAM_SCENES, DREAM_TURN_COST } from './dream.js';
@@ -36,7 +37,7 @@ import { BIO_MAX, PROFILE_BANNERS, PROFILE_COLORS, PROFILE_FRAMES, PROFILE_LIMIT
 import { PERSONA_LIMITS, PERSONA_MAX, activatePersona, createPersona, deletePersona, getActivePersona, listPersonas, personaSection, playerName, updatePersona } from './personas.js';
 import { ANN_LIMITS, createAnnouncement, deleteAnnouncement, listActive, listAll, setAnnouncementActive } from './announce.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
-import { finishGoogleLogin, googleEnabled, googleMissing, startGoogleLogin } from './google.js';
+import { finishGoogleLogin, googleEnabled, googleMissing, redeemAppLogin, startGoogleLogin } from './google.js';
 import { addAccount, cookiesForLogin, deviceUserIds, jsonWithCookies, listAccounts, logoutCookies, removeAccount, switchAccount } from './accounts.js';
 import {
   checkInviteActivity, createGiftCode, creatorPromoWindow, creatorRewardView, creatorStats, deleteGiftCode, inviteInfo, listGiftCodes, payCreatorRewards, recordChatter,
@@ -112,7 +113,7 @@ async function handleApi(request, env, url, ctx) {
   // ---------- ไม่ต้องใช้ฐานข้อมูล ----------
   if (path === '/api/status' && method === 'GET') {
     const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: activeModel(p) }));
-    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env), ads: adsConfig(env), donate: donateConfig(env), topup: topupConfig(env) });
+    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env), ads: adsConfig(env), admob: admobConfig(env), donate: donateConfig(env), topup: topupConfig(env) });
   }
 
   // เซิร์ฟเวอร์และฐานข้อมูลพร้อมใช้ไหม: หน้าแจ้งเตือนถามซ้ำที่นี่จนกว่าจะพร้อม แล้วค่อยพาผู้เล่นกลับเข้าแอป
@@ -139,9 +140,17 @@ async function handleApi(request, env, url, ctx) {
   const imageMatch = path.match(/^\/api\/images\/([a-f0-9]{24})$/);
   if (imageMatch && method === 'GET') return serveImage(db, imageMatch[1], request, bg);
 
+  // Google AdMob แจ้งว่าดูโฆษณาในแอปจบแล้ว (ตรวจลายเซ็น ไม่ใช้การล็อกอิน)
+  if (path === '/api/ads/ssv' && method === 'GET') return handleSsv(db, env, url);
+
   if (path === '/api/auth/google' && method === 'GET') return startGoogleLogin(request, env);
   if (path === '/api/auth/google/callback' && method === 'GET') return finishGoogleLogin(request, env, db);
 
+  if (path === '/api/auth/app-login' && method === 'POST') {
+    const userId = await redeemAppLogin(db, await readJson(request));
+    const token = await createSession(db, userId);
+    return jsonWithCookies({ user: await userView(db, userId) }, await cookiesForLogin(db, request, token, userId));
+  }
   if (path === '/api/auth/register' && method === 'POST') {
     const body = await readJson(request);
     const userId = await register(db, body);
@@ -386,9 +395,14 @@ async function handleApi(request, env, url, ctx) {
   }
   // ดูโฆษณาแลกเหรียญ (แสดงเฉพาะเมื่อแอดมินตั้งค่า ADS_PUBLISHER_ID และ ADS_REWARDED_UNIT แล้ว)
   if (path.startsWith('/api/ads/')) {
-    if (!adsConfig(env)) throw httpError(404, 'ยังไม่เปิดระบบโฆษณา');
+    const admob = admobConfig(env);
+    if (!adsConfig(env) && !admob) throw httpError(404, 'ยังไม่เปิดระบบโฆษณา');
     if (path === '/api/ads/status' && method === 'GET') return json(await adStatus(db, user.id));
-    if (path === '/api/ads/start' && method === 'POST') return json({ ...(await startAd(db, user.id)), ...(await adStatus(db, user.id)) });
+    if (path === '/api/ads/start' && method === 'POST') {
+      const body = await readJson(request).catch(() => ({}));
+      const via = body?.via === 'admob' && admob && !admob.test ? 'admob' : ''; // โฆษณาทดสอบไม่มีการยืนยันจาก Google
+      return json({ ...(await startAd(db, user.id, via)), ...(await adStatus(db, user.id)) });
+    }
     if (path === '/api/ads/claim' && method === 'POST') {
       const body = await readJson(request);
       const out = await claimAd(db, user.id, body.token);

@@ -48,7 +48,8 @@ export async function adStatus(db, userId) {
   return { used, left: Math.max(0, AD_DAILY_CAP - used) };
 }
 
-export async function startAd(db, userId) {
+// via = 'admob' เมื่อโฆษณาตัวนี้ต้องรอ Google ยืนยันก่อนถึงจะให้เหรียญ
+export async function startAd(db, userId, via = '') {
   const day = thaiDay();
   if ((await claimedToday(db, userId, day)) >= AD_DAILY_CAP) {
     throw httpError(429, `วันนี้ดูโฆษณารับเหรียญครบ ${AD_DAILY_CAP} ครั้งแล้ว พรุ่งนี้มาใหม่นะ`);
@@ -60,16 +61,21 @@ export async function startAd(db, userId) {
     .run();
   const token = newId();
   await db
-    .prepare('INSERT INTO ad_rewards (id, user_id, day, started_at, claimed_at) VALUES (?, ?, ?, ?, NULL)')
-    .bind(token, userId, day, now())
+    .prepare('INSERT INTO ad_rewards (id, user_id, day, started_at, claimed_at, via) VALUES (?, ?, ?, ?, NULL, ?)')
+    .bind(token, userId, day, now(), via)
     .run();
   return { token };
 }
 
 export async function claimAd(db, userId, token) {
   if (typeof token !== 'string' || !/^[a-f0-9]{24}$/.test(token)) throw httpError(400, 'ข้อมูลไม่ถูกต้อง');
-  const row = await db.prepare('SELECT user_id, day, started_at, claimed_at FROM ad_rewards WHERE id = ?').bind(token).first();
+  const row = await db.prepare('SELECT user_id, day, started_at, claimed_at, via FROM ad_rewards WHERE id = ?').bind(token).first();
   if (!row || row.user_id !== userId) throw httpError(404, 'ไม่พบรายการโฆษณานี้ ลองกดดูใหม่อีกครั้ง');
+  // โฆษณาในแอป: เหรียญเข้าตอน Google ยืนยัน (grantVerifiedAd) ตรงนี้แค่บอกแอปว่าเข้าแล้วหรือยัง
+  if (row.via === 'admob') {
+    if (row.claimed_at) return { reward: AD_REWARD };
+    throw Object.assign(httpError(425, 'กำลังรอ Google ยืนยันการดูโฆษณา เหรียญจะเข้าให้เองในอีกสักครู่'), { code: 'ad_pending' });
+  }
   if (row.claimed_at) throw httpError(409, 'รับเหรียญจากโฆษณานี้ไปแล้ว');
   const t = now();
   if (t - row.started_at > TOKEN_TTL_MS) throw httpError(410, 'หมดเวลารับเหรียญแล้ว ลองกดดูใหม่อีกครั้ง');
@@ -77,12 +83,25 @@ export async function claimAd(db, userId, token) {
   if ((await claimedToday(db, userId, row.day)) >= AD_DAILY_CAP) {
     throw httpError(429, `วันนี้ดูโฆษณารับเหรียญครบ ${AD_DAILY_CAP} ครั้งแล้ว พรุ่งนี้มาใหม่นะ`);
   }
-  // เคลมได้ครั้งเดียว: อัปเดตเฉพาะแถวที่ยังไม่ถูกเคลม
+  if (!(await payOnce(db, userId, token))) throw httpError(409, 'รับเหรียญจากโฆษณานี้ไปแล้ว');
+  return { reward: AD_REWARD };
+}
+
+// เคลมได้ครั้งเดียว: อัปเดตเฉพาะแถวที่ยังไม่ถูกเคลม
+async function payOnce(db, userId, token) {
   const r = await db
     .prepare('UPDATE ad_rewards SET claimed_at = ? WHERE id = ? AND user_id = ? AND claimed_at IS NULL')
-    .bind(t, token, userId)
+    .bind(now(), token, userId)
     .run();
-  if (!r.meta?.changes) throw httpError(409, 'รับเหรียญจากโฆษณานี้ไปแล้ว');
+  if (!r.meta?.changes) return false;
   await addCoins(db, userId, AD_REWARD, 'ดูโฆษณา');
-  return { reward: AD_REWARD };
+  return true;
+}
+
+// Google ยืนยันแล้วว่าดูจบ (ตรวจลายเซ็นใน admob.js มาก่อนแล้ว) Google อาจเรียกซ้ำ จึงต้องให้เหรียญครั้งเดียวต่อ token
+export async function grantVerifiedAd(db, token) {
+  if (typeof token !== 'string' || !/^[a-f0-9]{24}$/.test(token)) return false;
+  const row = await db.prepare("SELECT user_id, day, claimed_at FROM ad_rewards WHERE id = ? AND via = 'admob'").bind(token).first();
+  if (!row || row.claimed_at || (await claimedToday(db, row.user_id, row.day)) >= AD_DAILY_CAP) return false;
+  return payOnce(db, row.user_id, token);
 }

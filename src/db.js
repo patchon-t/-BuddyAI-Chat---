@@ -178,6 +178,13 @@ const SCHEMA = [
     claimed_at INTEGER
   )`,
   `CREATE INDEX IF NOT EXISTS idx_ad_rewards_user_day ON ad_rewards(user_id, day)`,
+  // รหัสใช้ครั้งเดียวสำหรับพาผู้ใช้กลับเข้าแอปมือถือหลังล็อกอิน Google ในเบราว์เซอร์
+  `CREATE TABLE IF NOT EXISTS app_logins (
+    code_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    challenge TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS gift_log (
     user_id TEXT NOT NULL,
     buddy_id TEXT NOT NULL,
@@ -478,6 +485,8 @@ const COLUMNS = [
   'ALTER TABLE buddies ADD COLUMN reviewed_at INTEGER NOT NULL DEFAULT 0',
   // ความจำแบบใหม่: เก็บสำเนาไว้ย้อนกลับ
   "ALTER TABLE chat_memory ADD COLUMN state TEXT NOT NULL DEFAULT '{}'",
+  // โฆษณาจากแอปมือถือ ('admob') ต้องรอ Google ยืนยันก่อนให้เหรียญ
+  "ALTER TABLE ad_rewards ADD COLUMN via TEXT NOT NULL DEFAULT ''",
 ];
 
 // รุ่นของฐานข้อมูล คำนวณจากคำสั่งด้านบนเอง: แก้หรือเพิ่มตาราง/คอลัมน์เมื่อไร รุ่นเปลี่ยนเอง แล้วระบบสร้างให้ใหม่หลัง deploy
