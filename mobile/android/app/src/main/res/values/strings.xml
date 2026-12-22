@@ -1,9 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<resources>
-    <string name="app_name">Buddy AI</string>
-    <string name="title_activity_main">Buddy AI</string>
-    <string name="package_name">app.buddyai.chat</string>
-    <string name="custom_url_scheme">app.buddyai.chat</string>
-    <!-- App ID ทดสอบของ Google · เปลี่ยนเป็นของจริงจาก AdMob ก่อนขึ้น Play Store -->
-    <string name="admob_app_id">ca-app-pub-3940256099942544~3347511713</string>
-</resources>

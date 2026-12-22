@@ -3535,8 +3535,9 @@ async function saveDonateQr() {
   }
 }
 
-/* ---------- แอปมือถือ (โฟลเดอร์ mobile/) ---------- */
-// แอปเปิดเว็บนี้ใน WebView และเพิ่มคำว่า BuddyAIApp ใน user agent · ปลั๊กอินของแอปอยู่ที่ Capacitor.Plugins
+/* ---------- แอปมือถือรุ่น 1.0 (แบบครอบเว็บ) ---------- */
+// แอปรุ่น 2 ขึ้นไปใน mobile/ เป็นเนทีฟ ไม่เปิดเว็บนี้แล้ว ส่วนนี้เหลือไว้ให้เครื่องที่ยังลงรุ่น 1.0 อยู่เท่านั้น
+// รุ่น 1.0 เปิดเว็บนี้ใน WebView และเพิ่มคำว่า BuddyAIApp ใน user agent · ปลั๊กอินของแอปอยู่ที่ Capacitor.Plugins
 const appPlugins = /\bBuddyAIApp\//.test(navigator.userAgent) ? window.Capacitor?.Plugins : null;
 const inApp = !!appPlugins?.AdMob;
 const APP_LOGIN_KEY = 'bai_app_login';
