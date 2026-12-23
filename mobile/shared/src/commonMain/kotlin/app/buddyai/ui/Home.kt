@@ -391,11 +391,11 @@ private fun IconBtnStar(n: Int, on: Boolean, onClick: () -> Unit) = androidx.com
 }
 
 @Composable
-fun ReportSheet(title: String, path: String) {
+fun ReportSheet(title: String, path: String, messageId: Long? = null) {
     val app = app
     var reason by remember { mutableStateOf("") }
     SheetTitle(title)
     Hint("ทีมงานจะเข้ามาตรวจ บอกเหตุผลสั้นๆ จะช่วยให้ตรวจได้เร็วขึ้น")
     Field(reason, { reason = it }, "เหตุผล", max = 300, lines = 3)
-    PrimaryBtn("ส่งรายงาน", Modifier.fillMaxWidth(), enabled = reason.isNotBlank()) { app.run { app.api.text("POST", path, obj("reason" to reason)); app.sheet = null; app.say("ส่งรายงานแล้ว ขอบคุณที่ช่วยดูแลกัน") } }
+    PrimaryBtn("ส่งรายงาน", Modifier.fillMaxWidth(), enabled = reason.isNotBlank()) { app.run { app.api.text("POST", path, obj("reason" to reason, "messageId" to messageId)); app.sheet = null; app.say("ส่งรายงานแล้ว ขอบคุณที่ช่วยดูแลกัน") } }
 }

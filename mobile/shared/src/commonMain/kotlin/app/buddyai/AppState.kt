@@ -291,6 +291,11 @@ class AppState(val platform: Platform, val api: Api, val scope: CoroutineScope) 
         if (me != null) loadMine()
     }
     fun signOut() = run { api.text("POST", "/api/auth/logout", obj()); accountChanged(); say("ออกจากระบบแล้ว") }
+    /** ลบบัญชีถาวร: ยืนยันด้วยรหัสผ่าน หรือชื่อผู้ใช้ถ้าบัญชี Google ยังไม่ได้ตั้งรหัส */
+    fun deleteAccount(proof: String, onError: (String) -> Unit) = run(onError = { onError(it.message.orEmpty()) }) {
+        api.text("POST", "/api/me/delete", obj((if (me?.hasPassword == true) "password" else "username") to proof))
+        accountChanged(); say("ลบบัญชีแล้ว")
+    }
     fun switchTo(username: String) = run { api.text("POST", "/api/accounts/switch", obj("username" to username)); accountChanged() }
     fun addAccount() = run { api.text("POST", "/api/accounts/add", obj()); accountChanged(); askLogin() }
     fun changePassword(old: String, new: String, onDone: () -> Unit) = run {

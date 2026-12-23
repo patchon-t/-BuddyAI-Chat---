@@ -19,12 +19,14 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
@@ -191,6 +193,13 @@ class FlowTest {
         icon("ให้ของขวัญ"); see("ความสนิท"); shot("gift"); runOnIdle { state.back() }
         icon("เมนูแชท"); tap("สิ่งที่บัดดี้จำได้"); see("เรื่องราวในแชทนี้"); runOnIdle { state.back() }
 
+        // รายงานข้อความของ AI
+        val bad = room.chat!!.messages.last { !it.mine }.id
+        runOnIdle { room.selected = setOf(bad) }; shot("select")
+        icon("รายงานข้อความ AI"); see("ทีมงานจะเข้ามาตรวจ")
+        type("เหตุผล", "ไม่เหมาะสม"); shot("report-message"); tap("ส่งรายงาน")
+        waitUntil("ส่งรายงาน", 10_000) { state.sheet == null }; see("ส่งรายงานแล้ว")
+
         // ลบข้อความล่าสุด
         runOnIdle { room.selected = setOf(room.chat!!.messages.last().id); room.deleteSelected() }
         waitUntil("ลบแล้ว", 10_000) { room.chat!!.messages.size == 2 && room.selected.isEmpty() }
@@ -244,6 +253,30 @@ class FlowTest {
         runOnIdle { state.signOut() }
         waitUntil("ออกจากระบบ", 10_000) { state.me == null && state.chats.isEmpty() }
         assertTrue(platform.storage.keys().none { it.startsWith(AppState.CACHE + "chat") || it == AppState.CACHE + "me" })
+    }
+
+    @Test fun deleteAccount() = runDesktopComposeUiTest(800, 1290) {
+        val platform = TestPlatform()
+        val state = AppState(platform, Api(platform.storage, base = base), scope)
+        open(state)
+        runOnIdle { state.acceptGate(); state.run { state.signIn(true, "leaver", "longpassword", "ฝน") } }
+        waitUntil("สมัครแล้ว", 15_000) { state.me?.username == "leaver" }
+        runOnIdle { state.go(Tab.Profile); state.push(Screen.Settings) }
+        onNodeWithText("ลบบัญชีถาวร").performScrollTo().performClick()
+        see("กู้คืนไม่ได้"); shot("delete-account")
+        // รหัสผิด: บัญชียังอยู่และบอกเหตุผล
+        type("รหัสผ่านของบัญชีนี้", "wrongpassword")
+        onAllNodesWithText("ลบบัญชีถาวร").onLast().performScrollTo().performClick()
+        see("รหัสผ่านไม่ถูกต้อง"); shot("delete-account-wrong")
+        assertEquals("leaver", state.me?.username)
+        onNode(hasSetTextAction() and hasText("รหัสผ่านของบัญชีนี้")).performTextReplacement("longpassword")
+        onAllNodesWithText("ลบบัญชีถาวร").onLast().performScrollTo().performClick()
+        waitUntil("ลบแล้ว", 10_000) { state.me == null }
+        assertTrue(state.stack.isEmpty() && state.sheet == null)
+        assertTrue(platform.storage.keys().none { it == AppState.CACHE + "me" })
+        // เข้าด้วยบัญชีเดิมไม่ได้แล้ว
+        runOnIdle { state.run(onError = { state.authError = it.message }) { state.signIn(false, "leaver", "longpassword", "") } }
+        waitUntil("เข้าไม่ได้", 10_000) { state.authError != null }
     }
 
     @Test fun googleLoginAndErrors() = runDesktopComposeUiTest(800, 1200) {

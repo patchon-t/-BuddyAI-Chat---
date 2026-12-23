@@ -37,6 +37,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -394,8 +397,30 @@ fun SettingsScreen() {
             GhostBtn("ออกจากระบบ", Modifier.fillMaxWidth(), "logout", danger = true) {
                 app.confirm = AppState.Confirm("ออกจากระบบ", "แชทยังอยู่ในบัญชี แต่สำเนาในเครื่องนี้จะถูกลบ", "ออกจากระบบ", true) { app.signOut() }
             }
+            GhostBtn("ลบบัญชีถาวร", Modifier.fillMaxWidth(), "trash", danger = true) { app.sheet = { DeleteAccountSheet() } }
         }
     }
+}
+
+@Composable
+private fun DeleteAccountSheet() {
+    val app = app
+    val me = app.me ?: return
+    var proof by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    SheetTitle("ลบบัญชี @${me.username}")
+    Text("ลบทันทีและกู้คืนไม่ได้ แชท ความจำ บัดดี้ที่ปั้นไว้ (รวมตัวที่เผยแพร่แล้ว) รูป รีวิว และเหรียญที่เหลือ จะหายไปทั้งหมด", color = palette.ink2)
+    Hint("รายการเติมเหรียญที่จ่ายเงินแล้วยังเก็บไว้เป็นหลักฐาน โดยตัดชื่อบัญชีออก")
+    if (me.hasPassword) PasswordField(proof, { proof = it; error = null }, "รหัสผ่านของบัญชีนี้")
+    else Field(proof, { proof = it; error = null }, "พิมพ์ ${me.username} เพื่อยืนยัน", max = 20)
+    error?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = palette.bad) }
+    val ok = if (me.hasPassword) proof.isNotEmpty() else proof.trim().equals(me.username, ignoreCase = true)
+    PrimaryBtn("ลบบัญชีถาวร", Modifier.fillMaxWidth(), enabled = ok, busy = busy) {
+        busy = true
+        app.deleteAccount(proof) { busy = false; error = it }
+    }
+    GhostBtn("เก็บบัญชีไว้", Modifier.fillMaxWidth()) { app.sheet = null }
 }
 
 @Composable

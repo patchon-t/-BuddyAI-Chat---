@@ -215,6 +215,7 @@ private fun SelectHead(room: RoomState) {
         val only = room.chat?.messages?.singleOrNull { it.id in room.selected }
         if (room.selected.size == 1 && only != null) {
             IconBtn("book", "คัดลอก") { app.platform.copy(app.fill(splitRel(only.content).second, room.buddy?.name.orEmpty())); room.selected = emptySet(); app.say("คัดลอกแล้ว") }
+            if (!only.mine && only.id > 0) IconBtn("flag", "รายงานข้อความ AI") { app.sheet = { ReportSheet("รายงานข้อความ AI", "/api/chats/${room.id}/report", only.id) }; room.selected = emptySet() }
             IconBtn("pen", "แก้ข้อความ", enabled = !room.sending) { room.editing = only; room.selected = emptySet() }
         }
         IconBtn("trash", "ลบข้อความที่เลือก", tint = palette.bad, enabled = !room.sending) {

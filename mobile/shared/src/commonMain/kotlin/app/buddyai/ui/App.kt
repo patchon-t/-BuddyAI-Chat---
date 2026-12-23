@@ -268,8 +268,7 @@ private fun Gate() {
             Text("ก่อนเข้าสู่ Buddy AI", Modifier.rise(1), style = MaterialTheme.typography.headlineMedium)
             listOf(
                 "บัดดี้ทุกตัวเป็น AI และเป็นตัวละครสมมติ ไม่ใช่คนจริง",
-                "บางระดับการคุยมีดราม่าและความระทึกขวัญ เหมาะกับผู้ใช้อายุ 18 ปีขึ้นไป",
-                "แอปนี้มีเนื้อหาทางเพศ สำหรับผู้ใช้อายุ 18 ปีขึ้นไปเท่านั้น",
+                "เรื่องราวมีความโรแมนติก ดราม่า และความระทึกขวัญ สำหรับผู้ใช้อายุ 18 ปีขึ้นไปเท่านั้น",
                 "ถ้ารู้สึกไม่ไหวจริงๆ คุยกับคนจริงได้ที่สายด่วนสุขภาพจิต 1323 (ฟรี 24 ชม.)",
             ).forEachIndexed { i, line ->
                 Row(Modifier.rise(i + 2), Arrangement.spacedBy(12.dp)) {
@@ -277,7 +276,7 @@ private fun Gate() {
                     Text(line, color = palette.ink2)
                 }
             }
-            PrimaryBtn("ฉันอายุ 18 ปีขึ้นไป เข้าสู่แอป", Modifier.rise(6).fillMaxWidth()) { app.acceptGate() }
+            PrimaryBtn("ฉันอายุ 18 ปีขึ้นไป เข้าสู่แอป", Modifier.rise(5).fillMaxWidth()) { app.acceptGate() }
         }
     }
 }

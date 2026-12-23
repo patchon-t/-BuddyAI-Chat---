@@ -497,6 +497,9 @@ function schemaVersion() {
   return `${(h >>> 0).toString(16)}-${text.length}`;
 }
 
+// ทุกตารางที่มีคอลัมน์ user_id (อ่านจากโครงด้านบน ตารางที่เพิ่มทีหลังจึงถูกลบตามบัญชีด้วยเสมอ)
+export const USER_TABLES = SCHEMA.filter((s) => /\n\s+user_id TEXT/.test(s)).map((s) => s.match(/TABLE IF NOT EXISTS (\w+)/)[1]);
+
 let ready = null;
 
 // ลบบัดดี้เดโมเดิม 6 ตัวและข้อมูลทั้งหมดที่ผูกกับตัวเหล่านั้น (ทำซ้ำได้ ไม่มีผลถ้าลบไปแล้ว)
