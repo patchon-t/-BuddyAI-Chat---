@@ -33,10 +33,10 @@ class Palette(
 private val PALETTES = listOf(
     Palette(),
     Palette(accent = Color(0xFFFF8A3D)),
-    Palette(accent = Color(0xFF9D91FF)),
+    Palette(accent = Color(0xFF8B7DFF)),
     Palette(
         paper = Color(0xFF170F1C), paper2 = Color(0xFF21142A), card = Color(0xFF2A1832), field = Color(0xFF1D1224),
-        line = Color(0xFF3D2547), line2 = Color(0xFF55325F), muted = Color(0xFFB39DBE), accent = Color(0xFFFF6480),
+        line = Color(0xFF3D2547), line2 = Color(0xFF55325F), muted = Color(0xFFB39DBE), accent = Color(0xFFFF4D6D),
     ),
 )
 

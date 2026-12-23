@@ -17,6 +17,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -152,16 +154,19 @@ class FlowTest {
         tap(b.name)
         see("รีวิวจากผู้เล่น")
         everySize("buddy")
-        tap("ทัก ${b.name}")
+        tap("ทักบัดดี้ (เริ่มแชท)")
         tap("ยังไม่มีบัญชี สมัครสมาชิก")
         type("ชื่อผู้ใช้", "tester_1"); type("ชื่อของคุณในเรื่อง", "แพร"); type("รหัสผ่าน", "longpassword")
         shot("register")
         onNodeWithText("สมัครและเริ่มคุย").performScrollTo().performClick()
         waitUntil("เข้าห้องแชท", 15_000) { state.room?.chat != null }
         val room = state.room!!
+        // บัดดี้ที่ยังไม่เคยเลือกระดับ: ถามก่อนหนึ่งครั้ง
+        see("ใช้ค่าเริ่มต้นของบัญชี"); shot("level-first"); onNodeWithText("ระดับ 1 · หวานละมุน").performClick()
+        waitUntil("ตั้งระดับ", 10_000) { state.levels[b.id] == 1 && state.sheet == null }
 
         // ส่งข้อความ ได้คำตอบแบบไหล ลบแท็กความสัมพันธ์ออก และบัดดี้เรียกชื่อผู้เล่น
-        type("พิมพ์ข้อความ", "*โบกมือ* \"สวัสดี\" วันนี้เป็นไงบ้าง")
+        type("พิมพ์ข้อความ…", "*โบกมือ* \"สวัสดี\" วันนี้เป็นไงบ้าง")
         icon("ส่งข้อความ")
         waitUntil("ได้คำตอบ", 30_000) { !room.sending && room.chat!!.messages.size == 3 }
         assertEquals(null, room.error)
@@ -170,8 +175,8 @@ class FlowTest {
         everySize("room")
 
         // ถาดเครื่องมือกางและหุบได้
-        icon("เครื่องมือ"); see("คิดคำตอบ"); shot("tools")
-        icon("ปิดเครื่องมือ"); waitUntil("ถาดหุบ", 5_000) { onAllNodesWithText("คิดคำตอบ").fetchSemanticsNodes().isEmpty() }
+        icon("เครื่องมือ"); see("ช่วยคิดคำตอบ"); see("ฟรี 3/3"); shot("tools")
+        icon("ปิดเครื่องมือ"); waitUntil("ถาดหุบ", 5_000) { onAllNodesWithText("ช่วยคิดคำตอบ").fetchSemanticsNodes().isEmpty() }
 
         tap("ตอบใหม่")
         waitUntil("ตอบใหม่เสร็จ", 30_000) { !room.sending }
@@ -187,11 +192,30 @@ class FlowTest {
         assertEquals("ฝนตกแล้ว", room.chat!!.messages[1].content)
         assertEquals(null, room.error)
 
-        icon("เมนูแชท"); shot("room-menu")
-        tap("ระดับการคุย"); tap("พายุอารมณ์")
-        waitUntil("เปลี่ยนระดับ", 10_000) { state.levelOf(b.id) == 3 }
-        icon("ให้ของขวัญ"); see("ความสนิท"); shot("gift"); runOnIdle { state.back() }
-        icon("เมนูแชท"); tap("สิ่งที่บัดดี้จำได้"); see("เรื่องราวในแชทนี้"); runOnIdle { state.back() }
+        onNodeWithText("หวานละมุน").performClick(); see("ตั้งแยกได้ทุกบัดดี้"); shot("level"); onNodeWithText("ระดับ 3 · พายุอารมณ์").performClick()
+        waitUntil("เปลี่ยนระดับ", 10_000) { state.levelOf(b.id) == 3 && state.sheet == null }
+        icon("ให้ของขวัญ"); see("ความสนิท +"); shot("gift"); runOnIdle { state.back() }
+        onNodeWithContentDescription("ความสัมพันธ์", substring = true).performClick(); see("ศัตรูคู่แค้น"); shot("bond"); runOnIdle { state.back() }
+
+        // ปุ่มลัด: ใส่ดอกจันคู่แล้วพิมพ์ต่อตรงกลางได้เลย
+        onNodeWithText("การกระทำ").performClick(); waitUntil("ใส่ดอกจัน", 5_000) { room.draft == "**" }
+        onNode(hasSetTextAction()).performTextInput("ยิ้ม"); waitForIdle(); assertEquals("*ยิ้ม*", room.draft)
+        runOnIdle { room.draft = "" }
+
+        // คำสั่งลัด: เพิ่มแล้วเป็นปุ่มเหนือช่องพิมพ์
+        icon("เครื่องมือ"); tap("คำสั่งลัด"); waitForIdle(); tap("สร้างคำสั่งลัด")
+        type("ชื่อปุ่ม เช่น กอด", "กอด"); type("ข้อความ", "*กอด {{char}}*")
+        onNodeWithText("เพิ่มคำสั่งลัด").performScrollTo().performClick()
+        waitUntil("มีคำสั่งลัด", 10_000) { state.shortcuts.shortcuts.size == 1 }; shot("shortcuts")
+        runOnIdle { state.back(); room.useShortcut(state.shortcuts.shortcuts[0]) }
+        assertEquals("*กอด ${b.name}*", room.draft); shot("quick"); runOnIdle { room.draft = "" }
+
+        // กระเป๋าบัดดี้: มีเหรียญไม่พอบอกตรงๆ
+        icon("เครื่องมือ"); tap("กระเป๋าบัดดี้"); see("ส่องกระเป๋า"); onNodeWithText("ส่องกระเป๋า (", substring = true).performClick()
+        see("ต้องใช้"); shot("peek"); runOnIdle { state.back() }
+        icon("เครื่องมือ"); tap("รายงานปัญหา"); type("เจอปัญหาอะไร", "ทดสอบส่งรายงาน"); shot("bug"); tap("ส่งรายงาน")
+        waitUntil("ส่งแล้ว", 10_000) { state.sheet == null }
+        onNodeWithText("เล่นเป็น", substring = true).performClick(); see("ไม่ใช้ตัวตน"); shot("persona-switch"); runOnIdle { state.back() }
 
         // รายงานข้อความของ AI
         val bad = room.chat!!.messages.last { !it.mine }.id
@@ -213,8 +237,7 @@ class FlowTest {
         // กลับหน้าหลัก: รายการแชท เหรียญ โปรไฟล์
         runOnIdle { state.back() }; runOnIdle { state.back() }
         assertTrue(state.stack.isEmpty())
-        runOnIdle { state.go(Tab.Chats) }
-        see("แตะค้างที่แชทเพื่อลบ"); everySize("chats")
+        manyThreads(state, b, room.id)
         runOnIdle { state.go(Tab.Home) }
         onNodeWithContentDescription("เหรียญ", substring = true).performClick()
         see("ดูโฆษณารับ"); everySize("coins")
@@ -225,11 +248,15 @@ class FlowTest {
         see("วันนี้เช็กอินแล้ว")
         runOnIdle { state.push(Screen.CoinLog) }; see("ได้รับทั้งหมด"); shot("coin-log"); runOnIdle { state.back() }
 
-        runOnIdle { state.go(Tab.Profile) }; see("ตัวตนของฉัน"); everySize("profile")
-        onNodeWithText("เพิ่มตัวตน").performScrollTo().performClick()
+        runOnIdle { state.go(Tab.Profile) }; see("บัดดี้ที่ฉันปั้น"); everySize("profile")
+        tap("แก้ไขโปรไฟล์"); see("ลายปก"); shot("profile-edit")
+        onNodeWithContentDescription("สีม่วง").performScrollTo().performClick(); onNodeWithText("แสงเหนือ").performScrollTo().performClick(); onNodeWithText("เรืองแสง").performScrollTo().performClick()
+        onNodeWithText("บันทึก").performScrollTo().performClick()
+        waitUntil("บันทึกโปรไฟล์", 10_000) { state.sheet == null && state.profile!!.run { color == "violet" && banner == "aurora" && frame == "glow" } }; shot("profile-aurora")
+        icon("การตั้งค่า"); see("ตัวตนของฉัน"); onNodeWithText("เพิ่มตัวตน").performScrollTo().performClick()
         type("ชื่อ", "ลิน"); onNodeWithText("บันทึก").performScrollTo().performClick()
         see("ลิน")
-        icon("การตั้งค่า"); see("บัญชีในเครื่องนี้"); everySize("settings"); runOnIdle { state.back() }
+        see("บัญชีในเครื่องนี้"); everySize("settings"); runOnIdle { state.back() }
 
         // ปั้นบัดดี้: เก็บแบบร่าง เปิดแก้ต่อ แล้วบันทึกจริง
         runOnIdle { state.go(Tab.Lab) }; tap("ปั้นบัดดี้ใหม่")
@@ -243,7 +270,15 @@ class FlowTest {
         type("อายุ *", "25"); type("อาชีพ *", "นักเขียน"); type("ข้อมูลสาธารณะ *", "ทดสอบ"); type("นิสัยใจคอ *", "ใจดี"); type("ข้อความแรก *", "*ยิ้ม* สวัสดี {{user}}")
         onNodeWithText("บันทึกบัดดี้").performScrollTo().performClick()
         waitUntil("บันทึกจริง", 15_000) { state.buddies.any { it.mine && it.status != "draft" && it.age == 25 } }
-        runOnIdle { state.go(Tab.Lab) }; shot("lab")
+        runOnIdle { state.go(Tab.Lab) }; see("บัดดี้ของฉัน"); everySize("lab")
+        runOnIdle { state.go(Tab.Home) }; everySize("home"); onNodeWithText("ลานบัดดี้", useUnmergedTree = true)
+        runOnIdle { state.go(Tab.Lab) }
+
+        // มีเหรียญแล้ว: ส่องกระเป๋าได้จริง หักเหรียญครั้งเดียว และเก็บไว้ในประวัติ
+        runOnIdle { state.openRoom(state.chats.first().id) }; waitUntil("เปิดห้อง", 10_000) { state.room?.chat != null }
+        icon("เครื่องมือ"); tap("กระเป๋าบัดดี้"); see("ส่องกระเป๋า (10 เหรียญ)"); tap("ส่องกระเป๋า (10 เหรียญ)")
+        see("ยอดเงินคงเหลือ"); see("ส่องใหม่ (10 เหรียญ)"); shot("peek-done"); assertEquals(coins, state.me!!.wallet!!.coins)
+        runOnIdle { state.back() }; runOnIdle { state.back() }
 
         // แท็บเล็ต: รายการกับห้องแชทอยู่คู่กัน
         window = SIZES.last().second
@@ -253,6 +288,32 @@ class FlowTest {
         runOnIdle { state.signOut() }
         waitUntil("ออกจากระบบ", 10_000) { state.me == null && state.chats.isEmpty() }
         assertTrue(platform.storage.keys().none { it.startsWith(AppState.CACHE + "chat") || it == AppState.CACHE + "me" })
+    }
+
+    /** หลายแชทกับบัดดี้ตัวเดียวรวมเป็นแถวเดียว สลับและลบทีละแชทได้จากแผ่นแชททั้งหมด */
+    private fun ComposeUiTest.manyThreads(state: AppState, b: Buddy, first: String) {
+        val other = state.buddies.first { it.id != b.id }
+        for (id in listOf(b.id, b.id, other.id)) { val n = state.chats.size; runOnIdle { state.startChat(id) }; waitUntil("เริ่มแชท", 15_000) { state.chats.size == n + 1 && state.room?.chat != null } }
+        waitUntil("ถามระดับของบัดดี้ใหม่", 10_000) { state.sheet != null }
+        see("เลือกบรรยากาศ"); onNodeWithText("ใช้ค่าเริ่มต้นของบัญชี", substring = true).performScrollTo().performClick()
+        waitUntil("ใช้ค่าเริ่มต้น", 5_000) { state.sheet == null && other.id !in state.levels }
+
+        runOnIdle { state.go(Tab.Chats) }
+        see("3 แชท"); assertEquals(1, onAllNodesWithText(b.name).fetchSemanticsNodes().size); assertEquals(1, onAllNodesWithText(other.name).fetchSemanticsNodes().size)
+        everySize("chats")
+        val latest = state.chats.first { it.buddyId == b.id }.id
+        tap(b.name); waitUntil("เปิดแชทล่าสุด", 10_000) { state.room?.id == latest && state.room?.chat != null }
+        icon("แชททั้งหมดกับบัดดี้ตัวนี้"); see("แชทที่ 3 · กำลังคุยอยู่"); everySize("threads")
+        tap("แชทที่ 1"); waitUntil("สลับไปแชทแรก", 10_000) { state.room?.id == first && state.sheet == null }
+        // ลบแชทที่เปิดอยู่: ไปแชทถัดไปกับบัดดี้ตัวเดิม
+        icon("แชททั้งหมดกับบัดดี้ตัวนี้"); icon("ลบแชทที่ 1"); tap("ลบแชท")
+        waitUntil("ลบแล้วไปแชทถัดไป", 10_000) { state.room?.id == latest && state.chats.count { it.buddyId == b.id } == 2 }
+        icon("แชททั้งหมดกับบัดดี้ตัวนี้"); tap("สิ่งที่ ${b.name} จำได้"); see("เรื่องราวในแชทนี้"); runOnIdle { state.back() }
+        runOnIdle { state.go(Tab.Chats) }; see("2 แชท")
+        runOnIdle { state.go(Tab.Home) }
+        see("เลือกคนที่อยากคุยด้วยวันนี้"); waitForIdle()
+        onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("อันดับประจำสัปดาห์"))
+        tap("อันดับประจำสัปดาห์"); see("บัดดี้มาแรง"); shot("board"); runOnIdle { state.back() }
     }
 
     @Test fun deleteAccount() = runDesktopComposeUiTest(800, 1290) {

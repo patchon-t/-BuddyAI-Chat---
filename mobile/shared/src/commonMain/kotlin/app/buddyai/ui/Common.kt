@@ -116,6 +116,27 @@ fun Heading(text: String, modifier: Modifier = Modifier) = Row(modifier, Arrange
     Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = palette.ink)
 }
 
+/** หัวข้อในแผง มีไอคอนนำแบบเว็บ */
+@Composable
+fun Label(icon: String, text: String, note: String? = null, modifier: Modifier = Modifier) = Row(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    Ico(icon, tint = palette.accent, size = 18.dp)
+    Column { Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = palette.ink); if (note != null) Hint(note) }
+}
+
+/** หัวข้อใหญ่ของหน้า */
+@Composable
+fun Section(text: String, modifier: Modifier = Modifier) = Text(text, modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, color = palette.ink)
+
+/** ป้ายข้อมูลเล็กๆ: ยอดแชท ถูกใจ ความสนิท */
+@Composable
+fun StatChip(text: String, icon: String? = null, gold: Boolean = false, lead: (@Composable () -> Unit)? = null) = Row(
+    Modifier.background(if (gold) palette.ochre.copy(alpha = .15f) else palette.paper2, CircleShape).padding(horizontal = 11.dp, vertical = 5.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically,
+) {
+    if (icon != null) Ico(icon, size = 14.dp, tint = if (gold) palette.ochre else palette.ink2)
+    lead?.invoke()
+    Text(text, style = MaterialTheme.typography.labelSmall, color = if (gold) palette.ochre else palette.ink2, maxLines = 1)
+}
+
 @Composable
 fun Hint(text: String, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) =
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = palette.muted, textAlign = align)
@@ -202,11 +223,11 @@ fun FaceArt(emoji: String, url: String?, modifier: Modifier = Modifier, emojiSiz
 fun TopBar(title: String, back: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) {
     val app = app
     Row(
-        Modifier.fillMaxWidth().padding(start = if (back) 4.dp else size.edge, end = 4.dp).heightIn(min = if (size.tight) 48.dp else 60.dp),
+        Modifier.fillMaxWidth().padding(start = if (back) 4.dp else size.edge, end = 4.dp).heightIn(min = if (size.tight) 48.dp else if (back) 60.dp else 70.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (back) IconBtn("back", "ย้อนกลับ") { app.back() }
-        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f).semantics { heading() }, style = if (back) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium, color = palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         actions()
     }
 }

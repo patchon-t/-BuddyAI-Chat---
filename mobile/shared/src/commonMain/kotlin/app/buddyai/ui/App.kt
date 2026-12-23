@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -195,7 +196,7 @@ private fun Shell(top: Screen?) {
         ) {
             val shape = RoundedCornerShape(26.dp)
             Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 10.dp).widthIn(max = 460.dp).fillMaxWidth().shadow(18.dp, shape).clip(shape).background(palette.card.copy(alpha = .97f))
+                Modifier.padding(horizontal = 12.dp, vertical = 10.dp).widthIn(max = 460.dp).fillMaxWidth().shadow(18.dp, shape).clip(shape).background(palette.card)
                     .border(1.dp, palette.line, shape).selectableGroup().padding(horizontal = 6.dp, vertical = 4.dp),
             ) { Tab.entries.forEach { NavItem(it, Modifier.weight(1f)) } }
         }
@@ -214,8 +215,8 @@ private fun NavItem(tab: Tab, modifier: Modifier) {
     val on = tab == if (app.stack.lastOrNull() is Screen.Room) Tab.Chats else app.tab
     val (name, ico) = when (tab) {
         Tab.Home -> "ลานบัดดี้" to "home"
-        Tab.Chats -> "แชท" to "chat"
-        Tab.Lab -> "ปั้นบัดดี้" to "flask"
+        Tab.Chats -> "แชทของฉัน" to "chat"
+        Tab.Lab -> "Buddy Lab" to "flask"
         Tab.Profile -> "โปรไฟล์" to "user"
     }
     val source = remember { MutableInteractionSource() }
@@ -229,7 +230,7 @@ private fun NavItem(tab: Tab, modifier: Modifier) {
             Box(Modifier.fillMaxSize().graphicsLayer { scaleX = .5f + pill * .5f; scaleY = scaleX; alpha = pill.coerceIn(0f, 1f) }.background(palette.accent.copy(alpha = .16f), CircleShape))
             Box(Modifier.graphicsLayer { translationY = -pill * 1.dp.toPx(); scaleX = 1 + pill * .06f; scaleY = scaleX }) { Ico(ico, tint = tint, size = 22.dp) }
         }
-        Text(name, style = MaterialTheme.typography.labelSmall, color = if (on) palette.ink else palette.muted, maxLines = 1)
+        Text(name, style = MaterialTheme.typography.labelSmall, color = tint, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 

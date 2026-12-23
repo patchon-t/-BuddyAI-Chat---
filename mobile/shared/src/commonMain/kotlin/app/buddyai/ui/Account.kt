@@ -34,9 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -54,11 +51,9 @@ import app.buddyai.Invite
 import app.buddyai.LEVELS
 import app.buddyai.Persona
 import app.buddyai.Personas
-import app.buddyai.Profile
 import app.buddyai.Screen
 import app.buddyai.Shop
 import app.buddyai.Wallet
-import app.buddyai.compact
 import app.buddyai.grouped
 import app.buddyai.obj
 import app.buddyai.shortTime
@@ -209,126 +204,27 @@ fun CoinLogScreen() {
     }
 }
 
-/* ---------- โปรไฟล์ ---------- */
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ProfileScreen() {
-    val app = app
-    Column(Modifier.fillMaxSize()) {
-        TopBar("โปรไฟล์") { IconBtn("sliders", "การตั้งค่า") { app.push(Screen.Settings) } }
-        val me = app.me ?: return@Column Empty("user", "ยังไม่ได้เข้าสู่ระบบ", "เข้าสู่ระบบเพื่อเก็บแชท เหรียญ และปั้นบัดดี้ของตัวเอง") { PrimaryBtn("เข้าสู่ระบบ") { app.askLogin() } }
-        LaunchedEffect(me.id) { app.run(onError = {}) { app.loadProfile() } }
-        val p = app.profile
-        ScrollPage(if (size.width >= 700.dp) 860.dp else 640.dp) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                FaceArt(p?.emoji ?: "🙂", p?.avatarUrl, Modifier.size(if (size.tight) 60.dp else 78.dp), 36)
-                Column(Modifier.weight(1f)) {
-                    Text(p?.name?.ifBlank { null } ?: me.displayName, style = MaterialTheme.typography.titleLarge)
-                    Hint("@${me.username}" + if (me.perks?.active == true) " · Amazing ${me.perks.daysLeft} วัน" else "")
-                    if (!p?.status.isNullOrBlank()) Text(p.status, color = palette.ink2, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            if (!p?.bio.isNullOrBlank()) Text(p.bio, color = palette.ink2)
-            me.wallet?.let { WalletCard(it) }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                GhostBtn("แก้โปรไฟล์", icon = "pen", enabled = p != null) { p?.let { app.sheet = { ProfileSheet(it) } } }
-            }
-            if (p != null) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                listOf("ปั้นบัดดี้" to "${p.stats.buddies}", "คนคุย" to compact(p.stats.chats), "ถูกใจ" to compact(p.stats.likes), "รีวิว" to "${p.stats.reviews}").forEachIndexed { i, (label, n) ->
-                    Column(Modifier.rise(i).weight(1f).background(palette.card, MaterialTheme.shapes.small).border(1.dp, palette.line, MaterialTheme.shapes.small).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(n, style = MaterialTheme.typography.titleMedium.mali()); Text(label, style = MaterialTheme.typography.labelSmall, color = palette.muted, maxLines = 1)
-                    }
-                }
-            }
-            PersonaPanel()
-            p?.bonds?.takeIf { it.isNotEmpty() }?.let { bonds ->
-                Heading("บัดดี้ที่สนิทที่สุด")
-                Column { bonds.forEach { b -> MenuRow("heart", "${b.emoji} ${b.name}", "${b.bond.emoji} ${b.bond.name} ${b.bond.points}") { app.push(Screen.Buddy(b.id)) } } }
-            }
-            Panel {
-                Heading("ช่วยเหลือ")
-                Hint("ถ้ารู้สึกไม่ไหวจริงๆ คุยกับคนจริงได้ที่สายด่วนสุขภาพจิต 1323 ฟรีตลอด 24 ชั่วโมง")
-                MenuRow("lock", "นโยบายความเป็นส่วนตัว") { app.platform.openUrl("${app.api.base}/privacy") }
-            }
-        }
-    }
-}
-
-/** กระเป๋าเหรียญ การ์ดไล่สีแบบเดียวกับเว็บ */
-@Composable
-private fun WalletCard(w: Wallet) {
-    val app = app
-    val coins by animateIntAsState(w.coins, tween(900))
-    val dark = lerp(palette.accent, Color.Black, .22f)
-    Row(
-        Modifier.rise().fillMaxWidth().tap(MaterialTheme.shapes.medium) { app.sheet = { CoinSheet() } }.background(Brush.linearGradient(listOf(dark, lerp(dark, Color(0xFF6A4CFF), .62f)))).padding(18.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("กระเป๋าเหรียญ", style = MaterialTheme.typography.labelMedium, color = Color.White)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Ico("coin", tint = Color(0xFFFFE08A), size = 26.dp)
-                Text(coins.grouped(), style = MaterialTheme.typography.displaySmall, color = Color.White)
-            }
-        }
-        Text(if (w.checkedIn) "ดูเหรียญ" else "เช็กอิน", Modifier.background(Color.White, CircleShape).padding(horizontal = 16.dp, vertical = 9.dp), style = MaterialTheme.typography.labelLarge, color = dark)
-    }
-}
-
-@Composable
-private fun ProfileSheet(p: Profile) {
-    val app = app
-    var name by remember { mutableStateOf(p.name) }
-    var emoji by remember { mutableStateOf(p.emoji) }
-    var status by remember { mutableStateOf(p.status) }
-    var bio by remember { mutableStateOf(p.bio) }
-    var avatar by remember { mutableStateOf<String?>(null) }
-    var url by remember { mutableStateOf(p.avatarUrl) }
-    var busy by remember { mutableStateOf(false) }
-    SheetTitle("แก้โปรไฟล์")
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        FaceArt(emoji, url, Modifier.size(64.dp), 30)
-        GhostBtn("เปลี่ยนรูป", icon = "image") { app.run { app.upload(512)?.let { avatar = it.id; url = it.url } } }
-        if (url != null) IconBtn("trash", "ลบรูปโปรไฟล์") { avatar = ""; url = null }
-    }
-    Field(name, { name = it }, "ชื่อที่แสดง", max = 30)
-    Field(emoji, { emoji = it }, "อีโมจิ", max = 8)
-    Field(status, { status = it }, "สเตตัส", max = 60)
-    Field(bio, { bio = it }, "แนะนำตัว", max = 160, lines = 3)
-    PrimaryBtn("บันทึก", Modifier.fillMaxWidth(), busy = busy) {
-        busy = true
-        app.run(onError = { busy = false; app.say(it.message.orEmpty()) }) {
-            val body = mutableListOf<Pair<String, Any?>>("name" to name, "emoji" to emoji, "status" to status, "bio" to bio)
-            avatar?.let { body += "avatar" to it }
-            app.api.text("PATCH", "/api/me/profile", obj(*body.toTypedArray()))
-            app.loadProfile(); app.sheet = null; app.say("บันทึกแล้ว")
-        }
-    }
-}
-
 /* ---------- ตัวตนของผู้เล่น ---------- */
 
+/** สลับตัวตนจากในห้องแชท */
 @Composable
-private fun PersonaPanel() {
+fun PersonaSwitch() { SheetTitle("สลับตัวตน"); PersonaList() }
+
+@Composable
+private fun PersonaList() {
     val app = app
-    var data by remember { mutableStateOf<Personas?>(null) }
-    LaunchedEffect(app.me?.id) { app.run(onError = {}) { data = app.api.get<Personas>("/api/personas") } }
-    val d = data ?: return
-    fun show(p: Personas) { data = p.copy(max = d.max) }
-    fun use(id: String?) = app.run { show(app.api.send<Personas>("POST", "/api/personas/active", obj("id" to id))) }
-    Panel {
-        Heading("ตัวตนของฉัน")
-        Hint("บัดดี้จะรู้จักคุณตามตัวตนที่เลือก")
-        PersonaRow("ไม่ใช้ตัวตน", "ใช้ชื่อ ${app.me?.displayName.orEmpty()}", d.personas.none { it.active }, null) { use(null) }
-        d.personas.forEach { x -> PersonaRow(x.name, listOfNotNull(x.gender.ifBlank { null }, x.age?.let { "$it ปี" }).joinToString(" · ").ifBlank { "ไม่ได้ระบุรายละเอียด" }, x.active, { app.sheet = { PersonaSheet(x, ::show) } }) { use(x.id) } }
-        if (d.personas.size < d.max) GhostBtn("เพิ่มตัวตน", icon = "plus") { app.sheet = { PersonaSheet(Persona(), ::show) } }
-    }
+    LaunchedEffect(app.me?.id) { if (app.personas == null) app.run { app.showPersonas(app.api.get<Personas>("/api/personas")) } }
+    val d = app.personas ?: return SkeletonRows(2)
+    fun use(id: String?) = app.run { app.showPersonas(app.api.send<Personas>("POST", "/api/personas/active", obj("id" to id))) }
+    Hint("บัดดี้จะรู้จักคุณตามตัวตนที่เลือก สร้างได้ ${d.max} ตัว")
+    PersonaRow("ไม่ใช้ตัวตน", "ใช้ชื่อ ${app.me?.displayName.orEmpty()}", d.personas.none { it.active }, null) { use(null) }
+    d.personas.forEach { x -> PersonaRow(x.name, listOfNotNull(x.gender.ifBlank { null }, x.age?.let { "$it ปี" }).joinToString(" · ").ifBlank { "ไม่ได้ระบุรายละเอียด" }, x.active, { app.sheet = { PersonaSheet(x, app::showPersonas) } }) { use(x.id) } }
+    if (d.personas.size < d.max) GhostBtn("เพิ่มตัวตน", icon = "plus") { app.sheet = { PersonaSheet(Persona(), app::showPersonas) } }
 }
 
 @Composable
 private fun PersonaRow(name: String, sub: String, on: Boolean, onEdit: (() -> Unit)?, onUse: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(if (on) palette.accent.copy(alpha = .2f) else palette.card).clickable(onClick = onUse).padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(if (on) palette.accent.copy(alpha = .16f) else palette.field).border(1.dp, if (on) palette.accent else palette.line, MaterialTheme.shapes.medium).clickable(onClick = onUse).padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
     Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
 ) {
     Box(Modifier.size(20.dp).border(2.dp, if (on) palette.accent else palette.muted, CircleShape), Alignment.Center) { if (on) Box(Modifier.size(10.dp).background(palette.accent, CircleShape)) }
@@ -373,26 +269,37 @@ fun SettingsScreen() {
         val me = app.me
         ScrollPage {
             if (me == null) return@ScrollPage Empty("user", "ยังไม่ได้เข้าสู่ระบบ", "เข้าสู่ระบบเพื่อตั้งชื่อและระดับการคุย") { PrimaryBtn("เข้าสู่ระบบ") { app.askLogin() } }
+            AccountsPanel()
+            Panel {
+                Label("gift", "เชิญเพื่อน & ใส่โค้ด", "รหัสเชิญ หรือโค้ดบัตรของขวัญ")
+                GhostBtn("เปิดรหัสของฉัน / ใส่โค้ด", Modifier.fillMaxWidth(), "ticket") { app.sheet = { InviteSheet() } }
+            }
             Panel {
                 var name by remember(me.displayName) { mutableStateOf(me.displayName) }
-                Heading("ชื่อของคุณในเรื่อง")
+                Label("pen", "ชื่อของคุณในเรื่อง", "ใช้เมื่อไม่ได้เลือกตัวตน")
                 Field(name, { name = it }, "บัดดี้เรียกคุณว่า", max = 40)
                 if (name.isNotBlank() && name != me.displayName) PrimaryBtn("บันทึกชื่อ") { app.rename(name) }
             }
+            Panel { Label("user", "ตัวตนของฉัน"); PersonaList() }
             Panel {
-                Heading("ระดับการคุยหลัก")
+                Label("sliders", "ระดับการคุย", "ค่าเริ่มต้น ตั้งแยกแต่ละบัดดี้ได้ในห้องแชท")
                 val lv = LEVELS[(me.level - 1).coerceIn(0, 3)]
                 MenuRow(lv.icon, lv.name, "${lv.desc} · แตะเพื่อเปลี่ยน") { app.sheet = { LevelSheet(null) } }
             }
-            AccountsPanel()
+            Panel { Label("command", "คำสั่งลัดของฉัน", "เป็นปุ่มในห้องแชท ข้อความจะต่อท้ายสิ่งที่พิมพ์ไว้"); ShortcutForm() }
             Panel {
-                Heading("รหัสผ่าน")
+                Label("lock", "รหัสผ่าน")
                 var old by remember { mutableStateOf("") }
                 var next by remember { mutableStateOf("") }
                 if (me.hasPassword) PasswordField(old, { old = it }, "รหัสผ่านเดิม") else Hint("บัญชีนี้สมัครด้วย Google ตั้งรหัสผ่านเพิ่มได้เพื่อเข้าด้วยชื่อผู้ใช้")
                 PasswordField(next, { next = it }, "รหัสผ่านใหม่", "อย่างน้อย 8 ตัวอักษร")
                 GhostBtn("เปลี่ยนรหัสผ่าน", enabled = next.length >= 8 && (old.isNotEmpty() || !me.hasPassword)) { app.changePassword(old, next) { old = ""; next = "" } }
                 Hint("เปลี่ยนแล้วทุกเครื่องจะออกจากระบบ")
+            }
+            Panel {
+                Label("bulb", "ช่วยเหลือ", "ถ้ารู้สึกไม่ไหวจริงๆ คุยกับคนจริงได้ที่สายด่วนสุขภาพจิต 1323 ฟรีตลอด 24 ชั่วโมง")
+                MenuRow("bug", "รายงานปัญหา", "เจอบั๊กหรือใช้งานไม่ได้ เล่าให้ทีมฟังได้เลย") { app.sheet = { BugSheet() } }
+                MenuRow("lock", "นโยบายความเป็นส่วนตัว") { app.platform.openUrl("${app.api.base}/privacy") }
             }
             GhostBtn("ออกจากระบบ", Modifier.fillMaxWidth(), "logout", danger = true) {
                 app.confirm = AppState.Confirm("ออกจากระบบ", "แชทยังอยู่ในบัญชี แต่สำเนาในเครื่องนี้จะถูกลบ", "ออกจากระบบ", true) { app.signOut() }
@@ -429,7 +336,7 @@ private fun AccountsPanel() {
     var list by remember { mutableStateOf<List<Account>>(emptyList()) }
     LaunchedEffect(app.me?.id) { app.run(onError = {}) { list = app.api.get<Accounts>("/api/accounts").accounts } }
     Panel {
-        Heading("บัญชีในเครื่องนี้")
+        Label("user", "บัญชีในเครื่องนี้")
         list.forEach { a ->
             Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(!a.current, "สลับไปบัญชีนี้") { app.switchTo(a.username) }.padding(6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 FaceArt(a.emoji, a.avatarUrl, Modifier.size(40.dp), 20)

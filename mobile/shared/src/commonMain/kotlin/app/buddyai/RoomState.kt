@@ -141,6 +141,9 @@ class RoomState(private val app: AppState, val id: String) {
         reply("POST", "$path/messages", obj("text" to text), optimistic = text, restore = text)
     }
 
+    /** ต่อท้ายสิ่งที่พิมพ์ไว้ แล้วให้ผู้เล่นแก้ก่อนส่ง */
+    fun useShortcut(x: Shortcut) { draft = (draft.trimEnd() + " " + app.fill(x.text, buddy?.name.orEmpty())).trim().take(2000) }
+
     fun continueStory() = reply("POST", "$path/continue", obj())
     fun regenerate(style: String = "again") =
         reply("POST", "$path/regenerate", obj("style" to style), replace = chat?.messages?.lastOrNull()?.takeIf { !it.mine }?.id)
