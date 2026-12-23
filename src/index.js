@@ -37,7 +37,7 @@ import { BIO_MAX, PROFILE_BANNERS, PROFILE_COLORS, PROFILE_FRAMES, PROFILE_LIMIT
 import { PERSONA_LIMITS, PERSONA_MAX, activatePersona, createPersona, deletePersona, getActivePersona, listPersonas, personaSection, playerName, updatePersona } from './personas.js';
 import { ANN_LIMITS, createAnnouncement, deleteAnnouncement, listActive, listAll, setAnnouncementActive } from './announce.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
-import { finishGoogleLogin, googleEnabled, googleMissing, redeemAppLogin, startGoogleLogin } from './google.js';
+import { finishGoogleLogin, googleEnabled, googleMissing, isPreload, redeemAppLogin, startGoogleLogin } from './google.js';
 import { addAccount, cookiesForLogin, deviceUserIds, jsonWithCookies, listAccounts, logoutCookies, removeAccount, switchAccount } from './accounts.js';
 import {
   checkInviteActivity, createGiftCode, creatorPromoWindow, creatorRewardView, creatorStats, deleteGiftCode, inviteInfo, listGiftCodes, payCreatorRewards, recordChatter,
@@ -143,6 +143,7 @@ async function handleApi(request, env, url, ctx) {
   // Google AdMob แจ้งว่าดูโฆษณาในแอปจบแล้ว (ตรวจลายเซ็น ไม่ใช้การล็อกอิน)
   if (path === '/api/ads/ssv' && method === 'GET') return handleSsv(db, env, url);
 
+  if (path.startsWith('/api/auth/google') && isPreload(request)) return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
   if (path === '/api/auth/google' && method === 'GET') return startGoogleLogin(request, env);
   if (path === '/api/auth/google/callback' && method === 'GET') return finishGoogleLogin(request, env, db);
 

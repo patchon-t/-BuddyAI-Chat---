@@ -80,14 +80,9 @@ export async function redeemAppLogin(db, body) {
   return row.user_id;
 }
 
-// ข้อความตามสาเหตุที่ Google แจ้ง: ค่าที่ตั้งไว้ผิด ลองใหม่กี่ครั้งก็ไม่หาย ต้องให้ผู้ดูแลแก้
-function tokenError(reason) {
-  if (reason === 'invalid_grant') return 'การเข้าสู่ระบบหมดเวลา ลองใหม่อีกครั้ง';
-  if (reason === 'invalid_client' || reason === 'unauthorized_client') {
-    return `ระบบล็อกอิน Google ตั้งค่าไม่ถูกต้อง ผู้ดูแลต้องใส่ GOOGLE_CLIENT_SECRET ใหม่ (${reason})`;
-  }
-  return `Google ไม่ยืนยันการเข้าสู่ระบบ ลองใหม่อีกครั้ง (${reason})`;
-}
+// เบราว์เซอร์ที่มี sw.js ยิงคำขอเปิดหน้าล่วงหน้า (navigation preload) แล้วทิ้งคำตอบ ก่อนยิงคำขอจริงซ้ำอีกครั้ง
+// ถ้าทำงานตามคำขอล่วงหน้า code ของ Google ซึ่งใช้ได้ครั้งเดียวจะหมดไปก่อน แล้วคำขอจริงจะขึ้นว่าหมดเวลา
+export const isPreload = (request) => request.headers.has('Service-Worker-Navigation-Preload');
 
 // ขั้นที่ 1: ส่งผู้ใช้ไปหน้าเลือกบัญชีของ Google
 export async function startGoogleLogin(request, env) {
@@ -129,8 +124,8 @@ async function exchangeCode(request, env, code, verifier) {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         code,
-        client_id: setting(env, 'GOOGLE_CLIENT_ID'),
-        client_secret: setting(env, 'GOOGLE_CLIENT_SECRET'),
+        client_id: clientId(env),
+        client_secret: clientSecret(env),
         redirect_uri: redirectUri(request),
         grant_type: 'authorization_code',
         code_verifier: verifier,
@@ -138,6 +133,7 @@ async function exchangeCode(request, env, code, verifier) {
     });
     const body = await res.json().catch(() => ({}));
     if (res.ok) return { idToken: body.id_token };
+    console.error('google token exchange failed:', res.status, body.error || '', body.error_description || '');
     if (res.status >= 500) return { error: 'network' };
     return { error: /^[a-z_]{1,40}$/.test(body.error) ? body.error : `http_${res.status}` };
   } catch {
@@ -157,25 +153,8 @@ export async function finishGoogleLogin(request, env, db) {
     return fail(request, 'การเข้าสู่ระบบหมดเวลา ลองใหม่อีกครั้ง');
   }
 
-  const res = await fetch(TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      code,
-      client_id: clientId(env),
-      client_secret: clientSecret(env),
-      redirect_uri: redirectUri(request),
-      grant_type: 'authorization_code',
-      code_verifier: verifier,
-    }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    const reason = String(err.error || `http_${res.status}`).replace(/[^a-z0-9_]/gi, '').slice(0, 40);
-    console.error('google token exchange failed:', res.status, reason, err.error_description || '');
-    return fail(request, tokenError(reason));
-  }
-  const { id_token: idToken } = await res.json();
+  const { idToken, error } = await exchangeCode(request, env, code, verifier);
+  if (error) return fail(request, TOKEN_ERRORS[error] || `Google ไม่ยืนยันการเข้าสู่ระบบ ลองใหม่อีกครั้ง (${error})`);
 
   // id_token ได้มาจาก Google โดยตรงผ่าน HTTPS จึงอ่านข้อมูลได้เลย แต่ยังตรวจค่าที่สำคัญ
   const claims = decodeJwt(idToken);
