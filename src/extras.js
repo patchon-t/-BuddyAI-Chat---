@@ -82,7 +82,7 @@ export async function createBug(db, user, body) {
   if (text.length < 5) throw httpError(400, 'เล่าปัญหาสักหน่อยนะ (อย่างน้อย 5 ตัวอักษร)');
   if (text.length > BUG_TEXT_MAX) throw httpError(400, `ยาวได้ไม่เกิน ${BUG_TEXT_MAX} ตัวอักษร`);
   const day = thaiDay();
-  const { n } = await db.prepare('SELECT COUNT(*) AS n FROM bug_reports WHERE user_id = ? AND day = ?').bind(user.id, day).first();
+  const { n } = await db.prepare('SELECT COUNT(*) AS n FROM bug_reports WHERE user_id = ? AND day = ? AND context NOT LIKE \'{"kind":"message"%\'').bind(user.id, day).first();
   if (n >= BUGS_PER_DAY) throw httpError(429, `ส่งรายงานได้วันละ ${BUGS_PER_DAY} ครั้ง ขอบคุณที่ช่วยนะ`);
   // ข้อมูลประกอบที่หน้าเว็บส่งมา (ไม่มีข้อมูลส่วนตัว): หน้าที่เปิดอยู่ บัดดี้ เบราว์เซอร์ error ล่าสุด
   const ctx = body?.context && typeof body.context === 'object' ? body.context : {};
@@ -100,6 +100,24 @@ export async function createBug(db, user, body) {
     .bind(id, user.id, text, context, 'open', day, now())
     .run();
   return { id };
+}
+
+/* ---------- รายงานข้อความของ AI ---------- */
+export const MESSAGE_REPORTS_PER_DAY = 30;
+
+// เข้าคิวเดียวกับรายงานปัญหา พร้อมสำเนาข้อความที่ถูกรายงาน (ผู้เล่นอาจลบหรือแก้ทีหลัง)
+export async function reportMessage(db, user, chat, body) {
+  const m = await db.prepare("SELECT content FROM messages WHERE id = ? AND chat_id = ? AND role = 'assistant'")
+    .bind(Number(body?.messageId) || 0, chat.id).first();
+  if (!m) throw httpError(404, 'ไม่พบข้อความนี้ หรือไม่ใช่ข้อความของบัดดี้');
+  const day = thaiDay();
+  const { n } = await db.prepare('SELECT COUNT(*) AS n FROM bug_reports WHERE user_id = ? AND day = ?').bind(user.id, day).first();
+  if (n >= MESSAGE_REPORTS_PER_DAY) throw httpError(429, 'วันนี้ส่งรายงานครบแล้ว ขอบคุณที่ช่วยนะ');
+  const reason = clean(body?.reason).slice(0, 300) || 'ไม่ระบุเหตุผล';
+  const context = JSON.stringify({ kind: 'message', buddy: chat.buddy_id, message: m.content.slice(0, 2000) });
+  await db.prepare('INSERT INTO bug_reports (id, user_id, text, context, status, day, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(newId(), user.id, reason, context, 'open', day, now()).run();
+  return { ok: true };
 }
 
 export async function listBugs(db) {

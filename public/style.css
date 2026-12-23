@@ -883,7 +883,7 @@ mark.emph {
 .bubble.holding { transform: scale(.97); transition-duration: .45s; }
 .bubble.pressed { transform: scale(1.02); box-shadow: 0 0 0 2px var(--accent), var(--shadow-sm); }
 .msg-menu {
-  position: fixed; z-index: 80; display: flex; gap: 2px; padding: 4px;
+  position: fixed; z-index: 80; display: flex; flex-wrap: wrap; max-width: calc(100vw - 16px); gap: 2px; padding: 4px;
   background: var(--card); border: 1px solid var(--line-2); border-radius: 14px;
   box-shadow: 0 10px 30px rgba(0,0,0,.35); animation: menu-pop .16s ease-out;
 }

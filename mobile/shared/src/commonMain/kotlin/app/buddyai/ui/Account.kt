@@ -1,5 +1,7 @@
 package app.buddyai.ui
 
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -45,11 +51,9 @@ import app.buddyai.Invite
 import app.buddyai.LEVELS
 import app.buddyai.Persona
 import app.buddyai.Personas
-import app.buddyai.Profile
 import app.buddyai.Screen
 import app.buddyai.Shop
 import app.buddyai.Wallet
-import app.buddyai.compact
 import app.buddyai.grouped
 import app.buddyai.obj
 import app.buddyai.shortTime
@@ -101,7 +105,11 @@ fun CoinSheet() {
         app.run { shop = app.api.get<Shop>("/api/shop") }
         if (ads != null) app.run(onError = {}) { ad = app.api.get<AdStatus>("/api/ads/status") }
     }
-    SheetTitle("${w.coins.grouped()} เหรียญ")
+    val coins by animateIntAsState(w.coins, tween(900))
+    var party by remember { mutableIntStateOf(0) }
+    val was = remember { w.checkedIn }
+    LaunchedEffect(w.checkedIn) { if (w.checkedIn && !was) party++ }
+    Box { SheetTitle("${coins.grouped()} เหรียญ"); Burst(party, Modifier.matchParentSize()) }
     Hint("เช็กอินทุกวันรับเหรียญ ยิ่งต่อเนื่องยิ่งได้เยอะ ขาดวันเดียวเริ่มนับใหม่ ใช้เหรียญซื้อของขวัญให้บัดดี้ได้")
     val rewards = shop?.checkinRewards.orEmpty()
     if (rewards.isNotEmpty()) {
@@ -111,7 +119,7 @@ fun CoinSheet() {
             rewards.forEachIndexed { i, coins ->
                 val next = i == passed && !w.checkedIn
                 Column(
-                    Modifier.widthIn(min = 58.dp).clip(MaterialTheme.shapes.small).background(if (i < passed) palette.accent.copy(alpha = .22f) else palette.paper2)
+                    Modifier.rise(i).bump(i < passed).widthIn(min = 58.dp).clip(MaterialTheme.shapes.small).background(if (i < passed) palette.accent.copy(alpha = .22f) else palette.paper2)
                         .border(1.dp, if (next) palette.accent else palette.line, MaterialTheme.shapes.small).padding(vertical = 7.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 ) { Hint("วัน ${i + 1}"); Text(if (i < passed) "✓" else "$coins", style = MaterialTheme.typography.labelLarge, color = if (i < passed) palette.accent else palette.ochre) }
             }
@@ -186,7 +194,7 @@ fun CoinLogScreen() {
                 }
             }
             item {
-                if (items == null) Box(Modifier.fillMaxWidth().padding(40.dp)) { Spinner() }
+                if (items == null) Box(Modifier.fillMaxWidth().padding(40.dp)) { SkeletonRows(4) }
                 else if (items!!.isEmpty()) Empty("coin", "ยังไม่มีรายการ", "เช็กอินวันนี้เพื่อรับเหรียญแรก")
                 else if (log.more) GhostBtn("ดูเพิ่ม", Modifier.padding(vertical = 14.dp)) {
                     app.run { val more = app.api.get<CoinHistory>("/api/wallet/history?kind=$kind&before=${items!!.last().id}"); log = more; items = items.orEmpty() + more.items }
@@ -196,99 +204,27 @@ fun CoinLogScreen() {
     }
 }
 
-/* ---------- โปรไฟล์ ---------- */
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ProfileScreen() {
-    val app = app
-    Column(Modifier.fillMaxSize()) {
-        TopBar("โปรไฟล์") { IconBtn("sliders", "การตั้งค่า") { app.push(Screen.Settings) } }
-        val me = app.me ?: return@Column Empty("user", "ยังไม่ได้เข้าสู่ระบบ", "เข้าสู่ระบบเพื่อเก็บแชท เหรียญ และปั้นบัดดี้ของตัวเอง") { PrimaryBtn("เข้าสู่ระบบ") { app.askLogin() } }
-        LaunchedEffect(me.id) { app.run(onError = {}) { app.loadProfile() } }
-        val p = app.profile
-        ScrollPage(if (size.width >= 700.dp) 860.dp else 640.dp) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                FaceArt(p?.emoji ?: "🙂", p?.avatarUrl, Modifier.size(if (size.tight) 60.dp else 78.dp), 36)
-                Column(Modifier.weight(1f)) {
-                    Text(p?.name?.ifBlank { null } ?: me.displayName, style = MaterialTheme.typography.titleLarge)
-                    Hint("@${me.username}" + if (me.perks?.active == true) " · Amazing ${me.perks.daysLeft} วัน" else "")
-                    if (!p?.status.isNullOrBlank()) Text(p.status, color = palette.ink2, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            if (!p?.bio.isNullOrBlank()) Text(p.bio, color = palette.ink2)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CoinChip(me.wallet?.coins ?: 0, me.wallet?.checkedIn == false) { app.sheet = { CoinSheet() } }
-                GhostBtn("แก้โปรไฟล์", icon = "pen", enabled = p != null) { p?.let { app.sheet = { ProfileSheet(it) } } }
-            }
-            if (p != null) Hint("ปั้นบัดดี้ ${p.stats.buddies} ตัว · คนคุย ${compact(p.stats.chats)} · ถูกใจ ${compact(p.stats.likes)} · รีวิว ${p.stats.reviews}")
-            PersonaPanel()
-            p?.bonds?.takeIf { it.isNotEmpty() }?.let { bonds ->
-                Heading("บัดดี้ที่สนิทที่สุด")
-                Column { bonds.forEach { b -> MenuRow("heart", "${b.emoji} ${b.name}", "${b.bond.emoji} ${b.bond.name} ${b.bond.points}") { app.push(Screen.Buddy(b.id)) } } }
-            }
-            Panel {
-                Heading("ช่วยเหลือ")
-                Hint("ถ้ารู้สึกไม่ไหวจริงๆ คุยกับคนจริงได้ที่สายด่วนสุขภาพจิต 1323 ฟรีตลอด 24 ชั่วโมง")
-                MenuRow("lock", "นโยบายความเป็นส่วนตัว") { app.platform.openUrl("${app.api.base}/privacy") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProfileSheet(p: Profile) {
-    val app = app
-    var name by remember { mutableStateOf(p.name) }
-    var emoji by remember { mutableStateOf(p.emoji) }
-    var status by remember { mutableStateOf(p.status) }
-    var bio by remember { mutableStateOf(p.bio) }
-    var avatar by remember { mutableStateOf<String?>(null) }
-    var url by remember { mutableStateOf(p.avatarUrl) }
-    var busy by remember { mutableStateOf(false) }
-    SheetTitle("แก้โปรไฟล์")
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        FaceArt(emoji, url, Modifier.size(64.dp), 30)
-        GhostBtn("เปลี่ยนรูป", icon = "image") { app.run { app.upload(512)?.let { avatar = it.id; url = it.url } } }
-        if (url != null) IconBtn("trash", "ลบรูปโปรไฟล์") { avatar = ""; url = null }
-    }
-    Field(name, { name = it }, "ชื่อที่แสดง", max = 30)
-    Field(emoji, { emoji = it }, "อีโมจิ", max = 8)
-    Field(status, { status = it }, "สเตตัส", max = 60)
-    Field(bio, { bio = it }, "แนะนำตัว", max = 160, lines = 3)
-    PrimaryBtn("บันทึก", Modifier.fillMaxWidth(), busy = busy) {
-        busy = true
-        app.run(onError = { busy = false; app.say(it.message.orEmpty()) }) {
-            val body = mutableListOf<Pair<String, Any?>>("name" to name, "emoji" to emoji, "status" to status, "bio" to bio)
-            avatar?.let { body += "avatar" to it }
-            app.api.text("PATCH", "/api/me/profile", obj(*body.toTypedArray()))
-            app.loadProfile(); app.sheet = null; app.say("บันทึกแล้ว")
-        }
-    }
-}
-
 /* ---------- ตัวตนของผู้เล่น ---------- */
 
+/** สลับตัวตนจากในห้องแชท */
 @Composable
-private fun PersonaPanel() {
+fun PersonaSwitch() { SheetTitle("สลับตัวตน"); PersonaList() }
+
+@Composable
+private fun PersonaList() {
     val app = app
-    var data by remember { mutableStateOf<Personas?>(null) }
-    LaunchedEffect(app.me?.id) { app.run(onError = {}) { data = app.api.get<Personas>("/api/personas") } }
-    val d = data ?: return
-    fun show(p: Personas) { data = p.copy(max = d.max) }
-    fun use(id: String?) = app.run { show(app.api.send<Personas>("POST", "/api/personas/active", obj("id" to id))) }
-    Panel {
-        Heading("ตัวตนของฉัน")
-        Hint("บัดดี้จะรู้จักคุณตามตัวตนที่เลือก")
-        PersonaRow("ไม่ใช้ตัวตน", "ใช้ชื่อ ${app.me?.displayName.orEmpty()}", d.personas.none { it.active }, null) { use(null) }
-        d.personas.forEach { x -> PersonaRow(x.name, listOfNotNull(x.gender.ifBlank { null }, x.age?.let { "$it ปี" }).joinToString(" · ").ifBlank { "ไม่ได้ระบุรายละเอียด" }, x.active, { app.sheet = { PersonaSheet(x, ::show) } }) { use(x.id) } }
-        if (d.personas.size < d.max) GhostBtn("เพิ่มตัวตน", icon = "plus") { app.sheet = { PersonaSheet(Persona(), ::show) } }
-    }
+    LaunchedEffect(app.me?.id) { if (app.personas == null) app.run { app.showPersonas(app.api.get<Personas>("/api/personas")) } }
+    val d = app.personas ?: return SkeletonRows(2)
+    fun use(id: String?) = app.run { app.showPersonas(app.api.send<Personas>("POST", "/api/personas/active", obj("id" to id))) }
+    Hint("บัดดี้จะรู้จักคุณตามตัวตนที่เลือก สร้างได้ ${d.max} ตัว")
+    PersonaRow("ไม่ใช้ตัวตน", "ใช้ชื่อ ${app.me?.displayName.orEmpty()}", d.personas.none { it.active }, null) { use(null) }
+    d.personas.forEach { x -> PersonaRow(x.name, listOfNotNull(x.gender.ifBlank { null }, x.age?.let { "$it ปี" }).joinToString(" · ").ifBlank { "ไม่ได้ระบุรายละเอียด" }, x.active, { app.sheet = { PersonaSheet(x, app::showPersonas) } }) { use(x.id) } }
+    if (d.personas.size < d.max) GhostBtn("เพิ่มตัวตน", icon = "plus") { app.sheet = { PersonaSheet(Persona(), app::showPersonas) } }
 }
 
 @Composable
 private fun PersonaRow(name: String, sub: String, on: Boolean, onEdit: (() -> Unit)?, onUse: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(if (on) palette.accent.copy(alpha = .2f) else palette.card).clickable(onClick = onUse).padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(if (on) palette.accent.copy(alpha = .16f) else palette.field).border(1.dp, if (on) palette.accent else palette.line, MaterialTheme.shapes.medium).clickable(onClick = onUse).padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
     Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
 ) {
     Box(Modifier.size(20.dp).border(2.dp, if (on) palette.accent else palette.muted, CircleShape), Alignment.Center) { if (on) Box(Modifier.size(10.dp).background(palette.accent, CircleShape)) }
@@ -333,20 +269,26 @@ fun SettingsScreen() {
         val me = app.me
         ScrollPage {
             if (me == null) return@ScrollPage Empty("user", "ยังไม่ได้เข้าสู่ระบบ", "เข้าสู่ระบบเพื่อตั้งชื่อและระดับการคุย") { PrimaryBtn("เข้าสู่ระบบ") { app.askLogin() } }
+            AccountsPanel()
+            Panel {
+                Label("gift", "เชิญเพื่อน & ใส่โค้ด", "รหัสเชิญ หรือโค้ดบัตรของขวัญ")
+                GhostBtn("เปิดรหัสของฉัน / ใส่โค้ด", Modifier.fillMaxWidth(), "ticket") { app.sheet = { InviteSheet() } }
+            }
             Panel {
                 var name by remember(me.displayName) { mutableStateOf(me.displayName) }
-                Heading("ชื่อของคุณในเรื่อง")
+                Label("pen", "ชื่อของคุณในเรื่อง", "ใช้เมื่อไม่ได้เลือกตัวตน")
                 Field(name, { name = it }, "บัดดี้เรียกคุณว่า", max = 40)
                 if (name.isNotBlank() && name != me.displayName) PrimaryBtn("บันทึกชื่อ") { app.rename(name) }
             }
+            Panel { Label("user", "ตัวตนของฉัน"); PersonaList() }
             Panel {
-                Heading("ระดับการคุยหลัก")
+                Label("sliders", "ระดับการคุย", "ค่าเริ่มต้น ตั้งแยกแต่ละบัดดี้ได้ในห้องแชท")
                 val lv = LEVELS[(me.level - 1).coerceIn(0, 3)]
                 MenuRow(lv.icon, lv.name, "${lv.desc} · แตะเพื่อเปลี่ยน") { app.sheet = { LevelSheet(null) } }
             }
-            AccountsPanel()
+            Panel { Label("command", "คำสั่งลัดของฉัน", "เป็นปุ่มในห้องแชท ข้อความจะต่อท้ายสิ่งที่พิมพ์ไว้"); ShortcutForm() }
             Panel {
-                Heading("รหัสผ่าน")
+                Label("lock", "รหัสผ่าน")
                 var old by remember { mutableStateOf("") }
                 var next by remember { mutableStateOf("") }
                 if (me.hasPassword) PasswordField(old, { old = it }, "รหัสผ่านเดิม") else Hint("บัญชีนี้สมัครด้วย Google ตั้งรหัสผ่านเพิ่มได้เพื่อเข้าด้วยชื่อผู้ใช้")
@@ -354,11 +296,38 @@ fun SettingsScreen() {
                 GhostBtn("เปลี่ยนรหัสผ่าน", enabled = next.length >= 8 && (old.isNotEmpty() || !me.hasPassword)) { app.changePassword(old, next) { old = ""; next = "" } }
                 Hint("เปลี่ยนแล้วทุกเครื่องจะออกจากระบบ")
             }
+            Panel {
+                Label("bulb", "ช่วยเหลือ", "ถ้ารู้สึกไม่ไหวจริงๆ คุยกับคนจริงได้ที่สายด่วนสุขภาพจิต 1323 ฟรีตลอด 24 ชั่วโมง")
+                MenuRow("bug", "รายงานปัญหา", "เจอบั๊กหรือใช้งานไม่ได้ เล่าให้ทีมฟังได้เลย") { app.sheet = { BugSheet() } }
+                MenuRow("lock", "นโยบายความเป็นส่วนตัว") { app.platform.openUrl("${app.api.base}/privacy") }
+            }
             GhostBtn("ออกจากระบบ", Modifier.fillMaxWidth(), "logout", danger = true) {
                 app.confirm = AppState.Confirm("ออกจากระบบ", "แชทยังอยู่ในบัญชี แต่สำเนาในเครื่องนี้จะถูกลบ", "ออกจากระบบ", true) { app.signOut() }
             }
+            GhostBtn("ลบบัญชีถาวร", Modifier.fillMaxWidth(), "trash", danger = true) { app.sheet = { DeleteAccountSheet() } }
         }
     }
+}
+
+@Composable
+private fun DeleteAccountSheet() {
+    val app = app
+    val me = app.me ?: return
+    var proof by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    SheetTitle("ลบบัญชี @${me.username}")
+    Text("ลบทันทีและกู้คืนไม่ได้ แชท ความจำ บัดดี้ที่ปั้นไว้ (รวมตัวที่เผยแพร่แล้ว) รูป รีวิว และเหรียญที่เหลือ จะหายไปทั้งหมด", color = palette.ink2)
+    Hint("รายการเติมเหรียญที่จ่ายเงินแล้วยังเก็บไว้เป็นหลักฐาน โดยตัดชื่อบัญชีออก")
+    if (me.hasPassword) PasswordField(proof, { proof = it; error = null }, "รหัสผ่านของบัญชีนี้")
+    else Field(proof, { proof = it; error = null }, "พิมพ์ ${me.username} เพื่อยืนยัน", max = 20)
+    error?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = palette.bad) }
+    val ok = if (me.hasPassword) proof.isNotEmpty() else proof.trim().equals(me.username, ignoreCase = true)
+    PrimaryBtn("ลบบัญชีถาวร", Modifier.fillMaxWidth(), enabled = ok, busy = busy) {
+        busy = true
+        app.deleteAccount(proof) { busy = false; error = it }
+    }
+    GhostBtn("เก็บบัญชีไว้", Modifier.fillMaxWidth()) { app.sheet = null }
 }
 
 @Composable
@@ -367,7 +336,7 @@ private fun AccountsPanel() {
     var list by remember { mutableStateOf<List<Account>>(emptyList()) }
     LaunchedEffect(app.me?.id) { app.run(onError = {}) { list = app.api.get<Accounts>("/api/accounts").accounts } }
     Panel {
-        Heading("บัญชีในเครื่องนี้")
+        Label("user", "บัญชีในเครื่องนี้")
         list.forEach { a ->
             Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(!a.current, "สลับไปบัญชีนี้") { app.switchTo(a.username) }.padding(6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 FaceArt(a.emoji, a.avatarUrl, Modifier.size(40.dp), 20)

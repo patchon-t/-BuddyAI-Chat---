@@ -17,7 +17,7 @@ val AppJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; encodeD
 
 @Serializable data class Badge(val id: String = "", val emoji: String = "", val name: String = "")
 @Serializable data class Bond(
-    val points: Int = 0, val emoji: String = "", val name: String = "", val desc: String = "",
+    val id: String = "", val points: Int = 0, val emoji: String = "", val name: String = "", val desc: String = "",
     val delta: Int = 0, val changed: String? = null,
 )
 @Serializable data class Rating(val count: Int = 0, val avg: Double = 0.0)
@@ -77,7 +77,7 @@ val AppJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; encodeD
     val joined: Int = 0, val earned: Int = 0,
 )
 
-@Serializable data class SuggestStatus(val cost: Int = 0, val freeLeft: Int = 0)
+@Serializable data class SuggestStatus(val cost: Int = 0, val freeLeft: Int = 0, val freePerDay: Int = 0)
 @Serializable data class SuggestOption(val tone: String = "", val text: String = "")
 @Serializable data class Suggestions(val options: List<SuggestOption> = emptyList(), val wallet: Wallet? = null, val status: SuggestStatus = SuggestStatus())
 @Serializable data class Memory(val story: String = "", val facts: String = "", val player: String = "")
@@ -88,6 +88,23 @@ val AppJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; encodeD
 )
 @Serializable data class Personas(val personas: List<Persona> = emptyList(), val max: Int = 3)
 
+@Serializable data class Shortcut(val id: String = "", val name: String = "", val text: String = "")
+@Serializable data class Shortcuts(val shortcuts: List<Shortcut> = emptyList(), val examples: List<Shortcut> = emptyList())
+
+/** กระเป๋าตังค์ของบัดดี้ (เรื่องแต่ง ไม่ใช่เงินจริง) */
+@Serializable data class PeekItem(val dir: String = "", val who: String = "", val amount: Int = 0, val memo: String = "", val `when`: String = "")
+@Serializable data class Peek(val id: String = "", val createdAt: Long = 0, val balance: Int = 0, val note: String = "", val items: List<PeekItem> = emptyList())
+@Serializable data class PeekStatus(val cost: Int = 0, val freeLeft: Int = 0)
+@Serializable data class PeekBox(val history: List<Peek> = emptyList(), val cost: Int = 0, val freeLeft: Int = 0)
+@Serializable data class PeekDone(val peek: Peek = Peek(), val status: PeekStatus = PeekStatus(), val wallet: Wallet? = null)
+
+@Serializable data class BondLevel(val id: String = "", val at: Int = 0, val name: String = "", val desc: String = "")
+@Serializable data class BondLevels(val bondLevels: List<BondLevel> = emptyList())
+
+@Serializable data class RankBuddy(val id: String = "", val name: String = "", val emoji: String = "", val creator: String = "", val creatorName: String = "", val chats: Int = 0, val likes: Int = 0)
+@Serializable data class RankCreator(val username: String = "", val name: String = "", val emoji: String = "🙂", val chats: Int = 0, val buddies: Int = 0)
+@Serializable data class Board(val buddies: List<RankBuddy> = emptyList(), val creators: List<RankCreator> = emptyList(), val liked: List<RankBuddy> = emptyList())
+
 @Serializable data class Announcement(
     val id: String = "", val title: String = "", val body: String = "", val style: String = "info",
     val link: String? = null, val linkLabel: String? = null,
@@ -97,12 +114,14 @@ val AppJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; encodeD
 @Serializable data class Account(val username: String = "", val displayName: String = "", val emoji: String = "🙂", val avatarUrl: String? = null, val current: Boolean = false)
 @Serializable data class Accounts(val accounts: List<Account> = emptyList(), val max: Int = 5)
 
-@Serializable data class ProfileStats(val buddies: Int = 0, val chats: Int = 0, val likes: Int = 0, val reviews: Int = 0)
+@Serializable data class ProfileStats(val buddies: Int = 0, val chats: Int = 0, val likes: Int = 0, val reviews: Int = 0, val awards: Int = 0)
 @Serializable data class ProfileBond(val id: String = "", val name: String = "", val emoji: String = "", val bond: Bond = Bond())
 @Serializable data class Profile(
     val username: String = "", val name: String = "", val emoji: String = "🙂", val avatarUrl: String? = null,
     val status: String = "", val bio: String = "", val stats: ProfileStats = ProfileStats(),
     val buddies: List<Buddy> = emptyList(), val bonds: List<ProfileBond>? = null,
+    val coverUrl: String? = null, val color: String = "coral", val banner: String = "plain", val frame: String = "none",
+    val pronouns: String = "", val interests: List<String> = emptyList(), val showBonds: Boolean = false, val joinedAt: Long = 0,
 )
 
 @Serializable data class ImageRef(val image: String = "", val caption: String = "", val url: String? = null)

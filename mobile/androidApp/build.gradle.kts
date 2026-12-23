@@ -10,8 +10,8 @@ android {
         applicationId = "app.buddyai.chat"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 5
+        versionName = "2.3"
     }
     // กุญแจจริงสำหรับ Play อยู่นอก repo ส่งเข้ามาทางตัวแปรแวดล้อม ถ้าไม่มีก็เซ็นด้วยกุญแจทดสอบเพื่อให้ลงเครื่องลองได้
     val keystore = System.getenv("BUDDY_KEYSTORE")

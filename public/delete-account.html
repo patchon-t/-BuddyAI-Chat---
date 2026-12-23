@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ลบบัญชี · Buddy AI</title>
+  <link rel="icon" href="favicon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mali:wght@600;700&family=Anuphan:wght@400;500;600&display=swap">
+  <style>
+    :root { --paper: #12142a; --card: #1f2343; --ink: #eef0ff; --ink-2: #c7cae8; --muted: #8e93ba; --line: #2d3259; --accent: #ff6b4a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink-2); font: 16px/1.75 'Anuphan', sans-serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { font-family: 'Mali', sans-serif; color: var(--ink); font-size: 30px; line-height: 1.3; margin: 18px 0 4px; }
+    h2 { font-family: 'Mali', sans-serif; color: var(--ink); font-size: 19px; margin: 30px 0 6px; }
+    .updated { color: var(--muted); font-size: 13px; margin: 0 0 20px; }
+    a { color: var(--accent); }
+    .back { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; font-weight: 600; }
+    ul { padding-left: 1.2em; }
+    li { margin: 4px 0; }
+    section { border-top: 1px solid var(--line); }
+    [hidden] { display: none !important; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px; margin: 22px 0; }
+    form { display: grid; gap: 12px; margin: 0; }
+    label { display: grid; gap: 6px; font-weight: 600; color: var(--ink); }
+    input[type=text], input[type=password] { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid #6a70a0; border-radius: 12px; padding: 11px 14px; width: 100%; }
+    .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; }
+    .check input { width: 20px; height: 20px; margin: 4px 0 0; flex: none; accent-color: var(--accent); }
+    button, .btn { font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 12px 20px; cursor: pointer; text-align: center; text-decoration: none; background: var(--accent); color: #1c0d08; }
+    button:disabled { opacity: .5; cursor: default; }
+    .btn-line { background: transparent; color: var(--ink); border: 1px solid #6a70a0; }
+    .err { color: #ff9c8a; margin: 0; }
+    :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="/">&larr; กลับไป Buddy AI</a>
+  <h1>ลบบัญชี Buddy AI</h1>
+  <p>ใช้ได้ทั้งบัญชีที่สมัครจากเว็บและจากแอป Android ในแอปทำได้ที่ โปรไฟล์ &gt; การตั้งค่า &gt; ลบบัญชีถาวร</p>
+
+  <div class="card">
+    <p id="loading">กำลังตรวจบัญชี…</p>
+    <div id="offline" hidden>
+      <p>ติดต่อเซิร์ฟเวอร์ไม่ได้ ลองโหลดหน้านี้ใหม่อีกครั้ง</p>
+    </div>
+
+    <form id="login" hidden>
+      <p style="margin:0">เข้าสู่ระบบบัญชีที่ต้องการลบก่อน</p>
+      <label>ชื่อผู้ใช้<input type="text" name="username" autocomplete="username" autocapitalize="none" required></label>
+      <label>รหัสผ่าน<input type="password" name="password" autocomplete="current-password" required></label>
+      <p class="err" role="alert" hidden></p>
+      <button type="submit">เข้าสู่ระบบ</button>
+      <a class="btn btn-line" id="google" href="/api/auth/google" hidden>เข้าสู่ระบบด้วย Google</a>
+    </form>
+
+    <form id="delete" hidden>
+      <p style="margin:0">กำลังจะลบบัญชี <b id="who" style="color:var(--ink)"></b></p>
+      <label id="pw-row">รหัสผ่านของบัญชีนี้<input type="password" name="password" autocomplete="current-password"></label>
+      <label id="name-row"><span>พิมพ์ชื่อผู้ใช้ <span id="name"></span> เพื่อยืนยัน</span><input type="text" name="username" autocomplete="off" autocapitalize="none"></label>
+      <label class="check"><input type="checkbox" name="sure" required><span>เข้าใจแล้วว่าลบแล้วกู้คืนไม่ได้ และเหรียญที่เหลือจะหายไป</span></label>
+      <p class="err" role="alert" hidden></p>
+      <button type="submit">ลบบัญชีถาวร</button>
+    </form>
+
+    <div id="done" tabindex="-1" hidden>
+      <p style="margin:0 0 14px"><b style="color:var(--ink)">ลบบัญชีแล้ว</b> ข้อมูลของคุณถูกลบออกจากเซิร์ฟเวอร์แล้ว ขอบคุณที่เคยอยู่ด้วยกันนะ</p>
+      <a class="btn" href="/" style="display:inline-block">กลับหน้าแรก</a>
+    </div>
+  </div>
+
+  <section>
+    <h2>สิ่งที่จะถูกลบทันที</h2>
+    <ul>
+      <li>ข้อมูลบัญชี โปรไฟล์ และการเชื่อมกับ Google</li>
+      <li>แชททั้งหมด และสิ่งที่บัดดี้จำเกี่ยวกับคุณ</li>
+      <li>บัดดี้ทุกตัวที่คุณสร้าง รวมตัวที่เผยแพร่แล้ว คนอื่นจะคุยกับตัวนั้นต่อไม่ได้</li>
+      <li>รูปที่อัปโหลด รีวิว รายงาน เหรียญ และประวัติเหรียญ</li>
+    </ul>
+  </section>
+  <section>
+    <h2>สิ่งที่ยังเก็บไว้</h2>
+    <p>รายการเติมเหรียญที่จ่ายเงินแล้ว (ยอด เวลา และเลขอ้างอิงการโอน) เก็บเป็นหลักฐานและกันสลิปใช้ซ้ำ โดยตัดชื่อบัญชีและรูปสลิปออก ข้อมูลสำรองของฐานข้อมูลจะหมดอายุเองภายใน 30 วัน อ่านเพิ่มใน<a href="privacy.html">นโยบายความเป็นส่วนตัว</a></p>
+    <p>ถ้าอยากลบแค่บางอย่าง ลบแชทหรือบัดดี้ทีละรายการได้ในแอป โดยไม่ต้องลบบัญชี</p>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const panels = ['loading', 'offline', 'login', 'delete', 'done'];
+  const show = (id) => panels.forEach((p) => { $(p).hidden = p !== id; });
+  let me = null;
+
+  async function api(path, body) {
+    let res;
+    try {
+      res = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+    } catch { throw new Error('ติดต่อเซิร์ฟเวอร์ไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่'); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'เซิร์ฟเวอร์มีปัญหา ลองใหม่อีกครั้ง');
+    return data;
+  }
+
+  function onSubmit(form, job) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = form.querySelector('.err');
+      const btn = form.querySelector('button');
+      err.hidden = true;
+      btn.disabled = true;
+      try { await job(form); } catch (x) { err.textContent = x.message; err.hidden = false; } finally { btn.disabled = false; }
+    });
+  }
+
+  function ready(user) {
+    me = user;
+    if (!me) return show('login');
+    $('who').textContent = $('name').textContent = '@' + me.username;
+    const f = $('delete');
+    $('pw-row').hidden = !me.hasPassword;
+    $('name-row').hidden = me.hasPassword;
+    f.password.required = me.hasPassword;
+    f.username.required = !me.hasPassword;
+    show('delete');
+  }
+
+  onSubmit($('login'), async (f) => {
+    await api('/api/auth/login', { username: f.username.value.trim(), password: f.password.value });
+    f.reset();
+    ready((await api('/api/me')).user);
+  });
+
+  onSubmit($('delete'), async (f) => {
+    await api('/api/me/delete', { username: f.username.value, password: f.password.value });
+    f.reset();
+    // สำเนาแชทและหน้าแรกที่เบราว์เซอร์นี้เก็บไว้
+    try { ['buddyai:boot', 'buddyai:cc:' + me.id].forEach((k) => localStorage.removeItem(k)); } catch {}
+    show('done');
+    $('done').focus();
+  });
+
+  $('google').addEventListener('click', () => { try { sessionStorage.setItem('bai_return', 'delete-account.html'); } catch {} });
+  api('/api/status').then((s) => { $('google').hidden = !s.googleLogin; }).catch(() => {});
+  api('/api/me').then((r) => ready(r.user)).catch(() => show('offline'));
+})();
+</script>
+</body>
+</html>

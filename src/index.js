@@ -26,7 +26,7 @@ import { adjustCoins, coinLog, listWallets } from './admin-coins.js';
 import { peekStatus, peekWallet, suggestReplies, suggestStatus, walletHistory } from './buddy-extras.js';
 import { adminDecide, adminTopups, cancelOrder, createOrder, orderQr, premiumConfigured, submitSlip, testPayOrder, testSlip, topupConfig, topupInfo } from './topup.js';
 import { PERK_DAILY, PERK_THEMES, adminSetPerks, getPerks, hasPremiumModel, setPerkTheme } from './perks.js';
-import { SHORTCUT_EXAMPLES, SHORTCUT_MAX, createBug, createShortcut, deleteBug, deleteShortcut, listBugs, listShortcuts, setBugStatus, updateShortcut } from './extras.js';
+import { SHORTCUT_EXAMPLES, SHORTCUT_MAX, createBug, createShortcut, deleteBug, deleteShortcut, listBugs, listShortcuts, reportMessage, setBugStatus, updateShortcut } from './extras.js';
 import { donateConfig, donateQrSvg } from './donate.js';
 import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
 import { admobConfig, handleSsv } from './admob.js';
@@ -38,6 +38,7 @@ import { PERSONA_LIMITS, PERSONA_MAX, activatePersona, createPersona, deletePers
 import { ANN_LIMITS, createAnnouncement, deleteAnnouncement, listActive, listAll, setAnnouncementActive } from './announce.js';
 import { MAX_PROMPT_LEN, canEditBuddy, isAdmin, listPrompts, loadPrompts, savePrompt } from './prompts-store.js';
 import { finishGoogleLogin, googleEnabled, googleMissing, isPreload, redeemAppLogin, startGoogleLogin } from './google.js';
+import { deleteAccount } from './delete-account.js';
 import { addAccount, cookiesForLogin, deviceUserIds, jsonWithCookies, listAccounts, logoutCookies, removeAccount, switchAccount } from './accounts.js';
 import {
   checkInviteActivity, createGiftCode, creatorPromoWindow, creatorRewardView, creatorStats, deleteGiftCode, inviteInfo, listGiftCodes, payCreatorRewards, recordChatter,
@@ -77,7 +78,7 @@ export default {
       if (version) { try { res.headers.set('X-App-Version', String(version)); } catch { /* คำตอบแบบเปลี่ยนหน้า แก้ header ไม่ได้ */ } }
       return res;
     }
-    if (url.pathname === '/ads.txt') {
+    if (url.pathname === '/ads.txt' || url.pathname === '/app-ads.txt') {
       const txt = adsTxt(env);
       return new Response(txt || 'not found\n', { status: txt ? 200 : 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
     }
@@ -96,7 +97,7 @@ function errorBody(e) {
   };
 }
 
-const CHAT_PATH = /^\/api\/chats\/([a-f0-9]{24})(\/messages|\/regenerate|\/continue|\/gift|\/wallet|\/suggest|\/memory|\/memory\/forget|\/messages\/delete|\/messages\/(\d{1,15}))?$/;
+const CHAT_PATH = /^\/api\/chats\/([a-f0-9]{24})(\/messages|\/regenerate|\/continue|\/gift|\/wallet|\/suggest|\/memory|\/memory\/forget|\/report|\/messages\/delete|\/messages\/(\d{1,15}))?$/;
 
 async function handleApi(request, env, url, ctx) {
   const path = url.pathname;
@@ -337,6 +338,12 @@ async function handleApi(request, env, url, ctx) {
     }
   }
 
+  // ลบบัญชีถาวร · ถ้ามีบัญชีอื่นในเครื่องจะสลับไปบัญชีนั้นให้
+  if (path === '/api/me/delete' && method === 'POST') {
+    await deleteAccount(db, env, user, await readJson(request), request, bg);
+    const { next, cookies } = await logoutCookies(db, request, false);
+    return jsonWithCookies({ ok: true, user: next ? await userView(db, next) : null }, cookies);
+  }
   if (path === '/api/me/password' && method === 'POST') {
     const body = await readJson(request);
     await changePassword(db, user.id, body.oldPassword, body.newPassword);
@@ -811,6 +818,8 @@ async function handleApi(request, env, url, ctx) {
     const action = msgId ? '/message' : rawAction;
     const chat = chatRow?.user_id === user.id ? chatRow : null;
     if (!chat) throw httpError(404, 'ไม่พบแชทนี้');
+    // รายงานข้อความของ AI: ทำได้แม้บัดดี้ถูกซ่อนไปแล้ว
+    if (action === '/report' && method === 'POST') return json(await reportMessage(db, user, chat, await readJson(request)), 201);
     const buddy = await chatBuddy(db, env, user, chat.buddy_id, chatBuddyData);
     if (!buddy && method !== 'DELETE') throw httpError(404, 'บัดดี้ตัวนี้ถูกลบหรือถูกซ่อนไปแล้ว');
     // หน้าเว็บขอแบบสตรีม: ส่งคำตอบทีละส่วน · หน้าเว็บรุ่นเก่าที่ยังเปิดค้างอยู่ได้ JSON ก้อนเดียวเหมือนเดิม

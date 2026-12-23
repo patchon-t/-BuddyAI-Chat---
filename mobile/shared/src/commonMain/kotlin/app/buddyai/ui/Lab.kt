@@ -1,5 +1,11 @@
 package app.buddyai.ui
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,18 +59,25 @@ import kotlinx.serialization.json.jsonObject
 fun LabScreen() {
     val app = app
     Column(Modifier.fillMaxSize()) {
-        TopBar("ปั้นบัดดี้")
+        TopBar("Buddy Lab")
         if (app.me == null) return@Column Empty("flask", "ปั้นบัดดี้ของคุณเอง", "ใส่รูป นิสัย และเรื่องราว แล้วคุยคนเดียวหรือเผยแพร่ให้ทุกคนมาคุยด้วย") { PrimaryBtn("เข้าสู่ระบบ") { app.askLogin() } }
         val mine = app.buddies.filter { it.mine }
         LazyVerticalGrid(
-            GridCells.Adaptive(if (size.compact) 150.dp else 176.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = size.edge, end = size.edge, bottom = 24.dp),
+            GridCells.Adaptive(if (size.compact) 150.dp else 176.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = size.edge, end = size.edge, bottom = 24.dp + LocalDock.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("ใส่รูป นิสัย และเรื่องราว แล้วคุยคนเดียวหรือเผยแพร่ให้ทุกคนมาคุยด้วย", color = palette.ink2)
-                    PrimaryBtn("ปั้นบัดดี้ใหม่", icon = "plus") { app.push(Screen.Editor(null)) }
-                    if (mine.isNotEmpty()) Heading("บัดดี้ของฉัน ${mine.size} ตัว", Modifier.padding(top = 6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth().shadow(14.dp, MaterialTheme.shapes.large, ambientColor = palette.accent, spotColor = palette.accent).background(palette.accent, MaterialTheme.shapes.large).padding(18.dp), Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text("ปั้นบัดดี้ของคุณเอง ใส่รูป นิสัย เรื่องราว แล้วเผยแพร่ให้ทุกคนมาคุยด้วย", style = MaterialTheme.typography.titleMedium.mali().copy(fontSize = 17.sp, lineHeight = 28.sp), color = palette.onAccent)
+                        Row(
+                            Modifier.widthIn(max = 420.dp).fillMaxWidth().tap(CircleShape) { app.push(Screen.Editor(null)) }.background(palette.card).heightIn(min = 46.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+                        ) { Ico("plus", tint = palette.accent, size = 18.dp); Text("ปั้นบัดดี้ใหม่", style = MaterialTheme.typography.labelLarge, color = palette.accent) }
+                    }
+                    Section("บัดดี้ของฉัน")
+                    if (mine.isEmpty()) Hint("ยังไม่มีบัดดี้ที่คุณปั้น กด “ปั้นบัดดี้ใหม่” ได้เลย", Modifier.fillMaxWidth().padding(vertical = 40.dp), TextAlign.Center)
                 }
             }
             items(mine, key = { it.id }) { b -> BuddyCard(b) { app.push(if (b.status == "draft") Screen.Editor(b.id) else Screen.Buddy(b.id)) } }

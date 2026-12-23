@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,6 +53,10 @@ class AppState(val platform: Platform, val api: Api, val scope: CoroutineScope) 
     var chats by mutableStateOf<List<Chat>>(emptyList()); private set
     var news by mutableStateOf<List<Announcement>>(emptyList()); private set
     val levels = mutableStateMapOf<String, Int>()
+    /** รู้แล้วว่าแต่ละบัดดี้ตั้งระดับไว้เท่าไหร่: ก่อนหน้านี้ยังไม่ถามระดับซ้ำ */
+    var levelsLoaded by mutableStateOf(false); private set
+    var personas by mutableStateOf<Personas?>(null); private set
+    var shortcuts by mutableStateOf(Shortcuts()); private set
     var loading by mutableStateOf(false); private set
     var loadError by mutableStateOf<String?>(null); private set
     var profile by mutableStateOf<Profile?>(null); private set
@@ -127,8 +132,21 @@ class AppState(val platform: Platform, val api: Api, val scope: CoroutineScope) 
         val res = AppJson.parseToJsonElement(api.text("GET", "/api/buddy-levels")).jsonObject["levels"]?.jsonObject.orEmpty()
         levels.clear()
         res.forEach { (k, v) -> v.jsonPrimitive.contentOrNull?.toIntOrNull()?.let { levels[k] = it } }
+        levelsLoaded = true
+        loadExtras()
         loadProfile()
     }
+
+    /** ตัวตนและคำสั่งลัด ใช้ที่แถบปุ่มในห้องแชท โหลดไม่ได้ก็ยังคุยได้ */
+    private suspend fun loadExtras() = coroutineScope {
+        val p = async { runCatching { api.get<Personas>("/api/personas") }.getOrNull() }
+        val s = async { runCatching { api.get<Shortcuts>("/api/shortcuts") }.getOrNull() }
+        p.await()?.let { personas = it }
+        s.await()?.let { shortcuts = it }
+    }
+    /** คำตอบหลังแก้ตัวตนไม่มีจำนวนสูงสุดมาด้วย ใช้ค่าเดิม */
+    fun showPersonas(p: Personas) { personas = p.copy(max = personas?.max ?: 3) }
+    suspend fun loadShortcuts() { shortcuts = api.get("/api/shortcuts") }
 
     suspend fun loadChats() {
         val res = api.get<Chats>("/api/chats")
@@ -159,7 +177,7 @@ class AppState(val platform: Platform, val api: Api, val scope: CoroutineScope) 
     /** เปลี่ยนบัญชีหรือออกจากระบบ: ลบข้อมูลของคนเดิมออกจากเครื่อง */
     private fun forgetCache() {
         storage.keys().filter { it.startsWith(CACHE) }.forEach(storage::remove)
-        chats = emptyList(); levels.clear(); profile = null; room?.close(); room = null
+        chats = emptyList(); levels.clear(); levelsLoaded = false; personas = null; shortcuts = Shortcuts(); profile = null; room?.close(); room = null
         stack.removeAll { it is Screen.Room || it is Screen.Editor || it is Screen.CoinLog }
     }
 
@@ -217,10 +235,16 @@ class AppState(val platform: Platform, val api: Api, val scope: CoroutineScope) 
     }
 
     fun deleteChat(id: String) = run {
+        val buddyId = chats.find { it.id == id }?.buddyId
         api.text("DELETE", "/api/chats/$id")
         dropCache("chat_$id")
         chats = chats.filter { it.id != id }
-        if (room?.id == id) { stack.removeAll { it is Screen.Room }; closeRoom() }
+        // ลบแชทที่กำลังเปิดอยู่: ไปแชทถัดไปกับบัดดี้ตัวเดิม ไม่มีแล้วค่อยออกจากห้อง
+        if (room?.id == id) {
+            sheet = null
+            val next = chats.find { it.buddyId == buddyId }
+            if (next != null) openRoom(next.id) else { stack.removeAll { it is Screen.Room }; closeRoom() }
+        } else if (chats.none { it.buddyId == buddyId }) sheet = null
         say("ลบแชทแล้ว")
     }
 
@@ -232,12 +256,24 @@ class AppState(val platform: Platform, val api: Api, val scope: CoroutineScope) 
     fun levelOf(buddyId: String) = (levels[buddyId] ?: me?.level ?: 1).coerceIn(1, 4)
     fun fill(text: String, char: String) = fillVars(text, me?.displayName?.ifEmpty { null } ?: "คุณ", char)
 
-    fun setLevel(buddyId: String?, level: Int) = run {
-        if (buddyId == null) {
+    /** level = null คือกลับไปใช้ค่าเริ่มต้นของบัญชี (เฉพาะเมื่อตั้งให้บัดดี้) */
+    fun setLevel(buddyId: String?, level: Int?) = run {
+        if (buddyId != null && level == null) {
+            api.text("PUT", "/api/buddies/$buddyId/level", obj("level" to null)); levels.remove(buddyId)
+        } else if (level == null) return@run
+        else if (buddyId == null) {
             api.text("PATCH", "/api/me", obj("level" to level)); me = me?.copy(level = level)
         } else {
             api.text("PUT", "/api/buddies/$buddyId/level", obj("level" to level)); levels[buddyId] = level
         }
+    }
+
+    /** เข้าห้องของบัดดี้ที่ยังไม่เคยเลือกระดับ: ถามก่อนหนึ่งครั้ง */
+    fun askLevelOnce(buddyId: String): Boolean {
+        val asked = storage.read(ASKED)?.split(',').orEmpty()
+        if (!levelsLoaded || buddyId in levels || buddyId in asked) return false
+        storage.write(ASKED, (asked.takeLast(299) + buddyId).joinToString(","))
+        return true
     }
 
     private fun hiddenNews() = storage.read(NEWS)?.split(',').orEmpty()
@@ -291,6 +327,11 @@ class AppState(val platform: Platform, val api: Api, val scope: CoroutineScope) 
         if (me != null) loadMine()
     }
     fun signOut() = run { api.text("POST", "/api/auth/logout", obj()); accountChanged(); say("ออกจากระบบแล้ว") }
+    /** ลบบัญชีถาวร: ยืนยันด้วยรหัสผ่าน หรือชื่อผู้ใช้ถ้าบัญชี Google ยังไม่ได้ตั้งรหัส */
+    fun deleteAccount(proof: String, onError: (String) -> Unit) = run(onError = { onError(it.message.orEmpty()) }) {
+        api.text("POST", "/api/me/delete", obj((if (me?.hasPassword == true) "password" else "username") to proof))
+        accountChanged(); say("ลบบัญชีแล้ว")
+    }
     fun switchTo(username: String) = run { api.text("POST", "/api/accounts/switch", obj("username" to username)); accountChanged() }
     fun addAccount() = run { api.text("POST", "/api/accounts/add", obj()); accountChanged(); askLogin() }
     fun changePassword(old: String, new: String, onDone: () -> Unit) = run {
@@ -357,6 +398,7 @@ class AppState(val platform: Platform, val api: Api, val scope: CoroutineScope) 
 
     companion object {
         private const val GATE = "gate"
+        private const val ASKED = "level_asked"
         private const val NEWS = "news_hidden"
         private const val VERIFIER = "login_verifier"
         const val CACHE = "cache_"

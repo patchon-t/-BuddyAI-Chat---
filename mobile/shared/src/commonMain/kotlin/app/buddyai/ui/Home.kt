@@ -1,5 +1,15 @@
 package app.buddyai.ui
 
+import app.buddyai.Tab
+import app.buddyai.Board
+import app.buddyai.Badge
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,10 +21,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,10 +35,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -44,13 +57,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.buddyai.AppState
 import app.buddyai.Buddy
@@ -61,11 +80,11 @@ import app.buddyai.grouped
 import app.buddyai.obj
 import app.buddyai.res.Res
 import app.buddyai.res.logo
-import coil3.compose.AsyncImage
-import org.jetbrains.compose.resources.painterResource
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.painterResource
 
-private val SORTS = listOf("all" to "ทั้งหมด", "hot" to "ยอดนิยม", "new" to "มาใหม่", "bond" to "สนิทที่สุด", "liked" to "ถูกใจ")
+private val SORTS = listOf("all" to "ทั้งหมด", "hot" to "ยอดนิยม", "new" to "มาใหม่", "bond" to "สนิทที่สุด", "award" to "ได้รางวัล", "liked" to "ถูกใจ")
 
 private fun pick(list: List<Buddy>, sort: String, query: String): List<Buddy> {
     val q = query.trim().removePrefix("#").lowercase()
@@ -74,7 +93,8 @@ private fun pick(list: List<Buddy>, sort: String, query: String): List<Buddy> {
     }
     return when (sort) {
         "hot" -> found.sortedByDescending { it.chats }
-        "new" -> found.sortedByDescending { it.updatedAt }
+        "new" -> found.filter { it.userMade }.sortedByDescending { it.updatedAt }
+        "award" -> found.filter { it.badge != null }.sortedByDescending { it.chats }
         "bond" -> found.filter { (it.bond?.points ?: 0) > 0 }.sortedByDescending { it.bond?.points ?: 0 }
         "liked" -> found.filter { it.likes > 0 }.sortedByDescending { it.likes }
         else -> found
@@ -87,36 +107,55 @@ fun HomeScreen() {
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf("all") }
     val shown = remember(app.buddies, sort, query) { pick(app.buddies.filter { it.status != "draft" }, sort, query) }
+    // การ์ดทยอยขึ้นเฉพาะครั้งแรก กลับมาหน้านี้อีกจะไม่เล่นซ้ำ
+    var entered by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(shown.isNotEmpty()) { if (shown.isNotEmpty()) { delay(800); entered = true } }
     PullToRefreshBox(app.loading && app.buddies.isNotEmpty(), app::refresh, Modifier.fillMaxSize()) {
         val gap = if (size.compact) 12.dp else 16.dp
         LazyVerticalGrid(
             GridCells.Adaptive(if (size.width < 360.dp) 132.dp else if (size.compact) 152.dp else 176.dp), Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = size.edge, end = size.edge, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap),
+            contentPadding = PaddingValues(start = size.edge, end = size.edge, bottom = 24.dp + LocalDock.current), horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "top") {
-                Column(Modifier.padding(top = 10.dp), Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(painterResource(Res.drawable.logo), null, Modifier.size(if (size.tight) 32.dp else 40.dp))
-                        Text("Buddy AI", Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.padding(top = if (size.tight) 8.dp else 14.dp), Arrangement.spacedBy(14.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Image(painterResource(Res.drawable.logo), null, Modifier.size(if (size.tight) 34.dp else 44.dp).clip(RoundedCornerShape(11.dp)))
+                        Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                            Text(buildAnnotatedString { append("Buddy "); withStyle(SpanStyle(color = Color(0xFFFF6B4A))) { append("AI") } }, style = if (size.tight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (!size.compact && !size.tight) Text("เพื่อนคู่หูคู่ใจทุกเวลา", style = MaterialTheme.typography.labelSmall, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         val me = app.me
                         if (me == null) GhostBtn("เข้าสู่ระบบ") { app.askLogin() }
-                        else CoinChip(me.wallet?.coins ?: 0, me.wallet?.checkedIn == false) { app.sheet = { CoinSheet() } }
+                        else {
+                            CoinChip(me.wallet?.coins ?: 0, me.wallet?.checkedIn == false) { app.sheet = { CoinSheet() } }
+                            if (size.width >= 360.dp) Text(
+                                "@${me.username}", Modifier.widthIn(max = 124.dp).tap(CircleShape, label = "เปิดโปรไฟล์", to = .94f) { app.go(Tab.Profile) }.background(palette.card).border(1.dp, palette.line, CircleShape).padding(horizontal = 13.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    SearchBox(query, { query = it }, "ค้นหาชื่อ อาชีพ หรือแท็ก")
                     app.news.forEach { NewsCard(it.id, it.title, it.body, it.link, it.linkLabel) }
-                    if (app.server.demo) Hint("โหมดเดโม: เซิร์ฟเวอร์ยังไม่ได้เชื่อม AI บัดดี้จะตอบได้แค่ข้อความตัวอย่าง")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(SORTS.filter { it.first != "bond" || app.me != null }) { (id, name) -> Chip(name, sort == id) { sort = id } }
+                    if (app.server.demo) Text(
+                        "โหมดเดโม: แอดมินยังไม่ได้ตั้ง API key บัดดี้จะตอบได้แค่ข้อความตัวอย่าง",
+                        Modifier.fillMaxWidth().background(palette.ochre.copy(alpha = .12f).compositeOver(palette.card), RoundedCornerShape(14.dp)).border(1.dp, palette.ochre.copy(alpha = .45f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodySmall, color = palette.ink2,
+                    )
+                    SearchBox(query, { query = it }, "ค้นหาบัดดี้ หรือชื่อผู้ใช้…")
+                    FlowRow(Modifier.padding(top = 6.dp), Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) { Section("ลานบัดดี้"); Hint("เลือกคนที่อยากคุยด้วยวันนี้") }
+                    LazyRow(Modifier.bleed(size.edge), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = size.edge)) {
+                        items(SORTS.filter { it.first != "bond" || app.me != null }) { (id, name) -> Chip(name, sort == id, solid = true) { sort = id } }
+                        item { Chip("อันดับประจำสัปดาห์", icon = "trophy") { app.sheet = { BoardSheet() } } }
                     }
                 }
             }
-            items(shown, key = { it.id }) { BuddyCard(it) { app.push(Screen.Buddy(it.id)) } }
+            itemsIndexed(shown, key = { _, b -> b.id }) { i, b -> BuddyCard(b, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).rise(i, !entered)) { app.push(Screen.Buddy(b.id)) } }
             if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
                 val error = app.loadError
                 when {
                     app.buddies.isEmpty() && error != null -> Empty("globe", "โหลดบัดดี้ไม่ได้", error) { PrimaryBtn("ลองใหม่", icon = "refresh") { app.refresh() } }
-                    app.buddies.isEmpty() && app.loading -> Box(Modifier.fillMaxWidth().heightIn(min = 200.dp)) { Spinner() }
+                    app.buddies.isEmpty() && app.loading -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { repeat(2) { Skeleton(Modifier.weight(1f).aspectRatio(.62f), MaterialTheme.shapes.large) } }
                     query.isNotBlank() -> Empty("search", "ไม่พบบัดดี้ที่ค้นหา", "ลองคำที่สั้นลง หรือค้นด้วยแท็ก")
+                    sort == "award" -> Empty("trophy", "ยังไม่มีบัดดี้ที่ได้รางวัล", "บัดดี้ที่มีคนคุยเยอะจะมาอยู่ตรงนี้")
                     sort == "bond" -> Empty("heart", "ยังไม่สนิทกับบัดดี้ตัวไหน", "ลองทักไปคุยดูสิ")
                     else -> Empty("home", "ยังไม่มีบัดดี้ในหมวดนี้", "เลือกหมวดอื่น หรือปั้นบัดดี้ตัวแรกของคุณ")
                 }
@@ -130,24 +169,66 @@ fun SearchBox(value: String, onChange: (String) -> Unit, hint: String) = Outline
     value, onChange, Modifier.fillMaxWidth(), placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = CircleShape,
     leadingIcon = { Ico("search", tint = palette.muted, size = 20.dp) },
     trailingIcon = if (value.isEmpty()) null else { { IconBtn("close", "ล้างคำค้นหา") { onChange("") } } },
-    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = palette.field, focusedContainerColor = palette.field, unfocusedBorderColor = palette.line),
+    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = palette.card, focusedContainerColor = palette.card, unfocusedBorderColor = palette.line),
 )
 
+/** ให้แถวเลื่อนได้จนสุดขอบจอ */
+private fun Modifier.bleed(edge: Dp) = layout { m, c ->
+    val e = edge.roundToPx()
+    val p = m.measure(c.copy(minWidth = c.maxWidth + e * 2, maxWidth = c.maxWidth + e * 2))
+    layout(c.maxWidth, p.height) { p.place(-e, 0) }
+}
+
 @Composable
-fun CoinChip(coins: Int, dot: Boolean, onClick: () -> Unit) = Row(
-    Modifier.heightIn(min = 44.dp).clip(CircleShape).background(palette.card).clickable(onClick = onClick).padding(horizontal = 14.dp)
-        .semantics { contentDescription = "เหรียญ $coins${if (dot) " วันนี้ยังไม่ได้เช็กอิน" else ""}" },
-    Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
+private fun BoardSheet() {
+    val app = app
+    var board by remember { mutableStateOf<Board?>(null) }
+    LaunchedEffect(Unit) { app.run(onError = { app.sheet = null; app.say(it.message.orEmpty()) }) { board = app.api.get<Board>("/api/leaderboard") } }
+    SheetTitle("อันดับประจำสัปดาห์")
+    Hint("นับจากแชทที่ได้คะแนนในสัปดาห์นี้ รีเซ็ตทุกวันจันทร์")
+    val r = board ?: return SkeletonRows(4)
+    fun open(id: String) { if (app.buddy(id) != null) app.push(Screen.Buddy(id)) else app.say("บัดดี้ตัวนี้เปิดดูไม่ได้") }
+    Label("flame", "บัดดี้มาแรง")
+    if (r.buddies.isEmpty()) Hint("สัปดาห์นี้ยังไม่มีแชท ไปทักบัดดี้กันเลย")
+    r.buddies.forEachIndexed { i, b -> Rank(i, "${b.emoji} ${b.name}", b.creatorName.ifBlank { "@${b.creator}" }, "${b.chats.grouped()} แชท") { open(b.id) } }
+    Label("flask", "นักปั้นยอดนิยม")
+    if (r.creators.isEmpty()) Hint("ยังไม่มีนักปั้นติดอันดับ ปั้นบัดดี้แล้วเผยแพร่ที่ Buddy Lab")
+    r.creators.forEachIndexed { i, c -> Rank(i, "${c.emoji} ${c.name.ifBlank { "@${c.username}" }}", "${c.buddies} บัดดี้", "${c.chats.grouped()} แชท") }
+    Label("heart", "ถูกใจมากที่สุด (ตลอดกาล)")
+    if (r.liked.isEmpty()) Hint("ยังไม่มีใครกดถูกใจ")
+    r.liked.forEachIndexed { i, b -> Rank(i, "${b.emoji} ${b.name}", null, "${b.likes.grouped()} ถูกใจ") { open(b.id) } }
+}
+
+@Composable
+private fun Rank(i: Int, name: String, sub: String?, value: String, onClick: (() -> Unit)? = null) = Row(
+    Modifier.fillMaxWidth().tap(RoundedCornerShape(16.dp), onClick != null) { onClick?.invoke() }.background(palette.field).border(1.dp, palette.line, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
 ) {
-    Ico("coin", tint = palette.ochre, size = 20.dp)
-    Text(coins.grouped(), style = MaterialTheme.typography.labelLarge)
-    if (dot) Box(Modifier.size(8.dp).background(palette.accent, CircleShape))
+    Box(Modifier.size(28.dp).background(if (i < 3) palette.accent else Color.Transparent, CircleShape), Alignment.Center) { Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = if (i < 3) palette.onAccent else palette.muted) }
+    Column(Modifier.weight(1f)) { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis); if (sub != null) Hint(sub) }
+    Text(value, style = MaterialTheme.typography.labelSmall, color = palette.muted)
+}
+
+@Composable
+fun CoinChip(coins: Int, dot: Boolean, onClick: () -> Unit) {
+    val shown by animateIntAsState(coins, tween(800))
+    Box {
+        Row(
+            Modifier.bump(coins).tap(CircleShape, to = .94f, onClick = onClick).background(palette.card).border(1.dp, palette.line, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp)
+                .semantics { contentDescription = "เหรียญ $coins${if (dot) " วันนี้ยังไม่ได้เช็กอิน" else ""}" },
+            Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
+        ) {
+            Ico("coin", tint = palette.ochre, size = 17.dp)
+            Text(shown.grouped(), style = MaterialTheme.typography.labelMedium)
+        }
+        if (dot) Box(Modifier.align(Alignment.TopEnd).size(12.dp).background(palette.paper, CircleShape).padding(2.dp).background(palette.accent, CircleShape))
+    }
 }
 
 @Composable
 private fun NewsCard(id: String, title: String, body: String, link: String?, linkLabel: String?) {
     val app = app
-    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(palette.card).padding(start = 14.dp, top = 4.dp, bottom = 12.dp)) {
+    Row(Modifier.rise().fillMaxWidth().clip(MaterialTheme.shapes.medium).background(palette.accent.copy(alpha = .14f)).border(1.dp, palette.accent.copy(alpha = .35f), MaterialTheme.shapes.medium).padding(start = 14.dp, top = 4.dp, bottom = 12.dp)) {
         Column(Modifier.weight(1f).padding(top = 8.dp), Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodySmall, color = palette.ink2)
@@ -158,33 +239,49 @@ private fun NewsCard(id: String, title: String, body: String, link: String?, lin
 }
 
 @Composable
-fun BuddyCard(b: Buddy, onClick: () -> Unit) = Column(
-    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(palette.paper2).border(1.dp, palette.line, MaterialTheme.shapes.large).clickable(onClick = onClick),
+fun BuddyCard(b: Buddy, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(
+    modifier.fillMaxWidth().tap(MaterialTheme.shapes.large, onClick = onClick).background(palette.card).border(1.dp, palette.line, MaterialTheme.shapes.large).padding(7.dp),
 ) {
-    Box(Modifier.fillMaxWidth().aspectRatio(.92f)) {
-        BuddyArt(b, Modifier.fillMaxSize(), RectangleShape, 52)
+    Box(Modifier.fillMaxWidth().aspectRatio(.75f)) {
+        BuddyArt(b, Modifier.fly(b.id).fillMaxSize(), RoundedCornerShape(16.dp), 52)
         val badge = when {
             b.status == "draft" || b.hasDraft -> "แบบร่าง"
             b.visibility == "private" -> "ส่วนตัว"
-            b.badge != null -> "${b.badge.emoji} ${b.badge.name}"
             else -> null
         }
-        if (badge != null) Text(
-            badge, Modifier.padding(8.dp).clip(CircleShape).background(Color.Black.copy(alpha = .62f)).padding(horizontal = 9.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        Row(Modifier.fillMaxWidth().padding(7.dp), Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.weight(1f)) { if (badge != null) OnArt(badge) }
+            if (b.age != null) OnArt("${b.age} ปี")
+        }
+        if (b.badge != null) Row(Modifier.align(Alignment.BottomStart).padding(6.dp).background(palette.card, CircleShape).padding(horizontal = 9.dp, vertical = 2.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            Ico(badgeIcon(b.badge), size = 12.dp, tint = palette.ochre); Text(b.badge.name, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = palette.ochre, maxLines = 1)
+        }
     }
-    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(1.dp)) {
-        Text(b.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(listOfNotNull(b.age?.let { "$it ปี" }, b.job.ifBlank { null }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (b.tagline.isNotBlank()) Text(app.fill(b.tagline, b.name), style = MaterialTheme.typography.bodySmall, color = palette.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 9.dp, bottom = 4.dp), Arrangement.spacedBy(2.dp)) {
+        Text(b.name, style = MaterialTheme.typography.titleMedium.mali().copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (b.job.isNotBlank()) Text(b.job, style = MaterialTheme.typography.labelSmall, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // จองสองบรรทัดเสมอ การ์ดในแถวเดียวกันจึงสูงเท่ากัน
+        Text(app.fill(b.tagline, b.name), style = MaterialTheme.typography.bodySmall, color = palette.ink2, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.padding(top = 5.dp, bottom = 3.dp).fillMaxWidth().height(1.dp).background(palette.line))
+        Row(Modifier.heightIn(min = 20.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Stat("chat", compact(b.chats))
-            Stat("heart", compact(b.likes), if (b.liked) palette.accent else palette.muted)
-            b.bond?.takeIf { it.points != 0 }?.let { Text("${it.emoji} ${it.points}", style = MaterialTheme.typography.labelSmall, color = palette.muted, maxLines = 1) }
+            if (b.likes > 0) Stat("heart", compact(b.likes), if (b.liked) palette.accent else palette.muted)
+            b.rating?.takeIf { it.count > 0 }?.let { Stat("star", oneDecimal(it.avg)) }
+            Spacer(Modifier.weight(1f))
+            b.bond?.takeIf { it.points != 0 }?.let { Meter(it.points) }
         }
     }
 }
+
+private fun badgeIcon(b: Badge) = when (b.id) { "verified" -> "seal"; "exclusive" -> "crown"; else -> "star" }
+private fun oneDecimal(v: Double) = "${(v * 10).roundToInt() / 10.0}"
+
+/** ป้ายเล็กบนรูป */
+@Composable
+private fun OnArt(text: String) = Text(
+    text, Modifier.clip(CircleShape).background(Color(0xFF0B0D1E).copy(alpha = .66f)).padding(horizontal = 9.dp, vertical = 3.dp),
+    style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+)
 
 @Composable
 fun Stat(icon: String, text: String, tint: Color = palette.muted) = Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -205,40 +302,64 @@ fun BuddyScreen(id: String) {
     var reviews by remember(id) { mutableStateOf<Reviews?>(null) }
     LaunchedEffect(id, app.me?.id) { app.run(onError = {}) { reviews = app.api.get<Reviews>("/api/buddies/$id/reviews") } }
     val wide = size.width >= 700.dp
-    Column(Modifier.fillMaxSize()) {
+    if (wide) Column(Modifier.fillMaxSize()) {
         TopBar(b.name, back = true) {
             IconBtn("link", "แชร์บัดดี้") { app.shareBuddy(b) }
             if (b.mine) IconBtn("pen", "แก้ไขบัดดี้") { app.push(Screen.Editor(b.id)) }
             else if (b.userMade) IconBtn("flag", "รายงานบัดดี้") { app.needLogin { app.sheet = { ReportSheet("รายงาน ${b.name}", "/api/buddies/${b.id}/report") } } }
         }
-        if (wide) Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.Center) {
+        Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.Center) {
             Column(Modifier.widthIn(max = 340.dp).weight(.42f, false).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = size.edge, end = 8.dp, bottom = 20.dp), Arrangement.spacedBy(14.dp)) {
-                BuddyArt(b, Modifier.fillMaxWidth().aspectRatio(if (size.tight) 1.3f else .85f), MaterialTheme.shapes.extraLarge, 84)
+                BuddyArt(b, Modifier.fly(b.id).fillMaxWidth().aspectRatio(if (size.tight) 1.3f else .85f), MaterialTheme.shapes.extraLarge, 84)
                 StartButtons(b)
             }
             Column(Modifier.widthIn(max = 620.dp).weight(.58f, false).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 14.dp, end = size.edge, bottom = 28.dp), Arrangement.spacedBy(16.dp)) {
                 BuddyInfo(b, reviews) { reviews = it }
             }
-        } else {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = size.edge).padding(bottom = 20.dp), Arrangement.spacedBy(16.dp)) {
-                BuddyArt(b, Modifier.fillMaxWidth().aspectRatio(1.1f), MaterialTheme.shapes.extraLarge, 84)
-                BuddyInfo(b, reviews) { reviews = it }
+        }
+    } else Box(Modifier.fillMaxSize()) {
+        val scroll = rememberScrollState()
+        val tall = minOf(size.width * 4 / 3, size.height * .62f)
+        Column(Modifier.fillMaxSize().background(palette.card)) {
+            Column(Modifier.weight(1f).verticalScroll(scroll)) {
+                Box(Modifier.fillMaxWidth().height(tall).clipToBounds()) {
+                    // รูปเลื่อนช้ากว่าเนื้อหา ดูมีมิติ
+                    BuddyArt(b, Modifier.fly(b.id).fillMaxSize().graphicsLayer { translationY = scroll.value * .4f; val s = 1 + scroll.value / 4000f; scaleX = s; scaleY = s }, RectangleShape, 96)
+                    Box(Modifier.overFlight().fillMaxSize().background(Brush.verticalGradient(0f to Color(0xFF05060F).copy(alpha = .35f), .22f to Color.Transparent)))
+                }
+                Column(Modifier.background(palette.card).rise(1).padding(horizontal = size.edge + 4.dp).padding(top = 16.dp, bottom = 24.dp), Arrangement.spacedBy(16.dp)) { BuddyInfo(b, reviews) { reviews = it } }
             }
-            Box(Modifier.fillMaxWidth().background(palette.paper2).padding(horizontal = size.edge, vertical = 10.dp)) { StartButtons(b) }
+            Line()
+            Box(Modifier.fillMaxWidth().background(palette.card).padding(horizontal = size.edge + 4.dp, vertical = 12.dp)) { StartButtons(b) }
+        }
+        Row(Modifier.overFlight().fillMaxWidth().padding(10.dp), Arrangement.spacedBy(8.dp)) {
+            RoundBtn("back", "ย้อนกลับ") { app.back() }
+            Spacer(Modifier.weight(1f))
+            RoundBtn("link", "แชร์บัดดี้") { app.shareBuddy(b) }
+            if (b.mine) RoundBtn("pen", "แก้ไขบัดดี้") { app.push(Screen.Editor(b.id)) }
+            else if (b.userMade) RoundBtn("flag", "รายงานบัดดี้") { app.needLogin { app.sheet = { ReportSheet("รายงาน ${b.name}", "/api/buddies/${b.id}/report") } } }
         }
     }
 }
+
+/** ปุ่มกลมลอยบนรูป */
+@Composable
+private fun RoundBtn(icon: String, label: String, onClick: () -> Unit) = Box(
+    Modifier.tap(CircleShape, to = .88f, onClick = onClick).size(46.dp).background(Color(0xFF0B0D1E).copy(alpha = .6f)).semantics { contentDescription = label }, Alignment.Center,
+) { Ico(icon, tint = Color.White, size = 22.dp) }
 
 @Composable
 private fun StartButtons(b: Buddy) {
     val app = app
     val last = app.chats.firstOrNull { it.buddyId == b.id }
     if (b.status == "draft") return PrimaryBtn("ปั้นต่อให้เสร็จ", Modifier.fillMaxWidth(), "pen") { app.push(Screen.Editor(b.id)) }
+    // เปิดหน้านี้จากในห้องแชทของบัดดี้ตัวเดียวกัน: แค่กลับไป ข้อความที่พิมพ์ค้างไว้ยังอยู่
+    val inRoom = app.room?.buddy?.id == b.id && app.stack.any { it is Screen.Room }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (last != null) {
-            GhostBtn("เริ่มใหม่", Modifier.weight(1f)) { app.startChat(b.id) }
-            PrimaryBtn("คุยต่อ", Modifier.weight(1.4f), "chat") { app.openRoom(last.id) }
-        } else PrimaryBtn("ทัก ${b.name}", Modifier.fillMaxWidth(), "chat") { app.startChat(b.id) }
+        if (last != null || inRoom) {
+            PrimaryBtn(if (inRoom) "กลับไปที่แชท" else "คุยต่อ", Modifier.weight(1f)) { if (inRoom) app.back() else app.openRoom(last!!.id) }
+            GhostBtn("เริ่มแชทใหม่", Modifier.weight(1f)) { app.startChat(b.id) }
+        } else PrimaryBtn("ทักบัดดี้ (เริ่มแชท)", Modifier.fillMaxWidth()) { app.startChat(b.id) }
     }
 }
 
@@ -247,31 +368,39 @@ private fun StartButtons(b: Buddy) {
 private fun BuddyInfo(b: Buddy, reviews: Reviews?, onReviews: (Reviews) -> Unit) {
     val app = app
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(b.name, style = MaterialTheme.typography.headlineSmall)
-        Text(listOfNotNull(b.age?.let { "$it ปี" }, b.gender.ifBlank { null }, b.job.ifBlank { null }).joinToString(" · "), color = palette.muted)
-        if (b.tagline.isNotBlank()) Text(app.fill(b.tagline, b.name), color = palette.ink2)
+        Text(b.name, style = MaterialTheme.typography.displayMedium)
+        Hint(listOfNotNull(b.gender.ifBlank { null }, b.age?.let { "$it ปี" }, b.job.ifBlank { null }).joinToString(" · "))
+        if (b.tagline.isNotBlank()) Text(app.fill(b.tagline, b.name), Modifier.padding(top = 4.dp), color = palette.ink2, fontStyle = FontStyle.Italic)
     }
-    if (b.tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { b.tags.forEach { Tag(it) } }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        val liked = b.liked
-        Chip("${if (liked) "ถูกใจแล้ว" else "ถูกใจ"} ${compact(b.likes)}", liked, "heart", enabled = !b.mine) {
-            app.needLogin {
-                app.run {
-                    val r = app.api.send<Reviews>("POST", "/api/buddies/${b.id}/like", obj("like" to !liked))
-                    app.patchBuddy(b.id) { it.copy(liked = r.liked, likes = r.likes) }
-                }
-            }
+    if (b.tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { b.tags.forEach { Tag("#" + it.removePrefix("#")) } }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            StatChip("${b.chats.grouped()} แชท", "chat")
+            b.badge?.let { StatChip(it.name, badgeIcon(it), gold = true) }
+            b.rating?.takeIf { it.count > 0 }?.let { StatChip("${oneDecimal(it.avg)} (${it.count} รีวิว)", "star") }
+            b.bond?.takeIf { app.me != null }?.let { StatChip("${it.name} · ${it.points}") { Meter(it.points) } }
         }
-        Stat("chat", "${compact(b.chats)} คนคุย")
-        b.rating?.takeIf { it.count > 0 }?.let { Stat("star", "${(it.avg * 10).roundToInt() / 10.0} (${it.count})", palette.ochre) }
-        b.bond?.takeIf { app.me != null }?.let { Text("${it.emoji} ${it.name} ${it.points}", style = MaterialTheme.typography.labelMedium, color = palette.ink2) }
+        val liked = b.liked
+        Row(
+            Modifier.bump(liked, 1.12f).graphicsLayer { alpha = if (b.mine) .5f else 1f }.tap(CircleShape, !b.mine) {
+                app.needLogin {
+                    app.run {
+                        val r = app.api.send<Reviews>("POST", "/api/buddies/${b.id}/like", obj("like" to !liked))
+                        app.patchBuddy(b.id) { it.copy(liked = r.liked, likes = r.likes) }
+                    }
+                }
+            }.border(1.dp, if (liked) palette.accent else palette.line2, CircleShape).padding(horizontal = 16.dp, vertical = 9.dp),
+            Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
+        ) { Ico("heart", size = 17.dp, tint = if (liked) palette.accent else palette.ink, filled = liked); Text("ถูกใจ ${b.likes.grouped()}", style = MaterialTheme.typography.labelLarge, color = if (liked) palette.accent else palette.ink) }
     }
     val pics = b.gallery.filter { it.url != null }
     if (pics.size > 1) {
         Heading("รูปประกอบ")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(pics) { g ->
-                AsyncImage(app.api.imageUrl(g.url), g.caption.ifBlank { null }, Modifier.size(120.dp, 150.dp).clip(MaterialTheme.shapes.medium).background(palette.card).clickable { app.sheet = { AsyncImage(app.api.imageUrl(g.url), g.caption, Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium), contentScale = ContentScale.FillWidth); if (g.caption.isNotBlank()) Hint(g.caption) } }, contentScale = ContentScale.Crop)
+                Photo(g.url, g.caption.ifBlank { null }, Modifier.tap(MaterialTheme.shapes.medium) {
+                    app.sheet = { SheetTitle(g.caption.ifBlank { b.name }); Photo(g.url, g.caption, Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium), ContentScale.FillWidth) }
+                }.size(120.dp, 150.dp).background(palette.card))
             }
         }
     }
@@ -283,7 +412,7 @@ private fun BuddyInfo(b: Buddy, reviews: Reviews?, onReviews: (Reviews) -> Unit)
         if (reviews?.canReview == true) GhostBtn(if (reviews.reviews.any { it.mine }) "แก้รีวิว" else "เขียนรีวิว") { app.sheet = { ReviewSheet(b, reviews, onReviews) } }
     }
     when {
-        reviews == null -> Hint("กำลังโหลดรีวิว")
+        reviews == null -> SkeletonRows(2)
         reviews.reviews.isEmpty() -> Hint(if (reviews.reason == "chat") "ยังไม่มีรีวิว คุยกับ ${b.name} ก่อน แล้วมาเขียนเป็นคนแรก" else "ยังไม่มีรีวิว")
         else -> reviews.reviews.forEach { r ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -323,16 +452,16 @@ private fun ReviewSheet(b: Buddy, old: Reviews, onReviews: (Reviews) -> Unit) {
 }
 
 @Composable
-private fun IconBtnStar(n: Int, on: Boolean, onClick: () -> Unit) = androidx.compose.material3.IconButton(onClick) {
+private fun IconBtnStar(n: Int, on: Boolean, onClick: () -> Unit) = androidx.compose.material3.IconButton(onClick, Modifier.bump(on, 1.35f)) {
     Ico("star", label = "$n ดาว", tint = if (on) palette.ochre else palette.muted, size = 28.dp, filled = on)
 }
 
 @Composable
-fun ReportSheet(title: String, path: String) {
+fun ReportSheet(title: String, path: String, messageId: Long? = null) {
     val app = app
     var reason by remember { mutableStateOf("") }
     SheetTitle(title)
     Hint("ทีมงานจะเข้ามาตรวจ บอกเหตุผลสั้นๆ จะช่วยให้ตรวจได้เร็วขึ้น")
     Field(reason, { reason = it }, "เหตุผล", max = 300, lines = 3)
-    PrimaryBtn("ส่งรายงาน", Modifier.fillMaxWidth(), enabled = reason.isNotBlank()) { app.run { app.api.text("POST", path, obj("reason" to reason)); app.sheet = null; app.say("ส่งรายงานแล้ว ขอบคุณที่ช่วยดูแลกัน") } }
+    PrimaryBtn("ส่งรายงาน", Modifier.fillMaxWidth(), enabled = reason.isNotBlank()) { app.run { app.api.text("POST", path, obj("reason" to reason, "messageId" to messageId)); app.sheet = null; app.say("ส่งรายงานแล้ว ขอบคุณที่ช่วยดูแลกัน") } }
 }

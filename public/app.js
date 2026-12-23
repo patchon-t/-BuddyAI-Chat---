@@ -1540,6 +1540,16 @@ async function copyText(text) {
   }
 }
 
+async function reportMessage(m) {
+  const chatId = current?.chat.id;
+  const reason = prompt('รายงานข้อความนี้ของ AI เพราะอะไร? (เช่น เนื้อหาทางเพศ รุนแรง ดูหมิ่น)');
+  if (reason === null || !chatId) return;
+  try {
+    await api(`/api/chats/${chatId}/report`, { method: 'POST', body: { messageId: m.id, reason } });
+    toast('ส่งรายงานแล้ว ขอบคุณที่ช่วยดูแลกัน');
+  } catch (e) { toast(e.message); }
+}
+
 function closeMsgMenu() {
   const menu = $('#msg-menu');
   if (menu) menu.parentNode.removeChild(menu);
@@ -1562,6 +1572,7 @@ function openMsgMenu(bubble, x, y) {
     <button type="button" role="menuitem" data-menu="copy">${ic('doc')}คัดลอก</button>
     ${m.id != null ? `<button type="button" role="menuitem" data-menu="edit">${ic('pen')}แก้ไข</button>
       <button type="button" role="menuitem" data-menu="pick">${ic('check')}เลือก</button>
+      ${m.role === 'assistant' ? `<button type="button" role="menuitem" data-menu="report">${ic('flag')}รายงาน</button>` : ''}
       <button type="button" role="menuitem" data-menu="delete" class="danger-text">${ic('trash')}ลบ</button>` : ''}`;
   menu.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-menu]');
@@ -1575,6 +1586,7 @@ function openMsgMenu(bubble, x, y) {
     closeMsgMenu();
     if (act === 'edit') { editingMsg = i; renderMessages(); }
     if (act === 'delete') deleteMessage(m);
+    if (act === 'report') reportMessage(m);
     if (act === 'pick') startPicking(m);
   });
   document.body.appendChild(menu);
@@ -5137,7 +5149,8 @@ function renderBugs(list) {
       const ctx = [c.view && `หน้า ${c.view}`, c.buddy && `บัดดี้ ${c.buddy}`, c.screen, c.ua].filter(Boolean).join(' · ');
       return `<div class="report-row bug-row ${b.status}">
         @${esc(b.username || '?')} · ${new Date(b.createdAt).toLocaleString('th-TH')} ${b.status === 'done' ? '· แก้แล้ว' : ''}
-        <div style="white-space:pre-wrap">${esc(b.text)}</div>
+        <div style="white-space:pre-wrap">${c.kind === 'message' ? '<b>รายงานข้อความ AI:</b> ' : ''}${esc(b.text)}</div>
+        ${c.message ? `<div class="ctx" style="white-space:pre-wrap">“${esc(c.message)}”</div>` : ''}
         ${ctx ? `<div class="ctx">${esc(ctx)}</div>` : ''}
         ${(c.errors || []).length ? `<div class="ctx">error: ${esc(c.errors.join(' | '))}</div>` : ''}
         <div class="row-btns">
@@ -6613,6 +6626,11 @@ function handleBuddyLink() {
 // กลับมาจากหน้า Google: แสดงผลแล้วลบพารามิเตอร์ออกจากลิงก์
 function handleGoogleReturn() {
   const q = new URLSearchParams(location.search);
+  // ล็อกอิน Google มาจากหน้าลบบัญชี: พากลับไปหน้านั้น
+  if (q.has('login') && me && sessionStorage.getItem('bai_return') === 'delete-account.html') {
+    sessionStorage.removeItem('bai_return');
+    return location.replace('delete-account.html');
+  }
   if (q.has('login') && me) { toast(`ยินดีต้อนรับ ${me.displayName}`); useStoredInvite(); }
   if (q.has('login_error')) openAuthWithError(q.get('login_error'));
   if (q.has('login') || q.has('login_error')) history.replaceState(null, '', location.pathname);

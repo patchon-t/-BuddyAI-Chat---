@@ -88,16 +88,32 @@ fun shortTime(at: Long, now: Long): String {
     val clock = "${(minutes / 60).toString().padStart(2, '0')}:${(minutes % 60).toString().padStart(2, '0')}"
     if (day == today) return clock
     if (day == today - 1) return "เมื่อวาน"
-    // แปลงเลขวันเป็นวันที่ (ปฏิทินเกรกอเรียน)
+    val (_, month, d) = thaiDay(day)
+    return "$d ${MONTHS[month - 1]}"
+}
+
+/** แปลงเลขวันเป็น ปี เดือน วัน (ปฏิทินเกรกอเรียน) */
+private fun thaiDay(day: Long): Triple<Int, Int, Int> {
     val z = day + 719_468
     val era = z / 146_097
     val doe = z - era * 146_097
     val yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
     val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
     val mp = (5 * doy + 2) / 153
-    val d = (doy - (153 * mp + 2) / 5 + 1).toInt()
     val month = (if (mp < 10) mp + 3 else mp - 9).toInt()
-    return "$d ${MONTHS[month - 1]}"
+    return Triple((yoe + era * 400 + if (month <= 2) 1 else 0).toInt(), month, (doy - (153 * mp + 2) / 5 + 1).toInt())
+}
+
+/** วันที่แบบ 23 ธ.ค. 69 */
+fun thaiDate(at: Long): String {
+    val (y, m, d) = thaiDay((at + THAI) / DAY)
+    return "$d ${MONTHS[m - 1]} ${((y + 543) % 100).toString().padStart(2, '0')}"
+}
+
+/** ผ่านมานานเท่าไหร่ คำเดียวกับหน้าเว็บ */
+fun timeAgo(at: Long, now: Long): String {
+    val m = (now - at) / 60_000
+    return when { at <= 0 -> ""; m < 1 -> "เมื่อกี้"; m < 60 -> "$m นาที"; m < 1440 -> "${m / 60} ชม."; else -> "${m / 1440} วัน" }
 }
 
 fun parseColor(hex: String): Long? = hex.removePrefix("#").takeIf { it.length == 6 }?.toLongOrNull(16)?.let { 0xFF000000 or it }
