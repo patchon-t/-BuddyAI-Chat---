@@ -35,7 +35,6 @@
    - Authorized redirect URIs: `https://<ชื่อ worker>.<ชื่อบัญชี>.workers.dev/api/auth/google/callback`
 4. Client ID ใส่ไว้ใน `wrangler.toml` แล้ว (ไม่ใช่ความลับ)
 5. Client secret ใส่ใน Cloudflare (Settings → Variables and Secrets) แบบ **Secret** ชื่อ `GOOGLE_CLIENT_SECRET` ห้ามใส่ในโค้ดหรือส่งในแชท
-6. ล็อกอินแล้วขึ้น `invalid_client` = Client secret ไม่ตรงกับ Client ID: เปิด OAuth client ตัวเดียวกับ `GOOGLE_CLIENT_ID` ใน `wrangler.toml` → สร้าง secret ใหม่ → วางทับ `GOOGLE_CLIENT_SECRET` ใน Cloudflare แล้วกด Deploy
 
 ถ้าเลือกบัญชี Google แล้วกลับมาเจอข้อผิดพลาด ให้ดูรหัสในวงเล็บ:
 

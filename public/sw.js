@@ -19,6 +19,7 @@ self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     for (const k of await caches.keys()) if (k.startsWith('buddyai-offline-') && k !== CACHE) await caches.delete(k);
     // ให้เบราว์เซอร์ขอหน้าเว็บไปพร้อมกับปลุกตัวช่วยนี้ การเปิดเว็บปกติจะได้ไม่ช้าลง
+    // หน้าอื่นที่ตัวช่วยนี้ไม่ได้ตอบเองจะถูกขอสองครั้ง: เส้นทางที่ทำงานซ้ำไม่ได้ต้องข้ามคำขอล่วงหน้า (ดู isPreload ใน src/google.js)
     await self.registration.navigationPreload?.enable();
     await self.clients.claim();
   })());
