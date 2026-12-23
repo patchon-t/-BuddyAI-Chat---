@@ -167,6 +167,10 @@ class FlowTest {
         assertEquals(0, onAllNodesWithText("[rel", substring = true).fetchSemanticsNodes().size)
         everySize("room")
 
+        // ถาดเครื่องมือกางและหุบได้
+        icon("เครื่องมือ"); see("คิดคำตอบ"); shot("tools")
+        icon("ปิดเครื่องมือ"); waitUntil("ถาดหุบ", 5_000) { onAllNodesWithText("คิดคำตอบ").fetchSemanticsNodes().isEmpty() }
+
         tap("ตอบใหม่")
         waitUntil("ตอบใหม่เสร็จ", 30_000) { !room.sending }
         assertEquals(3, room.chat!!.messages.size)

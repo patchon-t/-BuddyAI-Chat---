@@ -57,7 +57,7 @@ fun LabScreen() {
         if (app.me == null) return@Column Empty("flask", "ปั้นบัดดี้ของคุณเอง", "ใส่รูป นิสัย และเรื่องราว แล้วคุยคนเดียวหรือเผยแพร่ให้ทุกคนมาคุยด้วย") { PrimaryBtn("เข้าสู่ระบบ") { app.askLogin() } }
         val mine = app.buddies.filter { it.mine }
         LazyVerticalGrid(
-            GridCells.Adaptive(if (size.compact) 150.dp else 176.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = size.edge, end = size.edge, bottom = 24.dp),
+            GridCells.Adaptive(if (size.compact) 150.dp else 176.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = size.edge, end = size.edge, bottom = 24.dp + LocalDock.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {

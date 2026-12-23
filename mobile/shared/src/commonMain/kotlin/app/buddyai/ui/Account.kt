@@ -1,5 +1,7 @@
 package app.buddyai.ui
 
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -101,7 +107,11 @@ fun CoinSheet() {
         app.run { shop = app.api.get<Shop>("/api/shop") }
         if (ads != null) app.run(onError = {}) { ad = app.api.get<AdStatus>("/api/ads/status") }
     }
-    SheetTitle("${w.coins.grouped()} เหรียญ")
+    val coins by animateIntAsState(w.coins, tween(900))
+    var party by remember { mutableIntStateOf(0) }
+    val was = remember { w.checkedIn }
+    LaunchedEffect(w.checkedIn) { if (w.checkedIn && !was) party++ }
+    Box { SheetTitle("${coins.grouped()} เหรียญ"); Burst(party, Modifier.matchParentSize()) }
     Hint("เช็กอินทุกวันรับเหรียญ ยิ่งต่อเนื่องยิ่งได้เยอะ ขาดวันเดียวเริ่มนับใหม่ ใช้เหรียญซื้อของขวัญให้บัดดี้ได้")
     val rewards = shop?.checkinRewards.orEmpty()
     if (rewards.isNotEmpty()) {
@@ -111,7 +121,7 @@ fun CoinSheet() {
             rewards.forEachIndexed { i, coins ->
                 val next = i == passed && !w.checkedIn
                 Column(
-                    Modifier.widthIn(min = 58.dp).clip(MaterialTheme.shapes.small).background(if (i < passed) palette.accent.copy(alpha = .22f) else palette.paper2)
+                    Modifier.rise(i).bump(i < passed).widthIn(min = 58.dp).clip(MaterialTheme.shapes.small).background(if (i < passed) palette.accent.copy(alpha = .22f) else palette.paper2)
                         .border(1.dp, if (next) palette.accent else palette.line, MaterialTheme.shapes.small).padding(vertical = 7.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 ) { Hint("วัน ${i + 1}"); Text(if (i < passed) "✓" else "$coins", style = MaterialTheme.typography.labelLarge, color = if (i < passed) palette.accent else palette.ochre) }
             }
@@ -186,7 +196,7 @@ fun CoinLogScreen() {
                 }
             }
             item {
-                if (items == null) Box(Modifier.fillMaxWidth().padding(40.dp)) { Spinner() }
+                if (items == null) Box(Modifier.fillMaxWidth().padding(40.dp)) { SkeletonRows(4) }
                 else if (items!!.isEmpty()) Empty("coin", "ยังไม่มีรายการ", "เช็กอินวันนี้เพื่อรับเหรียญแรก")
                 else if (log.more) GhostBtn("ดูเพิ่ม", Modifier.padding(vertical = 14.dp)) {
                     app.run { val more = app.api.get<CoinHistory>("/api/wallet/history?kind=$kind&before=${items!!.last().id}"); log = more; items = items.orEmpty() + more.items }
@@ -217,11 +227,17 @@ fun ProfileScreen() {
                 }
             }
             if (!p?.bio.isNullOrBlank()) Text(p.bio, color = palette.ink2)
+            me.wallet?.let { WalletCard(it) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CoinChip(me.wallet?.coins ?: 0, me.wallet?.checkedIn == false) { app.sheet = { CoinSheet() } }
                 GhostBtn("แก้โปรไฟล์", icon = "pen", enabled = p != null) { p?.let { app.sheet = { ProfileSheet(it) } } }
             }
-            if (p != null) Hint("ปั้นบัดดี้ ${p.stats.buddies} ตัว · คนคุย ${compact(p.stats.chats)} · ถูกใจ ${compact(p.stats.likes)} · รีวิว ${p.stats.reviews}")
+            if (p != null) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                listOf("ปั้นบัดดี้" to "${p.stats.buddies}", "คนคุย" to compact(p.stats.chats), "ถูกใจ" to compact(p.stats.likes), "รีวิว" to "${p.stats.reviews}").forEachIndexed { i, (label, n) ->
+                    Column(Modifier.rise(i).weight(1f).background(palette.card, MaterialTheme.shapes.small).border(1.dp, palette.line, MaterialTheme.shapes.small).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(n, style = MaterialTheme.typography.titleMedium.mali()); Text(label, style = MaterialTheme.typography.labelSmall, color = palette.muted, maxLines = 1)
+                    }
+                }
+            }
             PersonaPanel()
             p?.bonds?.takeIf { it.isNotEmpty() }?.let { bonds ->
                 Heading("บัดดี้ที่สนิทที่สุด")
@@ -233,6 +249,27 @@ fun ProfileScreen() {
                 MenuRow("lock", "นโยบายความเป็นส่วนตัว") { app.platform.openUrl("${app.api.base}/privacy") }
             }
         }
+    }
+}
+
+/** กระเป๋าเหรียญ การ์ดไล่สีแบบเดียวกับเว็บ */
+@Composable
+private fun WalletCard(w: Wallet) {
+    val app = app
+    val coins by animateIntAsState(w.coins, tween(900))
+    val dark = lerp(palette.accent, Color.Black, .22f)
+    Row(
+        Modifier.rise().fillMaxWidth().tap(MaterialTheme.shapes.medium) { app.sheet = { CoinSheet() } }.background(Brush.linearGradient(listOf(dark, lerp(dark, Color(0xFF6A4CFF), .62f)))).padding(18.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("กระเป๋าเหรียญ", style = MaterialTheme.typography.labelMedium, color = Color.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Ico("coin", tint = Color(0xFFFFE08A), size = 26.dp)
+                Text(coins.grouped(), style = MaterialTheme.typography.displaySmall, color = Color.White)
+            }
+        }
+        Text(if (w.checkedIn) "ดูเหรียญ" else "เช็กอิน", Modifier.background(Color.White, CircleShape).padding(horizontal = 16.dp, vertical = 9.dp), style = MaterialTheme.typography.labelLarge, color = dark)
     }
 }
 
