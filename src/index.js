@@ -11,6 +11,7 @@ import {
 import { coreFromRow, loadCore, loadCoreRow, refreshCore } from './character.js';
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, continueNote, REGEN_STYLES } from './prompt.js';
 import { activeModel, aiFailureReport, chatTemperature, chatWithFallback, configuredProviders, estimateTokens, loadAiState } from './providers.js';
+import { asksByDesign, endsWithQuestion, isRiddleTalk, playerWantsRiddles, riddlesByDesign } from './questions.js';
 import { FOREIGN_SLIP, REL_MAX, foreignCount, allowsForeign, check, extractRel, forceFormat, hasForeignScript, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, statusLineOf, statusTemplate, ensureStatusLine, stripForeign, stripTimeSkip, thirdPersonActions } from './format.js';
 import { batchReads, ensureSchema, isTransientDb, newId, now } from './db.js';
 import {
@@ -1210,7 +1211,10 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   // ต้นคำตอบที่แล้ว: บอก AI ว่าอย่าเปิดฉากซ้ำ (โมเดลเล็กชอบขึ้นต้นท่าเดิมทุกข้อความ)
   const lastBot = messages.slice(0, -1).reverse().find((m) => m.role === 'assistant');
   const opening = (/\*([^*\n]{8,})/.exec(lastBot?.content || '')?.[1] || '').slice(0, 45).trim();
-  if (last.role === 'user') last.content += formatReminder(buddy, userName, lastStatus, custom.core, opening) + (custom.memoryHint || '') + (custom.hint || '');
+  // ผู้สร้างหรือผู้เล่นตั้งใจให้มีคำถามแนวปรัชญา/ปริศนา: ไม่ห้ามและไม่ขอคำตอบใหม่
+  const riddles = riddlesByDesign(buddy, custom.buddy) || playerWantsRiddles(history);
+  const asking = { riddles, curious: asksByDesign(buddy, custom.buddy), asked: endsWithQuestion(lastBot?.content), riddled: isRiddleTalk(lastBot?.content) };
+  if (last.role === 'user') last.content += formatReminder(buddy, userName, lastStatus, custom.core, opening, asking) + (custom.memoryHint || '') + (custom.hint || '');
 
   const system = buildSystemPrompt(buddy, userName, level, custom);
   // ฉบับย่อ ใช้เฉพาะเมื่อข้อมูลตัวละครยาวเกินที่เจ้า AI รับได้
@@ -1224,7 +1228,7 @@ export async function generateReply(env, buddy, userName, level, history, trunca
   let result = await chatWithFallback(env, system, messages, ai);
   let text = pull(result.text);
 
-  // หลุดบท ข้ามเวลาเอง หรือสั้นเกินไป: ขอคำตอบใหม่ 1 ครั้ง
+  // หลุดบท ข้ามเวลาเอง สั้นเกินไป หรือตั้งปริศนาเอง: ขอคำตอบใหม่ 1 ครั้ง
   const userText = history[history.length - 1]?.role === 'user' ? history[history.length - 1].content : '';
   const foreignOk = allowsForeign(buddy);
   const problem = (t) =>
@@ -1233,6 +1237,7 @@ export async function generateReply(env, buddy, userName, level, history, trunca
       : isOutOfCharacter(t) ? 'ooc'
       : isUnwantedTimeSkip(t, userText) ? 'skip'
       : isTooShort(t) ? 'short'
+      : !riddles && isRiddleTalk(t) ? 'riddle'
       : null;
   const reason = problem(text);
   if (reason) {
@@ -1243,7 +1248,8 @@ export async function generateReply(env, buddy, userName, level, history, trunca
       const again = await chatWithFallback(env, system, retryMessages, { ...ai, purpose: 'retry', budget: 3, deadlineMs: 15000 });
       const candidate = pull(again.text);
       const left = problem(candidate);
-      const better = !left || (reason !== 'short' && left === 'short');
+      // ปริศนาเป็นปัญหาเบาที่สุด: ดีกว่าหลุดบทหรือสั้นเกินไป แต่ห้ามแลกคำตอบที่ใช้ได้กับคำตอบที่แย่กว่า
+      const better = !left || (reason !== 'riddle' && (left === 'riddle' || (reason !== 'short' && left === 'short')));
       if (better) { result = again; text = candidate; }
       if (problem(text) === 'skip') text = stripTimeSkip(text);
       if (problem(text) === 'lang') text = stripForeign(text);
