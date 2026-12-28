@@ -128,7 +128,7 @@ class FlowTest {
     private fun ComposeUiTest.open(state: AppState) = setContent {
         CompositionLocalProvider(LocalDensity provides Density(1.5f)) { Box(Modifier.requiredSize(window).testTag("window")) { BuddyApp(state) } }
     }
-    private fun ComposeUiTest.see(text: String) = waitUntil("เห็น \"$text\"", 15_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun ComposeUiTest.see(text: String) = try { waitUntil("เห็น \"$text\"", 15_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() } } catch (e: Throwable) { runCatching { shot("fail") }; throw e }
     private fun ComposeUiTest.tap(text: String) { see(text); onAllNodesWithText(text).onFirst().performClick() }
     private fun ComposeUiTest.icon(label: String) = onNodeWithContentDescription(label).performClick()
     private fun ComposeUiTest.type(label: String, text: String) = onNode(hasSetTextAction() and hasText(label)).performTextInput(text)

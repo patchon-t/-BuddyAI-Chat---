@@ -1,0 +1,51 @@
+name: swipe checks (scratch)
+on:
+  push:
+    branches: [claude/swipe-checks]
+permissions:
+  contents: read
+concurrency:
+  group: swipe-scratch
+  cancel-in-progress: true
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{test: swipes, ref: ''}, {test: wholeApp, ref: ''}, {test: wholeApp, ref: claude/android-apk-build, name: base}]
+    name: ${{ matrix.name || matrix.test }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.ref || github.sha }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm install --no-save --ignore-scripts qrcode-generator@1.5.2
+      - name: test
+        working-directory: mobile
+        run: ./gradlew :shared:desktopTest --tests "app.buddyai.FlowTest.${{ matrix.test }}" --no-daemon -i 2>&1 | grep -vE '^(Task|Caching|Skipping|Build cache|file or dir|:|Resolve|Selected|Watching)'
+        shell: bash
+        env:
+          JAVA_TOOL_OPTIONS: -Dkotlinx.coroutines.test.default_timeout=5m
+      - name: report
+        if: always()
+        run: |
+          python3 -m pip install -q --break-system-packages pillow
+          python3 - <<'PY'
+          import glob,re,base64
+          from PIL import Image
+          for f in glob.glob('mobile/shared/build/test-results/desktopTest/*.xml'):
+              s=open(f).read(); print(re.search(r'<testsuite [^>]*>',s).group(0)); m=re.search(r'<failure[\s\S]{0,2500}',s); print(m.group(0) if m else 'NO FAILURE')
+          for f in sorted(glob.glob('mobile/shared/build/screens/swipe-*.png'))+glob.glob('mobile/shared/build/screens/home-phone.png')+glob.glob('mobile/shared/build/screens/fail.png'):
+              o=f[:-4]+'.jpg'; i=Image.open(f).convert('RGB'); i.resize((i.width*45//100,i.height*45//100)).save(o,quality=45)
+              print('IMG',f.split('/')[-1][:-4],base64.b64encode(open(o,'rb').read()).decode())
+          PY
