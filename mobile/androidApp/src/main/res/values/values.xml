@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Buddy Chat AI</string>
-    <!-- App ID ทดสอบของ Google: เปลี่ยนเป็นของจริงจาก AdMob ก่อนปล่อย (ดู mobile/README.md) -->
-    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
+    <!-- App ID จริงของ AdMob ต้องเป็นบัญชีเดียวกับ ADMOB_REWARDED_UNIT ใน wrangler.toml (ดู mobile/README.md) -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-7536097275844301~4781716943</string>
     <color name="ic_launcher_background">#181442</color>
     <color name="paper">#12142A</color>
     <style name="Theme.Buddy" parent="android:Theme.Material.NoActionBar">
