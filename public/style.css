@@ -1699,7 +1699,8 @@ body.dream-open .toast { z-index: 75; bottom: auto; top: calc(env(safe-area-inse
 .view.active.swiped-in, .swiped-in .card, .swipe-peek .card { animation: none !important; }
 
 /* นิ้วลากขึ้นลง = เบราว์เซอร์เลื่อนหน้าเอง ลากข้าง = swipe.js (แถบที่เลื่อนข้างได้ยังเลื่อนได้ตามเดิม) */
-#view-home, #view-chats, #view-lab, #view-profile, #view-settings, #view-chat, #chat-scroll { touch-action: pan-y pinch-zoom; }
+.app, #chat-scroll { touch-action: pan-y pinch-zoom; }
+body { overscroll-behavior-x: none; }
 .swipe-cur { position: relative; z-index: 1; will-change: transform; }
 .swipe-peek {
   display: block; position: absolute; left: 0; right: 0; z-index: 0; height: 100vh; height: 100dvh;

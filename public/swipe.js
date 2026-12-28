@@ -77,7 +77,9 @@ export function setupSwipe(app) {
     }
     const from = app.view();
     const cur = viewEl(from);
-    if (nearEdge || !cur?.contains(at) || app.busy() || grabbed(at, cur)) return;
+    // ที่ว่างใต้หน้าสั้นๆ (เช่น ยังไม่มีแชท) ก็ปัดได้ จึงไม่ได้ดูแค่ว่าแตะโดนตัวหน้า
+    const inPage = root.contains(at) || at === document.body || at === document.documentElement;
+    if (nearEdge || !cur || !inPage || at.closest('#bottom-nav') || app.busy() || grabbed(at, root)) return;
     // กำลังพิมพ์ในช่องค้นหาหรือฟอร์ม: ไม่เปลี่ยนหน้า (ห้องแชทเก็บข้อความที่พิมพ์ค้างไว้ให้อยู่แล้ว)
     if (from !== 'chat' && document.body.classList.contains('is-typing')) return;
     if (BACK[from]) return begin(e, { cur, from, prev: BACK[from], next: null, over: true });
