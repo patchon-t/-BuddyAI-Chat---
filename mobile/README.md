@@ -32,6 +32,13 @@ cd mobile
 ถ้าไม่ตั้งกุญแจ APK จะเซ็นด้วยกุญแจทดสอบ ลงเครื่องลองได้แต่ขึ้น Play Store ไม่ได้
 กุญแจจริงส่งทาง `BUDDY_KEYSTORE`, `BUDDY_KEYSTORE_PASSWORD`, `BUDDY_KEY_ALIAS`, `BUDDY_KEY_PASSWORD` ห้ามใส่ใน git และต้องเก็บสำรองไว้
 
+### ให้ GitHub สร้าง APK
+
+แท็บ Actions > สร้างแอป Android > Run workflow แล้วโหลดไฟล์จากหัวข้อ Artifacts ท้ายหน้าการรัน (ต้องล็อกอิน GitHub)
+
+ชื่อ `test-key` คือเซ็นด้วยกุญแจทดสอบ ซึ่งเปลี่ยนทุกครั้งที่สร้าง จึงติดตั้งทับแอปเดิมไม่ได้ ต้องลบแอปเก่าก่อน
+ถ้าจะใช้กุญแจจริง ให้ใส่ Secret 4 ตัวใน Settings > Secrets and variables > Actions: `BUDDY_KEYSTORE_BASE64` (ไฟล์กุญแจที่แปลงด้วย `base64 -w0`), `BUDDY_KEYSTORE_PASSWORD`, `BUDDY_KEY_ALIAS`, `BUDDY_KEY_PASSWORD`
+
 ## เปลี่ยนจากโฆษณาทดสอบเป็นโฆษณาจริง
 
 ระหว่างทดสอบให้ใช้โฆษณาทดสอบเสมอ การกดดูโฆษณาจริงของตัวเองอาจทำให้บัญชี AdMob ถูกระงับ
