@@ -15,6 +15,7 @@ export const AD_REWARD = 5;         // เหรียญต่อการด�
 export const AD_DAILY_CAP = 5;      // ครั้งต่อวัน (นับเฉพาะที่รับเหรียญแล้ว) รีเซ็ตเที่ยงคืนเวลาไทย
 export const MIN_WATCH_MS = 15000;  // ต้องผ่านไปอย่างน้อยเท่านี้หลังเริ่ม ถึงจะรับเหรียญได้
 const TOKEN_TTL_MS = 30 * 60 * 1000;
+const VERIFY_TTL_MS = 24 * 60 * 60 * 1000; // Google อาจแจ้งช้า จึงเก็บ token ของโฆษณาในแอปไว้นานกว่า ไม่งั้นดูจบแล้วแต่ไม่ได้เหรียญ
 
 // ค่าที่หน้าเว็บต้องใช้ (null = ยังไม่ได้ตั้งค่า ปุ่มจะไม่แสดง)
 export function adsConfig(env) {
@@ -56,8 +57,8 @@ export async function startAd(db, userId, via = '') {
   }
   // ล้าง token เก่าที่ไม่ได้ใช้ของผู้ใช้คนนี้
   await db
-    .prepare('DELETE FROM ad_rewards WHERE user_id = ? AND claimed_at IS NULL AND started_at < ?')
-    .bind(userId, now() - TOKEN_TTL_MS)
+    .prepare("DELETE FROM ad_rewards WHERE user_id = ? AND claimed_at IS NULL AND started_at < CASE via WHEN 'admob' THEN ? ELSE ? END")
+    .bind(userId, now() - VERIFY_TTL_MS, now() - TOKEN_TTL_MS)
     .run();
   const token = newId();
   await db

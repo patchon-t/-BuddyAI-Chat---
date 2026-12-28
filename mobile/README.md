@@ -36,12 +36,16 @@ cd mobile
 
 ระหว่างทดสอบให้ใช้โฆษณาทดสอบเสมอ การกดดูโฆษณาจริงของตัวเองอาจทำให้บัญชี AdMob ถูกระงับ
 
-1. ใน [AdMob](https://admob.google.com) เพิ่มแอป Android แล้วสร้างหน่วยโฆษณาแบบ Rewarded
-2. ในหน่วยโฆษณานั้น เปิด Server-side verification และใส่ URL `https://buddyai-chat.namo2024mntik.workers.dev/api/ads/ssv`
-3. ใส่ App ID (มีเครื่องหมาย `~`) ที่ `admob_app_id` ใน `androidApp/src/main/res/values/values.xml` แล้วสร้างแอปใหม่
-4. ใส่รหัสหน่วยโฆษณา (มีเครื่องหมาย `/`) ที่ `ADMOB_REWARDED_UNIT` ใน `wrangler.toml` แล้ว deploy
+1. สมัคร [AdMob](https://admob.google.com) ด้วยบัญชี Google เดียวกับ AdSense แล้วกรอกข้อมูลการชำระเงิน (ถ้ายังไม่กรอก โฆษณาจะไม่แสดง)
+2. แอป > เพิ่มแอป > Android ถ้ายังไม่ขึ้นร้านให้เลือกว่ายังไม่ได้เผยแพร่ แล้วค่อยลิงก์กับหน้าร้านทีหลัง
+3. หน่วยโฆษณา > Rewarded ตั้งรางวัลเป็น 5 (จำนวนเหรียญจริงเซิร์ฟเวอร์กำหนดเองที่ `AD_REWARD`)
+4. ในการตั้งค่าขั้นสูงของหน่วยนั้น เปิด Server-side verification ใส่ `https://buddyai-chat.namo2024mntik.workers.dev/api/ads/ssv` กด Verify URL ให้ผ่าน แล้วบันทึก (ทำได้ก่อนใส่รหัสในข้อ 7)
+5. การตั้งค่า > Test devices เพิ่มมือถือของตัวเองก่อนลงแอปรุ่นที่ใช้รหัสจริง
+6. ใส่ App ID (มีเครื่องหมาย `~`) ที่ `admob_app_id` ใน `androidApp/src/main/res/values/values.xml` เพิ่ม `versionCode` แล้วสร้างแอปใหม่
+7. ใส่รหัสหน่วยโฆษณา (มีเครื่องหมาย `/`) ที่ `ADMOB_REWARDED_UNIT` ใน `wrangler.toml` แล้ว deploy
 
-เมื่อใช้หน่วยจริง เหรียญจะเข้าต่อเมื่อ Google เรียก URL ในข้อ 2 เท่านั้น ถ้าลืมตั้ง ผู้เล่นจะไม่ได้เหรียญ
+เมื่อใช้หน่วยจริง เหรียญจะเข้าต่อเมื่อ Google เรียก URL ในข้อ 4 เท่านั้น ถ้าลืมตั้ง ผู้เล่นจะไม่ได้เหรียญ
+เซิร์ฟเวอร์ให้หน่วยจริงเฉพาะแอปที่ฝัง App ID ของบัญชีเดียวกัน แอปรุ่น 2.3 ลงไปจึงได้โฆษณาทดสอบและได้เหรียญเหมือนเดิมจนกว่าจะอัปเดต
 ปิดโฆษณาในแอปชั่วคราวได้ด้วย `ADMOB_REWARDED_UNIT = "off"`
 
 ## ก่อนขึ้น Play Store
