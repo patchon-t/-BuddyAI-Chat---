@@ -460,12 +460,25 @@ async function restoreNav() {
 
 /* ---------- การนำทาง ---------- */
 let currentView = 'home';
+let swipe = null; // การปัดเปลี่ยนหน้า (swipe.js)
+// หน้าใหม่เลื่อนเข้ามาจากทางเดียวกับที่ปัดไป: เมนูเรียงซ้ายไปขวา ส่วนหน้าย่อยอยู่ทางขวาของหน้าที่เปิดมา
+const VIEW_ORDER = { home: 0, chats: 1, chat: 1.5, lab: 2, profile: 3, settings: 3.5 };
 function show(view) {
   if ((view === 'chats' || view === 'lab' || view === 'wizard') && !me) return openAuth('login', () => show(view));
+  swipe?.stop();
   if (view !== 'chat') stopPicking({ render: false });
+  const side = Math.sign(VIEW_ORDER[view] - VIEW_ORDER[currentView]); // 0 หรือ NaN = ใช้ภาพเคลื่อนไหวเดิม
+  const moved = view !== currentView;
   currentView = view;
   closeTray();
-  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
+  document.querySelectorAll('.view').forEach((v) => {
+    const on = v.id === `view-${view}`;
+    v.classList.toggle('active', on);
+    if (!moved) return;
+    v.classList.remove('swiped-in');
+    v.classList.toggle('from-right', on && side > 0 && view !== 'chat');
+    v.classList.toggle('from-left', on && side < 0);
+  });
   document.body.classList.toggle('in-chat', view === 'chat');
   if (view === 'chats') loadChatList();
   if (view === 'settings') { renderSettings(); loadBugs(); loadInvite(); loadSettingsPanels(); }
@@ -6651,6 +6664,27 @@ $('#google-login').addEventListener('click', (e) => {
   $('#auth-error').textContent = `การเข้าสู่ระบบด้วย Google ยังไม่พร้อม: ผู้ดูแลเว็บต้องใส่ค่า Google ใน Cloudflare ก่อน${what} ระหว่างนี้ใช้ชื่อผู้ใช้และรหัสผ่านไปก่อนได้`;
   $('#auth-error').hidden = false;
 });
+
+// ปัดเปลี่ยนหน้า ปัดกลับ และปัดปิดหน้าต่าง: เฉพาะเครื่องที่มีจอสัมผัส โหลดไม่ได้ก็ยังใช้ปุ่มได้ตามเดิม
+if (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) {
+  import('./swipe.js').then(({ setupSwipe }) => {
+    swipe = setupSwipe({
+      view: () => currentView,
+      show,
+      loggedIn: () => !!me,
+      // ในห้องแชท: กำลังเลือก แก้ หรือเปิดเมนูข้อความอยู่ ไม่ให้ปัดออก
+      busy: () => !!picking || !!$('#msg-menu') || !!document.querySelector('#view-chat.active .msg-edit'),
+      // วาดหน้าที่จะโผล่จากข้อมูลที่มีในเครื่อง ยังไม่ถามเซิร์ฟเวอร์จนกว่าจะเปลี่ยนหน้าจริง
+      prepare(view) {
+        if (view === 'chats') { if (chats.length) renderChatList(); else if (!$('#chat-list').innerHTML) $('#chat-list').innerHTML = '<p class="loading">กำลังโหลด…</p>'; }
+        if (view === 'lab') renderLab();
+        if (view === 'profile') renderProfilePage();
+      },
+      asksFirst: (modal) => modal.id === 'pf-edit-modal' && !!pfSaved && pfSnapshot() !== pfSaved,
+      closeModal: (modal) => modal.querySelector('.modal-backdrop').click(),
+    });
+  }).catch((e) => console.warn('swipe', e));
+}
 
 init().catch((e) => {
   console.error('init', e);

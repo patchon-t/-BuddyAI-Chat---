@@ -1686,3 +1686,36 @@ body.dream-open { overflow: hidden; }
 #stage-model-label.busy { opacity: .5; pointer-events: none; }
 /* ข้อความแจ้งเตือนต้องอยู่เหนือฉากเหมือนฝัน และไม่บังทางเลือกด้านล่าง */
 body.dream-open .toast { z-index: 75; bottom: auto; top: calc(env(safe-area-inset-top) + 62px); }
+
+/* ---------- ปัดเปลี่ยนหน้า ปัดกลับ ปัดปิดหน้าต่าง (swipe.js) ---------- */
+/* หน้าใหม่เลื่อนเข้าจากด้านข้าง clip กันไม่ให้หน้าเว็บกว้างเกินจอระหว่างเลื่อน */
+.app { overflow-x: clip; }
+@supports not (overflow-x: clip) { body { overflow-x: hidden; } }
+.view.active.from-right { animation-name: from-right; }
+.view.active.from-left { animation-name: from-left; }
+@keyframes from-right { from { opacity: 0; transform: translateX(28px); } }
+@keyframes from-left { from { opacity: 0; transform: translateX(-28px); } }
+/* ปัดมาถึงแล้ว ไม่ต้องเล่นภาพเคลื่อนไหวซ้ำ */
+.view.active.swiped-in, .swiped-in .card, .swipe-peek .card { animation: none !important; }
+
+/* นิ้วลากขึ้นลง = เบราว์เซอร์เลื่อนหน้าเอง ลากข้าง = swipe.js (แถบที่เลื่อนข้างได้ยังเลื่อนได้ตามเดิม) */
+#view-home, #view-chats, #view-lab, #view-profile, #view-settings, #view-chat, #chat-scroll { touch-action: pan-y pinch-zoom; }
+.swipe-cur { position: relative; z-index: 1; will-change: transform; }
+.swipe-peek {
+  display: block; position: absolute; left: 0; right: 0; z-index: 0; height: 100vh; height: 100dvh;
+  overflow: hidden; pointer-events: none; will-change: transform;
+}
+/* ปัดกลับ: หน้าเดิมเลื่อนออกทับหน้าก่อนหน้า */
+.swipe-over { background: var(--paper); min-height: 100vh; min-height: 100dvh; box-shadow: -14px 0 34px rgba(0, 0, 0, .4); }
+.view-chat.swipe-over { z-index: 25; }
+body.swipe-nav .bottom-nav { display: flex; }
+
+.can-swipe .sheet, .can-swipe .gate-card { touch-action: pan-y pinch-zoom; }
+/* ขีดเล็กๆ บอกว่าปัดลงเพื่อปิดได้ (เฉพาะจอสัมผัส) */
+@media (hover: none) {
+  .can-swipe > .sheet::before, .can-swipe > .gate-card::before {
+    content: ''; position: absolute; top: 8px; left: 50%; z-index: 3; width: 38px; height: 4px; margin-left: -19px;
+    border-radius: 999px; background: var(--line-2); pointer-events: none;
+  }
+  #buddy-modal > .sheet::before { top: calc(8px + env(safe-area-inset-top)); background: rgba(255, 255, 255, .55); box-shadow: 0 0 4px rgba(0, 0, 0, .5); }
+}
