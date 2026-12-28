@@ -156,7 +156,7 @@ fun InviteSheet() {
         Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(palette.paper2).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(i.code, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = palette.accent)
             IconBtn("layers", "คัดลอกรหัสเชิญ") { app.platform.copy(i.code); app.say("คัดลอกรหัสแล้ว") }
-            IconBtn("link", "แชร์รหัสเชิญ") { app.platform.share("มาคุยกับบัดดี้ใน Buddy AI ด้วยกัน ใส่รหัสเชิญ ${i.code} รับ ${i.reward} เหรียญ\n${app.api.base}/?invite=${i.code}") }
+            IconBtn("link", "แชร์รหัสเชิญ") { app.platform.share("มาคุยกับบัดดี้ใน Buddy Chat AI ด้วยกัน ใส่รหัสเชิญ ${i.code} รับ ${i.reward} เหรียญ\n${app.api.base}/?invite=${i.code}") }
         }
         Hint("เพื่อนที่มาแล้ว ${i.joined} คน ได้รับ ${i.earned.grouped()} เหรียญ")
     }

@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Buddy AI — เพื่อนคู่หูคู่ใจทุกเวลา</title>
+  <title>Buddy Chat AI — เพื่อนคู่หูคู่ใจทุกเวลา</title>
   <meta name="theme-color" content="#12142a">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="favicon.png" type="image/png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Buddy AI">
+  <meta name="apple-mobile-web-app-title" content="Buddy Chat AI">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- หน้าแจ้งเตือนตอนเปิดแอปไม่ได้: อยู่ในไฟล์นี้ทั้งหมด (ไม่พึ่ง app.js หรือ style.css) เพราะต้องขึ้นได้แม้สองไฟล์นั้นโหลดไม่มา
@@ -238,7 +238,7 @@
         <div class="brand">
           <img class="brand-mark" src="logo-128.webp" alt="" width="44" height="44">
           <div>
-            <h1>Buddy <em>AI</em></h1>
+            <h1><span>Buddy</span> <span>Chat <em>AI</em></span></h1>
             <p>เพื่อนคู่หูคู่ใจทุกเวลา</p>
           </div>
         </div>
@@ -394,7 +394,7 @@
         </div>
         <details class="panel">
           <summary class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg>System Prompt <small>(ไม่ใส่ก็ได้ · คำสั่งเพิ่มให้ AI)</small></summary>
-          <label class="field-label" for="f-systemPrompt">คำสั่งเพิ่มเติม <small>(กฎความปลอดภัยของ Buddy AI ใช้เสมอ)</small></label>
+          <label class="field-label" for="f-systemPrompt">คำสั่งเพิ่มเติม <small>(กฎความปลอดภัยของ Buddy Chat AI ใช้เสมอ)</small></label>
           <textarea class="input lab-area" spellcheck="false" id="f-systemPrompt" name="systemPrompt" rows="5" maxlength="8000"></textarea>
           <div class="counter" data-count="systemPrompt"></div>
         </details>
@@ -514,7 +514,7 @@
         </details>
         <div class="panel" id="prompt-panel" hidden>
           <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg>System Prompt <small>(เห็นเฉพาะผู้พัฒนาและผู้สร้างบัดดี้)</small></div>
-          <p class="muted small-note">เขียนคำสั่งเพิ่มให้ AI เช่น สไตล์การเล่า เรื่องที่อยากให้เน้น · กฎความปลอดภัยของ Buddy AI จะต่อท้ายเสมอและสำคัญกว่าเสมอ · ใช้ {{user}} และ {{char}} ได้</p>
+          <p class="muted small-note">เขียนคำสั่งเพิ่มให้ AI เช่น สไตล์การเล่า เรื่องที่อยากให้เน้น · กฎความปลอดภัยของ Buddy Chat AI จะต่อท้ายเสมอและสำคัญกว่าเสมอ · ใช้ {{user}} และ {{char}} ได้</p>
           <div id="prompt-global-box" hidden>
             <label class="field-label" for="prompt-global">Prompt หลัก <small>(ใช้กับบัดดี้ทุกตัว · เฉพาะผู้พัฒนา)</small></label>
             <textarea id="prompt-global" class="input prompt-area" rows="6" placeholder="เช่น ให้บัดดี้ทุกตัวใส่รายละเอียดบรรยากาศรอบตัวเสมอ"></textarea>
@@ -664,7 +664,7 @@
       </div>
       <div class="panel donate-panel" id="donate-panel" hidden>
         <div class="field-label"><svg class="ico" aria-hidden="true"><use href="#i-heart"/></svg>สนับสนุนค่า AI <small>(ผ่านพร้อมเพย์)</small></div>
-        <p class="muted" style="margin:0 0 12px">ค่า AI และเซิร์ฟเวอร์มาจากเงินผู้พัฒนาเอง ถ้าชอบ Buddy AI ช่วยเลี้ยงกาแฟได้นะ</p>
+        <p class="muted" style="margin:0 0 12px">ค่า AI และเซิร์ฟเวอร์มาจากเงินผู้พัฒนาเอง ถ้าชอบ Buddy Chat AI ช่วยเลี้ยงกาแฟได้นะ</p>
         <div class="donate-amounts" id="donate-amounts" role="radiogroup" aria-label="จำนวนเงิน"></div>
         <figure class="donate-qr">
           <img id="donate-qr" alt="QR พร้อมเพย์สำหรับสนับสนุนค่า AI" width="220" height="220">
@@ -678,7 +678,7 @@
         <div><b><svg class="ico" aria-hidden="true"><use href="#i-bug"/></svg>เจอบั๊กหรือปัญหา?</b><p class="muted">เล่าให้ทีมฟังได้เลย ช่วยให้บัดดี้ดีขึ้นทุกวัน</p></div>
         <button class="btn" id="open-bug" type="button">รายงานปัญหา</button>
       </div>
-      <p class="fine">Buddy AI · ตัวละครทุกตัวเป็น AI และเรื่องสมมติ · <a href="privacy.html">นโยบายความเป็นส่วนตัว</a> · <a href="delete-account.html">ลบบัญชี</a></p>
+      <p class="fine">Buddy Chat AI · ตัวละครทุกตัวเป็น AI และเรื่องสมมติ · <a href="privacy.html">นโยบายความเป็นส่วนตัว</a> · <a href="delete-account.html">ลบบัญชี</a></p>
     </section>
 
     <!-- ห้องแชท -->
@@ -866,7 +866,7 @@
     <div class="modal-backdrop" data-close-auth></div>
     <div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <button class="icon-btn sheet-close" data-close-auth type="button" aria-label="ปิด"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
-      <h2 id="auth-title">เข้าสู่ Buddy AI</h2>
+      <h2 id="auth-title">เข้าสู่ Buddy Chat AI</h2>
       <div id="auth-accounts" class="acc-list" hidden></div>
       <div class="tabs" role="tablist">
         <button type="button" role="tab" data-tab="login" aria-selected="true">เข้าสู่ระบบ</button>
@@ -893,7 +893,7 @@
     <div class="modal-backdrop"></div>
     <div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="gate-title">
       <div class="gate-badge">18+</div>
-      <h2 id="gate-title">ก่อนเข้าสู่ Buddy AI</h2>
+      <h2 id="gate-title">ก่อนเข้าสู่ Buddy Chat AI</h2>
       <ul>
         <li>บัดดี้ทุกตัวเป็น <b>AI และเป็นตัวละครสมมติ</b> ไม่ใช่คนจริง</li>
         <li>เรื่องราวมี <b>ความโรแมนติก ดราม่า และความระทึกขวัญ</b> สำหรับผู้ใช้อายุ 18 ปีขึ้นไปเท่านั้น</li>

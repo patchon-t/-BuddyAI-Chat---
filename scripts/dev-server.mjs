@@ -89,5 +89,5 @@ http.createServer(async (req, res) => {
   res.end();
 }).listen(PORT, () => {
   const n = Object.keys(env).filter((k) => k.endsWith('_API_KEY')).length;
-  console.log(`Buddy AI: http://localhost:${PORT}  (${n ? n + ' API key' : 'โหมดเดโม ไม่มี API key'})`);
+  console.log(`Buddy Chat AI: http://localhost:${PORT}  (${n ? n + ' API key' : 'โหมดเดโม ไม่มี API key'})`);
 });

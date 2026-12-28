@@ -710,7 +710,7 @@ function reasoningParams(p, model) {
 
 async function callOpenAICompatible(p, model, system, messages, opts, timeout = CALL_TIMEOUT_MS) {
   const headers = { Authorization: `Bearer ${p.apiKey}` };
-  if (p.id === 'openrouter') headers['X-Title'] = 'Buddy AI';
+  if (p.id === 'openrouter') headers['X-Title'] = 'Buddy Chat AI';
   const stream = !opts.aux;
   const reasoning = reasoningParams(p, model);
   const body = {
