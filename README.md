@@ -1,4 +1,4 @@
-# 🤝 Buddy AI — เพื่อนคู่หูคู่ใจทุกเวลา
+# 🤝 Buddy Chat AI — เพื่อนคู่หูคู่ใจทุกเวลา
 
 แชทบอทบัดดี้ AI ที่ตอบเป็น *การกระทำ* + "คำพูด" รองรับ AI หลายเจ้า และสลับเจ้าอัตโนมัติเมื่อเจ้าหนึ่งล่ม
 
@@ -31,7 +31,7 @@
 
 ## 🔐 เปิดการเข้าสู่ระบบด้วย Google
 1. ไปที่ console.cloud.google.com → สร้างโปรเจกต์ (ชื่ออะไรก็ได้)
-2. **APIs & Services → OAuth consent screen**: เลือก External, ใส่ชื่อแอป Buddy AI และอีเมลติดต่อ แล้วกด **Publish app**
+2. **APIs & Services → OAuth consent screen**: เลือก External, ใส่ชื่อแอป Buddy Chat AI และอีเมลติดต่อ แล้วกด **Publish app**
 3. **APIs & Services → Credentials → Create Credentials → OAuth client ID**
    - Application type: **Web application**
    - Authorized redirect URIs: `https://<ชื่อ worker>.<ชื่อบัญชี>.workers.dev/api/auth/google/callback`

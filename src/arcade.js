@@ -4,7 +4,7 @@ import { now, newId } from './db.js';
 import { getActivePersona, playerName } from './personas.js';
 import { chatTemperature, chatWithFallback, configuredProviders } from './providers.js';
 import { TALK_RULES, gameVoice } from './prompt.js';
-import { hasForeignScript, stripForeign } from './format.js';
+import { hasForeignScript, stripForeign, tidyCommas } from './format.js';
 import { loadPrompts } from './prompts-store.js';
 import { addCoins, thaiDay } from './economy.js';
 import { loadFacts } from './memory.js';
@@ -89,14 +89,21 @@ async function askJson(env, system, user, fallback) {
   const res = await chatWithFallback(env, system, [{ role: 'user', content: user }], { temperature: 0.9, maxTokens: 2500 });
   const m = thaiOnly(system, res.text).match(/\{[\s\S]*\}/);
   if (!m) throw new Error('AI ไม่ได้ตอบเป็น JSON');
-  return JSON.parse(m[0]);
+  return tidyJson(JSON.parse(m[0]));
+}
+
+// เก็บลูกน้ำที่คั่นประโยคไทยในทุกข้อความของคำตอบ JSON (ห้ามทำก่อน parse ลูกน้ำของ JSON เองจะหาย)
+function tidyJson(v) {
+  if (typeof v === 'string') return tidyCommas(v);
+  if (Array.isArray(v)) return v.map(tidyJson);
+  return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, tidyJson(x)])) : v;
 }
 
 async function askText(env, system, user, fallback) {
   if (configuredProviders(env).length === 0) return fallback();
   // ข้อความที่บัดดี้พูด ใช้ความ "สุ่ม" เท่ากับในแชท ให้น้ำเสียงเหมือนกัน
   const res = await chatWithFallback(env, system, [{ role: 'user', content: user }], { temperature: chatTemperature(env), maxTokens: 2000 });
-  return thaiOnly(system, res.text).trim();
+  return tidyCommas(thaiOnly(system, res.text)).trim();
 }
 
 const str = (v, n = 400) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);

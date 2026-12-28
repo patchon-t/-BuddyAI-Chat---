@@ -12,7 +12,7 @@ import { coreFromRow, loadCore, loadCoreRow, refreshCore } from './character.js'
 import { LEVELS, buildSystemPrompt, fillVars, formatReminder, repairPrompt, retryNote, regenNote, continueNote, REGEN_STYLES } from './prompt.js';
 import { activeModel, aiFailureReport, chatTemperature, chatWithFallback, configuredProviders, estimateTokens, loadAiState } from './providers.js';
 import { asksByDesign, endsWithQuestion, isRiddleTalk, playerWantsRiddles, riddlesByDesign } from './questions.js';
-import { FOREIGN_SLIP, REL_MAX, foreignCount, allowsForeign, check, extractRel, forceFormat, hasForeignScript, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, statusLineOf, statusTemplate, ensureStatusLine, stripForeign, stripTimeSkip, thirdPersonActions } from './format.js';
+import { FOREIGN_SLIP, REL_MAX, foreignCount, allowsForeign, check, extractRel, forceFormat, hasForeignScript, isOutOfCharacter, isSafetyMessage, isTooShort, isUnwantedTimeSkip, normalize, relTag, statusLineOf, statusTemplate, ensureStatusLine, stripForeign, stripTimeSkip, thirdPersonActions, tidyCommas, commaStream } from './format.js';
 import { batchReads, ensureSchema, isTransientDb, newId, now } from './db.js';
 import {
   BOND_LEVELS, BADGES, COUNT_PER_WINDOW, addBond, bondChange, badgeFor, bondPromptSection, bondView, countChat, getBond, getBonds,
@@ -1019,7 +1019,7 @@ async function handleApi(request, env, url, ctx) {
       if (newest?.role === 'assistant' && before) {
         const x = extractRel(newest.content);
         keepRel = x.rel || 0;
-        previous = x.text;
+        previous = tidyCommas(x.text);
       } else if (newest?.role !== 'user') {
         throw httpError(400, 'ยังไม่มีคำตอบให้สุ่มใหม่');
       }
@@ -1066,16 +1066,18 @@ function streamReply(ctx, job) {
   const send = (event, data) => write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   let held = '';
   let sentAt = 0;
+  let tidy = commaStream();
   const live = {
     // รวมส่วนเล็กๆ ส่งเป็นช่วง ราว 20 ครั้งต่อวินาทีก็ลื่นพอ
     onText: (t) => {
       held += t;
       if (Date.now() - sentAt < 50) return;
-      send('delta', { text: held });
+      const text = tidy(held);
+      if (text) send('delta', { text });
       held = '';
       sentAt = Date.now();
     },
-    onReset: () => { held = ''; send('reset', {}); },
+    onReset: () => { held = ''; tidy = commaStream(); send('reset', {}); },
   };
   const beat = setInterval(() => write(': ping\n\n'), 5000);
   write(': start\n\n');
@@ -1184,7 +1186,8 @@ async function replyAndSave(db, env, user, buddy, chat, opts = {}) {
 
 export async function generateReply(env, buddy, userName, level, history, truncated = false, custom = {}, live = {}) {
   const fill = (t) => fillVars(t, userName, buddy.name);
-  const messages = history.map((m) => ({ role: m.role, content: m.role === 'assistant' ? fill(m.content) : m.content }));
+  // คำตอบเก่าที่มีลูกน้ำคั่นประโยคไทย: เก็บให้เรียบร้อยก่อนส่ง โมเดลจะได้ไม่เขียนตามแบบเดิม
+  const messages = history.map((m) => ({ role: m.role, content: m.role === 'assistant' ? tidyCommas(fill(m.content)) : m.content }));
   let rel = null;
   const pull = (raw) => {
     const x = extractRel(normalize(raw, buddy.name));
@@ -1276,6 +1279,7 @@ export async function generateReply(env, buddy, userName, level, history, trunca
     text = thirdPersonActions(text, buddy.name, userName, buddy.speech);
     if (statusOn) text = ensureStatusLine(text, statusFallback);
   }
+  text = tidyCommas(text);
   return { text, rel, provider: result.provider, model: result.model, premium: !!result.premium };
 }
 
@@ -1340,7 +1344,14 @@ const chatStmt = (db, chatId) => db.prepare('SELECT id, buddy_id, preview, creat
 const pageStmt = (db, chatId, before = 0, n = PAGE_MESSAGES) => db
   .prepare(`SELECT id, role, content, created_at FROM messages WHERE chat_id = ?${before ? ' AND id < ?' : ''} ORDER BY id DESC LIMIT ?`)
   .bind(...(before ? [chatId, before, n + 1] : [chatId, n + 1]));
-const pageView = (results, n = PAGE_MESSAGES) => ({ messages: results.slice(0, n).reverse().map(messageView), hasMore: results.length > n });
+// คำตอบเก่าของบัดดี้ที่เก็บไว้ก่อนมีตัวเก็บลูกน้ำ: เก็บตอนแสดง ไม่แก้ในฐานข้อมูล
+// ข้อความแรกสุดของแชทคือคำทักที่ผู้สร้างเขียนเอง แสดงตามที่เขียน
+const pageView = (results, n = PAGE_MESSAGES) => {
+  const hasMore = results.length > n;
+  const messages = results.slice(0, n).reverse()
+    .map((m, i) => messageView(m.role === 'assistant' && (hasMore || i > 0) ? { ...m, content: tidyCommas(m.content) } : m));
+  return { messages, hasMore };
+};
 
 async function messagePage(db, chatId, before = 0, limit = PAGE_MESSAGES) {
   const n = Math.min(Math.max(Number(limit) || PAGE_MESSAGES, 1), 100);

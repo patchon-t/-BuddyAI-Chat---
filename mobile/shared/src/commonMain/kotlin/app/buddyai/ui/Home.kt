@@ -121,7 +121,16 @@ fun HomeScreen() {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Image(painterResource(Res.drawable.logo), null, Modifier.size(if (size.tight) 34.dp else 44.dp).clip(RoundedCornerShape(11.dp)))
                         Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                            Text(buildAnnotatedString { append("Buddy "); withStyle(SpanStyle(color = Color(0xFFFF6B4A))) { append("AI") } }, style = if (size.tight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // จอมือถือมีที่เหลือข้างโลโก้น้อย แบ่งชื่อเป็นสองบรรทัดให้เห็นครบ
+                            Text(
+                                buildAnnotatedString { append(if (size.compact) "Buddy\nChat " else "Buddy Chat "); withStyle(SpanStyle(color = Color(0xFFFF6B4A))) { append("AI") } },
+                                style = when {
+                                    size.compact -> MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp, lineHeight = 21.sp)
+                                    size.tight -> MaterialTheme.typography.titleLarge
+                                    else -> MaterialTheme.typography.headlineMedium
+                                },
+                                maxLines = if (size.compact) 2 else 1, overflow = TextOverflow.Ellipsis,
+                            )
                             if (!size.compact && !size.tight) Text("เพื่อนคู่หูคู่ใจทุกเวลา", style = MaterialTheme.typography.labelSmall, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         val me = app.me

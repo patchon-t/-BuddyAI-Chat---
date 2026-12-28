@@ -266,7 +266,7 @@ private fun Gate() {
                 Image(painterResource(Res.drawable.logo), null, Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)))
                 Tag("18+")
             }
-            Text("ก่อนเข้าสู่ Buddy AI", Modifier.rise(1), style = MaterialTheme.typography.headlineMedium)
+            Text("ก่อนเข้าสู่ Buddy Chat AI", Modifier.rise(1), style = MaterialTheme.typography.headlineMedium)
             listOf(
                 "บัดดี้ทุกตัวเป็น AI และเป็นตัวละครสมมติ ไม่ใช่คนจริง",
                 "เรื่องราวมีความโรแมนติก ดราม่า และความระทึกขวัญ สำหรับผู้ใช้อายุ 18 ปีขึ้นไปเท่านั้น",

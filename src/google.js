@@ -60,9 +60,9 @@ function backToApp(params, cookies) {
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'",
   });
   for (const c of cookies) headers.append('Set-Cookie', c);
-  return new Response(`<!DOCTYPE html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Buddy AI</title>
+  return new Response(`<!DOCTYPE html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Buddy Chat AI</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:18px;background:#12142a;color:#eef0ff;font:16px/1.7 system-ui,sans-serif}a{padding:12px 28px;border-radius:999px;background:#ff6b4a;color:#fff;text-decoration:none;font-weight:600}</style>
-<div>กำลังพากลับเข้าแอป Buddy AI</div><a id="go" href="${link}">กลับเข้าแอป</a><script>location.replace(document.getElementById('go').href)</script></html>`, { headers });
+<div>กำลังพากลับเข้าแอป Buddy Chat AI</div><a id="go" href="${link}">กลับเข้าแอป</a><script>location.replace(document.getElementById('go').href)</script></html>`, { headers });
 }
 
 const sha256url = async (text) => b64url(await crypto.subtle.digest('SHA-256', enc.encode(text)));

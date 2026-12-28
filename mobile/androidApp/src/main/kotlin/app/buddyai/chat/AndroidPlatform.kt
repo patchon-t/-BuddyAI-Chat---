@@ -66,7 +66,7 @@ class AndroidPlatform(private val context: Context) : Platform {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         activity?.startActivity(Intent.createChooser(send, null))
     }
-    override fun copy(text: String) = context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Buddy AI", text))
+    override fun copy(text: String) = context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Buddy Chat AI", text))
     override fun exitApp() { activity?.finish() }
 
     override suspend fun pickImage(maxSide: Int): ByteArray? {

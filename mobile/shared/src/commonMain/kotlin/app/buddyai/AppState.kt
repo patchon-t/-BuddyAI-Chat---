@@ -394,7 +394,7 @@ class AppState(val platform: Platform, val api: Api, val scope: CoroutineScope) 
         return api.send("POST", "/api/ads/claim", obj("token" to token))
     }
 
-    fun shareBuddy(b: Buddy) = platform.share("คุยกับ ${b.name} ใน Buddy AI\n${api.base}/?buddy=${b.id.encodeURLQueryComponent()}")
+    fun shareBuddy(b: Buddy) = platform.share("คุยกับ ${b.name} ใน Buddy Chat AI\n${api.base}/?buddy=${b.id.encodeURLQueryComponent()}")
 
     companion object {
         private const val GATE = "gate"

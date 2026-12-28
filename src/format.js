@@ -226,3 +226,72 @@ export function ensureStatusLine(text, fallback) {
   if (at > 0) return [lines[at], ...lines.filter((_, i) => i !== at)].join('\n');
   return fallback ? [fallback, ...lines].join('\n') : lines.join('\n');
 }
+
+// ลูกน้ำที่โมเดลบางตัวชอบใส่คั่นกลางประโยคไทยเหมือนภาษาอังกฤษ (ภาษาไทยเว้นวรรคแทน)
+// คงไว้: ตัวเลข 1,000 ข้อความที่ไม่ใช่ภาษาไทยทั้งสองข้าง ลิงก์ โค้ดใน `...` และวงเล็บเหลี่ยมต้นบรรทัด (บรรทัดสถานะ)
+// ดูแค่ตัวอักษรที่อยู่ติดลูกน้ำ ผลของต้นบรรทัดจึงไม่เปลี่ยนเมื่อมีข้อความต่อท้าย ใช้กับคำตอบที่กำลังทยอยพิมพ์ได้
+const COMMA_RUN = /[ \t]*,(?:[ \t]*,)*[ \t]*/g;
+const KEEP_COMMAS = /^\s*\[[^\]]*\]?|(?:https?:\/\/|www\.)\S*[^\s,]|`[^`]*`?/gi;
+const THAI = /[\u0e01-\u0e3a\u0e40-\u0e4f]/;
+const LEFT_EDGE = /([^\s"'*€)\].…!?~%])[\s"'*€)\].…!?~%]*$/u;
+const RIGHT_EDGE = /^[\s"'*€([.…]*([^\s"'*€([.…])/u;
+
+function tidyLine(line) {
+  if (!line.includes(',')) return line;
+  const keep = [...line.matchAll(KEEP_COMMAS)].map((m) => [m.index, m.index + m[0].length]);
+  return line.replace(COMMA_RUN, (run, at) => {
+    const comma = at + run.indexOf(',');
+    if (keep.some(([a, b]) => comma >= a && comma < b)) return run;
+    const before = line.slice(0, at);
+    const after = line.slice(at + run.length);
+    if (run === ',' && /\p{Nd}$/u.test(before) && /^\p{Nd}/u.test(after)) return run;
+    if (!THAI.test(LEFT_EDGE.exec(before)?.[1] || '') && !THAI.test(RIGHT_EDGE.exec(after)?.[1] || '')) return run;
+    if (!before.trim() || !after.trim()) return '';
+    // ติดเครื่องหมายคำพูดหรือดอกจัน: ถ้าเพิ่งเปิดหรือกำลังจะปิด ไม่ต้องเหลือช่องว่างไว้ข้างใน
+    const inside = (mark) => (before.split(mark).length - 1) % 2 === 1;
+    const l = before.slice(-1);
+    const r = after[0];
+    if (/["*]/.test(l) && inside(l)) return '';
+    if (/["*]/.test(r) && inside(r)) return '';
+    if (/[)\].…!?~]/.test(r)) return '';
+    return ' ';
+  });
+}
+
+const FENCE = /^\s*```/;
+export function tidyCommas(text) {
+  const t = String(text ?? '');
+  if (!t.includes(',')) return t;
+  let code = false;
+  return t.split('\n').map((line) => {
+    if (FENCE.test(line)) { code = !code; return line; }
+    return code ? line : tidyLine(line);
+  }).join('\n');
+}
+
+// แบบเดียวกันสำหรับคำตอบที่กำลังทยอยพิมพ์: รับข้อความทีละส่วน คืนส่วนที่ส่งให้ผู้เล่นได้แล้ว
+// ท้ายข้อความที่ยังตัดสินไม่ได้ (ช่องว่าง หรือลูกน้ำที่ยังไม่รู้ว่าตามด้วยอะไร) เก็บไว้ก่อนจนกว่าส่วนถัดไปจะมา
+const UNDECIDED = /[ \t]*(?:,[\s,"'*€([.…]*)?$/;
+export function commaStream() {
+  let line = '';
+  let sent = 0;
+  let code = false;
+  return (text) => {
+    const parts = String(text || '').split('\n');
+    let out = '';
+    parts.forEach((part, i) => {
+      line += part;
+      const ended = i < parts.length - 1;
+      const fence = FENCE.test(line);
+      const ready = ended ? line : line.slice(0, UNDECIDED.exec(line).index);
+      const shown = code || fence ? ready : tidyLine(ready);
+      out += shown.slice(sent) + (ended ? '\n' : '');
+      sent = shown.length;
+      if (!ended) return;
+      if (fence) code = !code;
+      line = '';
+      sent = 0;
+    });
+    return out;
+  };
+}

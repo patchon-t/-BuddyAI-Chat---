@@ -1,4 +1,4 @@
-/* Buddy AI — ธีมโค้งมน สดใส
+/* Buddy Chat AI — ธีมโค้งมน สดใส
    ไอคอนเป็นเส้น SVG (sprite ใน index.html) ไม่ใช้อีโมจิแทนไอคอน */
 
 :root {
@@ -81,6 +81,7 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand h1 { font-family: var(--f-display); font-weight: 700; font-size: 25px; margin: 0; line-height: 1.1; }
+.brand h1 span { white-space: nowrap; }
 .brand h1 em { font-style: normal; color: #ff6b4a; }
 .brand p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
 .brand-mark { width: 44px; height: 44px; flex: none; display: block; border-radius: 11px; box-shadow: 0 6px 14px -6px rgba(30, 35, 80, .5); }
@@ -663,7 +664,7 @@ select.input option { background: var(--card); color: var(--ink); }
   .view { padding-left: 14px; padding-right: 14px; }
   #view-home .head-right .level-pill { display: none; }
   .brand p { display: none; }
-  .brand h1 { font-size: 23px; }
+  .brand h1 { font-size: 17px; }
   .brand-mark { width: 36px; height: 36px; font-size: 21px; }
   .grid { grid-template-columns: 1fr 1fr; gap: 12px 10px; }
   .chat-head { gap: 2px; padding: 8px 4px; }

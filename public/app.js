@@ -1,4 +1,4 @@
-// Buddy AI — หน้าเว็บ (เฟส 3: Buddy Lab ปั้นบัดดี้เอง)
+// Buddy Chat AI — หน้าเว็บ (เฟส 3: Buddy Lab ปั้นบัดดี้เอง)
 const LEVELS = {
   1: { ico: 'drop', name: 'หวานละมุน', desc: 'อบอุ่น อ่อนโยน สบายใจ' },
   2: { ico: 'flame', name: 'เผ็ดร้อน', desc: 'หยอก แซว หึง ดราม่า' },
@@ -4670,7 +4670,7 @@ function bindEvents() {
   $('#settings-back').addEventListener('click', () => show('profile'));
   $('#pfp-edit').addEventListener('click', openPfEdit);
   $('#pf-edit-modal').addEventListener('click', (e) => { if (e.target.closest('[data-close-pfedit]')) closePfEdit(); });
-  $('#pfp-share').addEventListener('click', () => me && shareLink(`${location.origin}/?user=${encodeURIComponent(me.username)}`, `@${me.username} บน Buddy AI`));
+  $('#pfp-share').addEventListener('click', () => me && shareLink(`${location.origin}/?user=${encodeURIComponent(me.username)}`, `@${me.username} บน Buddy Chat AI`));
   $('#pfp-lab').addEventListener('click', () => show('lab'));
   $('#pfp-buddies').addEventListener('click', (e) => {
     const b = e.target.closest('[data-buddy]');
@@ -4776,7 +4776,7 @@ function bindEvents() {
       if (!buddies.some((b) => b.id === t.dataset.openBuddy)) return toast('บัดดี้ตัวนี้เปิดดูไม่ได้');
       $('#info-modal').hidden = true;
       openBuddy(t.dataset.openBuddy);
-    } else if (t.dataset.shareProfile) shareLink(`${location.origin}/?user=${encodeURIComponent(t.dataset.shareProfile)}`, `@${t.dataset.shareProfile} บน Buddy AI`);
+    } else if (t.dataset.shareProfile) shareLink(`${location.origin}/?user=${encodeURIComponent(t.dataset.shareProfile)}`, `@${t.dataset.shareProfile} บน Buddy Chat AI`);
     else if (t.dataset.editProfile !== undefined) { $('#info-modal').hidden = true; closeModal(); show('profile'); openPfEdit(); }
     else if (t.dataset.resume) resumeGame(t.dataset.resume);
     else if (t.dataset.gsend) {
@@ -5983,7 +5983,7 @@ async function inviteAction(t) {
   const link = `${location.origin}/?invite=${encodeURIComponent(inviteData.code)}`;
   if (t.dataset.inviteShare !== undefined) {
     try {
-      if (navigator.share) return await navigator.share({ title: 'Buddy AI', text: `มาคุยกับบัดดี้ใน Buddy AI กัน สมัครด้วยรหัส ${inviteData.code} ได้ ${inviteData.reward} เหรียญ`, url: link });
+      if (navigator.share) return await navigator.share({ title: 'Buddy Chat AI', text: `มาคุยกับบัดดี้ใน Buddy Chat AI กัน สมัครด้วยรหัส ${inviteData.code} ได้ ${inviteData.reward} เหรียญ`, url: link });
       await navigator.clipboard.writeText(link);
       toast('คัดลอกลิงก์เชิญแล้ว ส่งให้เพื่อนได้เลย');
     } catch (e) { if (e?.name !== 'AbortError') prompt('คัดลอกลิงก์นี้', link); }
@@ -6592,7 +6592,7 @@ async function shareBuddy(id) {
   const b = buddies.find((x) => x.id === id);
   if (!b) return;
   const link = `${location.origin}/?buddy=${encodeURIComponent(id)}`;
-  const text = `มาคุยกับ ${b.name} บน Buddy AI กัน!`;
+  const text = `มาคุยกับ ${b.name} บน Buddy Chat AI กัน!`;
   try {
     if (navigator.share) return await navigator.share({ title: b.name, text, url: link });
     await navigator.clipboard.writeText(link);

@@ -158,7 +158,7 @@ private fun ProfileCard(me: User, saved: Profile?) = Panel {
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         GhostBtn("แก้ไขโปรไฟล์", icon = "pen", enabled = saved != null) { app.sheet = { ProfileSheet(p) } }
-        GhostBtn("แชร์โปรไฟล์", icon = "link") { app.platform.share("@${me.username} บน Buddy AI\n${app.api.base}/?user=${me.username}") }
+        GhostBtn("แชร์โปรไฟล์", icon = "link") { app.platform.share("@${me.username} บน Buddy Chat AI\n${app.api.base}/?user=${me.username}") }
     }
 }
 
