@@ -200,6 +200,8 @@ class AppState(val platform: Platform, val api: Api, val scope: CoroutineScope) 
     /* ---------- เปลี่ยนหน้า ---------- */
 
     fun go(next: Tab) { leave { stack.clear(); closeRoom(); tab = next } }
+    /** ปัดเปลี่ยนเมนู: หน้าเลื่อนตามนิ้วไปแล้ว แค่จำว่าอยู่เมนูไหน */
+    fun swipeTo(next: Tab) { if (stack.isEmpty()) tab = next }
     fun push(screen: Screen) { sheet = null; if (stack.lastOrNull() != screen) stack.add(screen) }
     private fun leave(then: () -> Unit) {
         if (guardBack?.invoke() == true) confirm = Confirm("ยังไม่ได้บันทึก", "ถ้าออกตอนนี้ สิ่งที่แก้ไว้จะหายไป", "ออกโดยไม่บันทึก", true) { guardBack = null; then() }
