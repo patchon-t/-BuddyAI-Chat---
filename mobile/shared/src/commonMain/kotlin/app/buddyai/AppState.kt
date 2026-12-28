@@ -96,7 +96,7 @@ class AppState(val platform: Platform, val api: Api, val scope: CoroutineScope) 
         loading = true
         scope.launch {
             try {
-                val status = async { runCatching { api.get<ServerStatus>("/api/status") }.getOrNull() }
+                val status = async { runCatching { api.get<ServerStatus>("/api/status?admob=${platform.ads?.appId.orEmpty().encodeURLQueryComponent()}") }.getOrNull() }
                 val ann = async { runCatching { api.get<Announcements>("/api/announcements").announcements }.getOrNull() }
                 loadMe()
                 loadBuddies()
@@ -368,7 +368,7 @@ class AppState(val platform: Platform, val api: Api, val scope: CoroutineScope) 
         adBusy = true
         run {
             try {
-                val started = api.send<AdStatus>("POST", "/api/ads/start", obj("via" to "admob"))
+                val started = api.send<AdStatus>("POST", "/api/ads/start", obj("via" to "admob", "unit" to cfg.unit))
                 val at = now
                 when (ads.show(cfg.unit, user.id, started.token)) {
                     AdResult.NoAd -> say("ตอนนี้ยังไม่มีโฆษณา ลองใหม่ทีหลังนะ")

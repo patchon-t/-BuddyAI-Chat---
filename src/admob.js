@@ -4,6 +4,7 @@
 //   ADMOB_REWARDED_UNIT = "ca-app-pub-xxx/yyy"  หน่วยโฆษณาจริง
 //   ไม่ตั้ง = ใช้โฆษณาทดสอบของ Google (ไม่มีรายได้ และ Google ไม่เรียก SSV จึงให้เหรียญหลังรอครบเวลาเหมือนบนเว็บ)
 //   "off" = ปิดโฆษณาในแอป
+// แอปบอก App ID ที่ฝังมาตอนสร้าง (รุ่นเก่าไม่บอก) ถ้าไม่ใช่บัญชี AdMob เดียวกับหน่วยโฆษณาจริง จะได้โฆษณาทดสอบต่อไป
 import { AD_DAILY_CAP, AD_REWARD, grantVerifiedAd } from './ads.js';
 
 const TEST_UNIT = 'ca-app-pub-3940256099942544/5224354917'; // หน่วยทดสอบสาธารณะของ Google สำหรับ Android
@@ -11,13 +12,28 @@ const KEYS_URL = 'https://www.gstatic.com/admob/reward/verifier-keys.json';
 const KEYS_TTL = 12 * 60 * 60 * 1000; // Google ให้เก็บคีย์ไว้ได้ไม่เกิน 24 ชม.
 const KEYS_RETRY = 60 * 1000;
 
-export function admobConfig(env) {
+const accountOf = (id) => String(id || '').match(/^ca-app-pub-\d{10,20}(?=[~/])/)?.[0] || '';
+
+function unitConfig(env) {
   const unit = String(env.ADMOB_REWARDED_UNIT || '').trim();
   if (unit.toLowerCase() === 'off') return null;
   const real = /^ca-app-pub-\d{10,20}\/\d{6,20}$/.test(unit) && unit !== TEST_UNIT;
   // ใส่ค่ามาแต่ผิดรูปแบบ: ปิดไว้ ดีกว่าเงียบๆ ไปใช้โฆษณาทดสอบ
   if (unit && !real && unit !== TEST_UNIT) return null;
   return { mode: 'admob', unit: real ? unit : TEST_UNIT, test: !real, reward: AD_REWARD, perDay: AD_DAILY_CAP };
+}
+
+// appId = App ID ที่ฝังในแอปที่ถามมา: ต้องเป็นบัญชีเดียวกับหน่วยจริง ไม่งั้นให้หน่วยทดสอบ ผู้เล่นรุ่นเก่าจึงยังดูและได้เหรียญเหมือนเดิม
+export function admobConfig(env, appId) {
+  const cfg = unitConfig(env);
+  if (!cfg || cfg.test || accountOf(appId) === accountOf(cfg.unit)) return cfg;
+  return { ...cfg, unit: TEST_UNIT, test: true };
+}
+
+// โฆษณาที่แอปกำลังจะเปิดเป็นหน่วยจริงไหม (ถ้าใช่ เหรียญต้องรอ Google ยืนยัน)
+export function isRealUnit(env, unit) {
+  const cfg = unitConfig(env);
+  return !!cfg && !cfg.test && unit === cfg.unit;
 }
 
 let keyCache = null; // { at, keys: Map(keyId → CryptoKey) }
@@ -85,7 +101,7 @@ export async function verifySsv(search) {
 export async function handleSsv(db, env, url) {
   const params = await verifySsv(url.search);
   if (!params) return new Response('bad signature', { status: 403 });
-  const cfg = admobConfig(env);
+  const cfg = unitConfig(env);
   // ลายเซ็นถูกแต่ไม่ใช่หน่วยโฆษณาของเรา หรือเป็นการกดทดสอบ URL ในหน้า AdMob: ตอบรับ แต่ไม่ให้เหรียญ
   if (cfg && !cfg.test && params.get('ad_unit') === cfg.unit.split('/')[1]) await grantVerifiedAd(db, params.get('custom_data'));
   return new Response('ok', { headers: { 'Cache-Control': 'no-store' } });

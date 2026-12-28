@@ -18,7 +18,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** โฆษณาแลกเหรียญของ AdMob · Google แจ้งเซิร์ฟเวอร์เองว่าดูจบจริง (SSV) แอปโกงเหรียญเองไม่ได้ */
-class AdMobAds(private val activity: () -> Activity?) : RewardedAds {
+class AdMobAds(override val appId: String, private val activity: () -> Activity?) : RewardedAds {
     private var ready = false
 
     /** ถามความยินยอมในประเทศที่กฎหมายกำหนด ถามไม่ได้ก็ข้ามไปขอโฆษณาตามสิทธิ์ที่มี */

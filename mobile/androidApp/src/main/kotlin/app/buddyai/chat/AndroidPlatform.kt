@@ -49,7 +49,7 @@ class AndroidPlatform(private val context: Context) : Platform {
     fun detach(a: MainActivity) { if (activity === a) { activity = null; openPicker = null } }
 
     override val storage = FileStorage(context)
-    override val ads = AdMobAds { activity }
+    override val ads = AdMobAds(context.getString(R.string.admob_app_id)) { activity }
     override fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
     override fun randomBytes(size: Int) = ByteArray(size).also(SecureRandom()::nextBytes)
 

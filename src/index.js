@@ -30,7 +30,7 @@ import { PERK_DAILY, PERK_THEMES, adminSetPerks, getPerks, hasPremiumModel, setP
 import { SHORTCUT_EXAMPLES, SHORTCUT_MAX, createBug, createShortcut, deleteBug, deleteShortcut, listBugs, listShortcuts, reportMessage, setBugStatus, updateShortcut } from './extras.js';
 import { donateConfig, donateQrSvg } from './donate.js';
 import { adStatus, adsConfig, adsTxt, claimAd, startAd } from './ads.js';
-import { admobConfig, handleSsv } from './admob.js';
+import { admobConfig, handleSsv, isRealUnit } from './admob.js';
 import { canRewind, forgetFacts, loadActiveFacts, loadFacts, loadMemory, memoryReminder, memorySection, rewindMemory, updateMemory } from './memory.js';
 import { ACTIVITIES, GAMES, GAMES_PER_DAY, LETTER_MAX, MYSTERY_QUESTIONS, listSessions, loadSession, playGame, sessionView, startGame } from './arcade.js';
 import { DREAM_FREE_TURNS, DREAM_SCENES, DREAM_TURN_COST } from './dream.js';
@@ -115,7 +115,7 @@ async function handleApi(request, env, url, ctx) {
   // ---------- ไม่ต้องใช้ฐานข้อมูล ----------
   if (path === '/api/status' && method === 'GET') {
     const providers = configuredProviders(env).map((p) => ({ id: p.id, name: p.name, model: activeModel(p) }));
-    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env), ads: adsConfig(env), admob: admobConfig(env), donate: donateConfig(env), topup: topupConfig(env) });
+    return json({ providers, demo: providers.length === 0, database: !!env.DB, googleLogin: googleEnabled(env), googleMissing: googleMissing(env), ads: adsConfig(env), admob: admobConfig(env, url.searchParams.get('admob')), donate: donateConfig(env), topup: topupConfig(env) });
   }
 
   // เซิร์ฟเวอร์และฐานข้อมูลพร้อมใช้ไหม: หน้าแจ้งเตือนถามซ้ำที่นี่จนกว่าจะพร้อม แล้วค่อยพาผู้เล่นกลับเข้าแอป
@@ -404,12 +404,11 @@ async function handleApi(request, env, url, ctx) {
   }
   // ดูโฆษณาแลกเหรียญ (แสดงเฉพาะเมื่อแอดมินตั้งค่า ADS_PUBLISHER_ID และ ADS_REWARDED_UNIT แล้ว)
   if (path.startsWith('/api/ads/')) {
-    const admob = admobConfig(env);
-    if (!adsConfig(env) && !admob) throw httpError(404, 'ยังไม่เปิดระบบโฆษณา');
+    if (!adsConfig(env) && !admobConfig(env)) throw httpError(404, 'ยังไม่เปิดระบบโฆษณา');
     if (path === '/api/ads/status' && method === 'GET') return json(await adStatus(db, user.id));
     if (path === '/api/ads/start' && method === 'POST') {
       const body = await readJson(request).catch(() => ({}));
-      const via = body?.via === 'admob' && admob && !admob.test ? 'admob' : ''; // โฆษณาทดสอบไม่มีการยืนยันจาก Google
+      const via = body?.via === 'admob' && isRealUnit(env, body.unit) ? 'admob' : ''; // โฆษณาทดสอบไม่มีการยืนยันจาก Google
       return json({ ...(await startAd(db, user.id, via)), ...(await adStatus(db, user.id)) });
     }
     if (path === '/api/ads/claim' && method === 'POST') {

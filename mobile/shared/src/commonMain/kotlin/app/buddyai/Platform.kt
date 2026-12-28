@@ -14,6 +14,8 @@ enum class AdResult { Earned, Closed, NoAd }
 
 /** โฆษณาแลกเหรียญ: แต่ละระบบใช้ SDK ของตัวเอง */
 interface RewardedAds {
+    /** App ID ที่ฝังมากับแอป บอกเซิร์ฟเวอร์เพื่อให้ได้หน่วยโฆษณาของบัญชีเดียวกัน (ไม่ตรง = ได้โฆษณาทดสอบ) */
+    val appId: String get() = ""
     suspend fun show(unit: String, userId: String, token: String): AdResult
 }
 
