@@ -44,6 +44,7 @@ const $ = (id) => document.getElementById(id);
 const button = $('watch');
 const ad = { pending: false, ready: false, show: null, run: null, timer: 0 };
 let setUp = false;
+let googleReady = false; // ขอโฆษณาก่อน onReady จะได้ notReady ทันที
 
 function push(o) { (window.adsbygoogle = window.adsbygoogle || []).push(o); }
 
@@ -78,11 +79,29 @@ const RESULT = {
   other: 'ไม่ได้แสดงโฆษณา',
 };
 
+function blocked() {
+  const text = navigator.brave
+    ? 'Brave บล็อกโฆษณาไว้ กดรูปสิงโตข้างช่องที่อยู่เว็บ ปิด Shields สำหรับหน้านี้ แล้วลองใหม่'
+    : 'โหลดระบบโฆษณาไม่ได้ ถ้าเปิดตัวบล็อกโฆษณาไว้ ให้ปิดสำหรับหน้านี้แล้วลองใหม่';
+  show(text, 'ลองใหม่', true, 'bad');
+  button.onclick = () => location.reload();
+}
+
 function prepare() {
   if (ad.pending || ad.ready) return;
   if (!setUp) {
     setUp = true;
-    push({ preloadAdBreaks: 'on', sound: 'on', onReady: () => log('ระบบโฆษณาของ Google พร้อมแล้ว', 'onReady') });
+    push({ preloadAdBreaks: 'on', sound: 'on', onReady: () => { googleReady = true; log('ระบบโฆษณาของ Google พร้อมแล้ว', 'onReady'); prepare(); } });
+  }
+  if (!googleReady) {
+    show('กำลังโหลดระบบโฆษณา…', 'กำลังหาโฆษณา…', false);
+    clearTimeout(ad.timer);
+    ad.timer = setTimeout(() => {
+      if (googleReady) return;
+      log('ครบ 12 วินาทีแล้ว ระบบโฆษณาของ Google ยังไม่ทำงาน');
+      blocked();
+    }, 12000);
+    return;
   }
   const run = { shown: false, viewed: false };
   Object.assign(ad, { pending: true, ready: false, show: null, run });
@@ -92,7 +111,7 @@ function prepare() {
     if (ad.run !== run || ad.ready) return;
     Object.assign(ad, { pending: false, run: null });
     log('ครบ 12 วินาทีแล้ว Google ยังไม่ตอบ');
-    show('ไม่ได้คำตอบจาก Google ถ้าเปิดตัวบล็อกโฆษณาไว้ ให้ปิดก่อนแล้วลองใหม่', 'หาโฆษณาใหม่', true, 'bad');
+    show('Google ยังไม่ตอบ ลองใหม่อีกครั้ง', 'หาโฆษณาใหม่', true, 'bad');
   }, 12000);
   push({
     type: 'reward',
@@ -123,6 +142,7 @@ function prepare() {
 }
 
 button.addEventListener('click', () => {
+  if (button.onclick) return; // รอโหลดหน้าใหม่
   if (!ad.ready || !ad.show) return prepare();
   ad.run.shown = true;
   button.disabled = true;
@@ -130,7 +150,7 @@ button.addEventListener('click', () => {
   ad.show(); // ต้องเรียกทันทีในจังหวะที่กด
 });
 
-$('ads-js').addEventListener('error', () => log('โหลดสคริปต์โฆษณาไม่ได้ อาจถูกตัวบล็อกโฆษณากันไว้'));
+$('ads-js').addEventListener('error', () => { clearTimeout(ad.timer); log('โหลดสคริปต์โฆษณาไม่ได้'); blocked(); });
 prepare();
   </script>
 </body>
