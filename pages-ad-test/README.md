@@ -8,4 +8,6 @@
 - Worker ของแอปเสิร์ฟเฉพาะโฟลเดอร์ `public` โฟลเดอร์นี้จึงไม่ขึ้นบนเว็บจริง
 - `ads.txt` ต้องตรงกับบรรทัดที่ Worker สร้างจาก `ADS_PUBLISHER_ID`
 
-วิธีขึ้นเว็บ: Cloudflare > Workers & Pages > สร้างโปรเจกต์ Pages แบบอัปโหลดไฟล์ แล้วอัปโหลด `index.html` `ad-test.js` และ `ads.txt`
+วิธีขึ้นเว็บ: Cloudflare > Workers & Pages > สร้างโปรเจกต์ Pages แบบอัปโหลดไฟล์ แล้วอัปโหลด `index.html` `ads.txt` และ `_headers`
+
+โค้ดอยู่ในหน้า `index.html` เลย เพราะเคยอัปโหลดไฟล์ `.js` แยกแล้ว Cloudflare ส่งชนิดไฟล์ผิด Chrome จึงไม่ยอมรันโค้ด
