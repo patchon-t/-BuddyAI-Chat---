@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -29,7 +30,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -314,6 +317,79 @@ class FlowTest {
         see("เลือกคนที่อยากคุยด้วยวันนี้"); waitForIdle()
         onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("อันดับประจำสัปดาห์"))
         tap("อันดับประจำสัปดาห์"); see("บัดดี้มาแรง"); shot("board"); runOnIdle { state.back() }
+    }
+
+    /** ปัดด้วยนิ้ว ตำแหน่งเป็นสัดส่วนของหน้าต่าง */
+    private fun ComposeUiTest.drag(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long = 250) {
+        onNodeWithTag("window").performTouchInput { swipe(Offset(width * x1, height * y1), Offset(width * x2, height * y2), ms) }
+        waitForIdle()
+    }
+    /** ลากค้างไว้แล้วถ่ายภาพ ก่อนปล่อยนิ้ว */
+    private fun ComposeUiTest.dragShot(name: String, x1: Float, y1: Float, x2: Float, y2: Float) {
+        onNodeWithTag("window").performTouchInput { down(Offset(width * x1, height * y1)); for (i in 1..12) moveTo(Offset(width * (x1 + (x2 - x1) * i / 12), height * (y1 + (y2 - y1) * i / 12)), 16) }
+        shot(name)
+        onNodeWithTag("window").performTouchInput { up() }
+        waitForIdle()
+    }
+
+    @Test fun swipes() = runDesktopComposeUiTest(800, 1290) {
+        val platform = TestPlatform()
+        val state = AppState(platform, Api(platform.storage, base = base), scope)
+        window = SIZES[1].second
+        open(state)
+        runOnIdle { state.acceptGate(); state.run { state.signIn(true, "swiper", "longpassword", "ฟ้า") } }
+        waitUntil("พร้อม", 15_000) { state.me != null && state.buddies.size == PEOPLE.size && !state.loading }
+        see(state.buddies.first().name)
+
+        // เมนูหลัก: หน้าเลื่อนตามนิ้ว สุดท้ายแล้วไม่ไปต่อ ลากสั้นๆ แล้วเด้งกลับ
+        dragShot("swipe-tabs", .85f, .6f, .3f, .6f); assertEquals(Tab.Chats, state.tab)
+        drag(.6f, .6f, .45f, .6f, 900); assertEquals(Tab.Chats, state.tab)
+        drag(.85f, .6f, .2f, .6f); assertEquals(Tab.Lab, state.tab)
+        drag(.85f, .6f, .2f, .6f); assertEquals(Tab.Profile, state.tab); see("บัดดี้ที่ฉันปั้น")
+        drag(.85f, .6f, .2f, .6f); assertEquals(Tab.Profile, state.tab)
+        drag(.2f, .6f, .85f, .6f); assertEquals(Tab.Lab, state.tab)
+        // แตะเมนูทีละปุ่มแล้วหน้าตามไปด้วย และแตะรัวๆ ไปจบที่ปุ่มสุดท้าย
+        for ((tab, text) in listOf(Tab.Chats to "ยังไม่มีแชท", Tab.Home to "เลือกคนที่อยากคุยด้วยวันนี้", Tab.Profile to "บัดดี้ที่ฉันปั้น", Tab.Lab to "บัดดี้ของฉัน", Tab.Home to "เลือกคนที่อยากคุยด้วยวันนี้")) { runOnIdle { state.go(tab) }; see(text) }
+        runOnIdle { state.go(Tab.Lab) }; waitForIdle()
+        runOnUiThread { state.go(Tab.Profile) }; mainClock.advanceTimeBy(80); runOnUiThread { state.go(Tab.Home) }; waitForIdle()
+        assertEquals(Tab.Home, state.tab); see("เลือกคนที่อยากคุยด้วยวันนี้")
+        // เลื่อนขึ้นลง และแถบที่เลื่อนข้างได้ ไม่เปลี่ยนเมนู
+        drag(.5f, .8f, .52f, .4f); assertEquals(Tab.Home, state.tab)
+        drag(.5f, .3f, .52f, .8f); assertEquals(Tab.Home, state.tab)
+        onNodeWithText("ยอดนิยม").performTouchInput { swipe(center, center - Offset(220f, 0f), 250) }; waitForIdle(); assertEquals(Tab.Home, state.tab)
+
+        // หน้าบัดดี้: ลากสั้นๆ อยู่ที่เดิม ลากไกลกลับหน้าเดิม
+        val b = state.buddies.first()
+        runOnIdle { state.push(Screen.Buddy(b.id)) }; see("รีวิวจากผู้เล่น")
+        drag(.3f, .6f, .45f, .6f, 900); assertEquals(1, state.stack.size); see("รีวิวจากผู้เล่น")
+        dragShot("swipe-buddy", .2f, .6f, .75f, .6f)
+        assertTrue(state.stack.isEmpty()); assertEquals(Tab.Home, state.tab); see("เลือกคนที่อยากคุยด้วยวันนี้")
+        assertEquals(0, onAllNodesWithText("รีวิวจากผู้เล่น").fetchSemanticsNodes().size)
+        // ปัดกลับแล้วเปิดใหม่ได้ตามปกติ และปุ่มกลับยังใช้ได้
+        runOnIdle { state.push(Screen.Buddy(b.id)) }; see("รีวิวจากผู้เล่น"); icon("ย้อนกลับ"); waitForIdle(); assertTrue(state.stack.isEmpty())
+
+        // แผ่นเมนู: ดึงลงจากตรงไหนของแผ่นก็ปิด ดึงนิดเดียวเด้งกลับ
+        runOnIdle { state.startChat(b.id) }
+        waitUntil("เข้าห้องและถามระดับ", 15_000) { state.room?.chat != null && state.sheet != null }; see("ใช้ค่าเริ่มต้นของบัญชี")
+        drag(.5f, .8f, .5f, .85f, 600); assertNotNull(state.sheet)
+        dragShot("swipe-sheet", .5f, .7f, .5f, .92f); assertEquals(null, state.sheet)
+
+        // ห้องแชท: กำลังเลือกข้อความอยู่ปัดไม่ออก ปกติปัดแล้วกลับไปรายการ
+        val room = state.room!!
+        runOnIdle { room.selected = setOf(room.chat!!.messages.first().id) }; drag(.2f, .4f, .85f, .4f); assertEquals(1, state.stack.size)
+        runOnIdle { room.selected = emptySet() }; waitForIdle()
+        dragShot("swipe-room", .2f, .4f, .75f, .4f); assertTrue(state.stack.isEmpty()); assertEquals(null, state.room)
+
+        // ห้องแชทที่เปิดจากหน้าบัดดี้: กลับทีละชั้น
+        runOnIdle { state.push(Screen.Buddy(b.id)); state.openRoom(state.chats.first().id) }; waitUntil("เปิดห้อง", 10_000) { state.room?.chat != null }; waitForIdle()
+        drag(.2f, .4f, .85f, .4f); assertEquals(listOf<Screen>(Screen.Buddy(b.id)), state.stack.toList()); see("รีวิวจากผู้เล่น")
+        drag(.2f, .6f, .85f, .6f); assertTrue(state.stack.isEmpty())
+
+        runOnIdle { state.go(Tab.Profile); state.push(Screen.Settings) }; see("บัญชีในเครื่องนี้")
+        drag(.2f, .6f, .85f, .6f); assertTrue(state.stack.isEmpty()); assertEquals(Tab.Profile, state.tab); see("บัดดี้ที่ฉันปั้น")
+        // ฟอร์มปั้นบัดดี้ปัดกลับไม่ได้ กันของที่กรอกค้างหาย
+        runOnIdle { state.go(Tab.Lab); state.push(Screen.Editor(null)) }; see("ชื่อบัดดี้ *")
+        drag(.2f, .6f, .85f, .6f); assertEquals(1, state.stack.size)
     }
 
     @Test fun deleteAccount() = runDesktopComposeUiTest(800, 1290) {

@@ -61,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,9 +75,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import app.buddyai.res.Res
 import app.buddyai.res.logo
@@ -99,14 +104,14 @@ val LocalDock = compositionLocalOf { 0.dp }
 
 /** รูปบัดดี้ลอยจากการ์ดไปหน้าบัดดี้ */
 @OptIn(ExperimentalSharedTransitionApi::class)
-class Flight(val shared: SharedTransitionScope, val page: AnimatedVisibilityScope, /** แท็บที่กดมา: กันรูปลอยข้ามแท็บ */ val from: String)
+class Flight(val shared: SharedTransitionScope, val page: AnimatedVisibilityScope, /** แท็บที่กดมา: กันรูปลอยข้ามแท็บ */ val from: String, /** กำลังปัดกลับ: ทั้งหน้าเลื่อนตามนิ้ว รูปจึงไม่ลอยแยก */ val still: Boolean = false)
 val LocalFlight = compositionLocalOf<Flight?> { null }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.fly(id: String): Modifier {
     val f = LocalFlight.current ?: return this
-    return with(f.shared) { this@fly.sharedElement(rememberSharedContentState("${f.from}-$id"), f.page, boundsTransform = { _, _ -> spring(.86f, 380f) }) }
+    return with(f.shared) { this@fly.sharedElement(rememberSharedContentState(if (f.still) "still-${f.page.hashCode()}-$id" else "${f.from}-$id"), f.page, boundsTransform = { _, _ -> spring(.86f, 380f) }) }
 }
 
 /** ของที่ต้องอยู่เหนือรูปที่กำลังลอย (เงาไล่สี ปุ่ม) จางเข้าออกพร้อมหน้า */
@@ -114,6 +119,7 @@ fun Modifier.fly(id: String): Modifier {
 @Composable
 fun Modifier.overFlight(): Modifier {
     val f = LocalFlight.current ?: return this
+    if (f.still) return this
     return with(f.shared) { with(f.page) { this@overFlight.renderInSharedTransitionScopeOverlay(zIndexInOverlay = 1f).animateEnterExit(fadeIn(tween(300)), fadeOut(tween(120))) } }
 }
 
@@ -233,6 +239,30 @@ fun <T : Any> SheetHost(value: T?, onClose: () -> Unit, content: @Composable (T)
         var held by remember { mutableStateOf(false) }
         // ปัดปิดแล้วเปิดใหม่ก่อนเลื่อนลงจบ: กลับมาที่ตำแหน่งปกติ
         LaunchedEffect(open) { if (open) drag = 0f }
+        val close by rememberUpdatedState(onClose)
+        fun release(speed: Float) { held = false; if (drag > 240f || speed > 1600f) close() else drag = 0f }
+        // เนื้อหาอยู่บนสุดแล้วยังลากลงต่อ = ดึงทั้งแผ่นลง ไม่ต้องจับที่ขีดด้านบน
+        val pull = remember {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (drag <= 0f || available.y >= 0f) return Offset.Zero
+                    val used = maxOf(available.y, -drag)
+                    drag += used
+                    return Offset(0f, used)
+                }
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                    held = true; drag += available.y
+                    return Offset(0f, available.y)
+                }
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (!held) return Velocity.Zero
+                    val pulling = drag > 0f
+                    release(available.y)
+                    return if (pulling) available else Velocity.Zero
+                }
+            }
+        }
         val y by animateFloatAsState(drag, if (held) spring(stiffness = Spring.StiffnessHigh) else bouncy())
         Box(
             // เงาคลุมถึงใต้แถบระบบด้วย
@@ -248,11 +278,11 @@ fun <T : Any> SheetHost(value: T?, onClose: () -> Unit, content: @Composable (T)
                 Modifier.padding(top = 20.dp, bottom = if (compact) 0.dp else 20.dp).then(move).offset { IntOffset(0, y.roundToInt()) }.widthIn(max = 520.dp).fillMaxWidth().clip(shape).background(palette.card)
                     .border(1.dp, palette.line, shape).clickable(MutableInteractionSource(), null) {},
             ) {
-                Column {
+                Column(if (compact) Modifier.nestedScroll(pull) else Modifier) {
                     if (compact) Box(
                         Modifier.fillMaxWidth().draggable(
                             rememberDraggableState { drag = (drag + it).coerceAtLeast(0f) }, Orientation.Vertical,
-                            onDragStarted = { held = true }, onDragStopped = { v -> held = false; if (drag > 240f || v > 1600f) onClose() else drag = 0f },
+                            onDragStarted = { held = true }, onDragStopped = { v -> release(v) },
                         ).padding(top = 10.dp, bottom = 6.dp), Alignment.Center,
                     ) { Box(Modifier.size(40.dp, 4.dp).background(palette.line2, CircleShape)) }
                     // เปลี่ยนจากเมนูหนึ่งไปอีกเมนู: แผ่นเดิมปรับความสูงเอง ไม่เด้งขึ้นใหม่

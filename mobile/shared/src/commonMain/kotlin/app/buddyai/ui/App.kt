@@ -6,7 +6,11 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,7 +25,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,6 +49,8 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -54,19 +64,24 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -83,6 +98,11 @@ import app.buddyai.SystemBack
 import app.buddyai.Tab
 import app.buddyai.res.Res
 import app.buddyai.res.logo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 
 @Composable
@@ -118,7 +138,58 @@ fun BuddyApp(state: AppState) {
 
 /** หน้าที่กำลังแสดง เก็บของที่หน้านั้นใช้ไว้ด้วย หน้าเดิมจึงยังวาดได้ครบระหว่างเลื่อนออก */
 private class Place(val screen: Screen?, val tab: Tab, val room: RoomState?, val split: Boolean, val depth: Int) {
-    val key = when { split -> "split"; screen == null -> "tab-$tab"; screen is Screen.Room -> "room-${room?.id}"; else -> screen.toString() }
+    val key = when { split -> "split"; screen == null -> "tabs"; screen is Screen.Room -> "room-${room?.id}"; else -> screen.toString() }
+}
+
+/** ใช้เทียบว่าต้องเล่นภาพเคลื่อนไหวไหม: หน้าเดียวกัน = ไม่ต้อง แม้ของข้างในเปลี่ยน (เช่น สลับเมนู) */
+private class Stop(val at: Place) {
+    override fun equals(other: Any?) = other is Stop && other.at.key == at.key
+    override fun hashCode() = at.key.hashCode()
+}
+
+/** หน้าที่จะเจอเมื่อปัดกลับ · null = ปัดกลับไม่ได้ (ฟอร์มที่อาจกรอกค้าง) */
+private fun behind(app: AppState, now: Place): Place? {
+    if (now.split || now.screen == null || now.screen is Screen.Editor) return null
+    val screen = app.stack.getOrNull(app.stack.size - 2)
+    return Place(screen, now.tab, app.room.takeIf { screen is Screen.Room }, false, now.depth - 1)
+}
+
+/** ปัดขวาเพื่อกลับ: นิ้วเป็นคนกรอภาพเคลื่อนไหวระหว่างสองหน้า ปล่อยแล้วเล่นต่อจนจบ หรือกรอกลับถ้ายังไปไม่ไกล */
+private class PullBack(private val turn: SeekableTransitionState<Stop>, private val scope: CoroutineScope) {
+    /** หน้าที่กำลังปัดไปหา · null = ไม่ได้ปัด */
+    var aim by mutableStateOf<Stop?>(null); private set
+    var width = 1
+    private var x by mutableFloatStateOf(0f)
+    private var held = false
+    private var leaving = false
+    private var follow: Job? = null
+    private var settling: Job? = null
+
+    fun start(to: Stop?) {
+        // หน้าก่อนยังเลื่อนไม่จบ: ปล่อยให้จบก่อน ปัดครั้งนี้ไม่นับ
+        if (leaving || aim == null && (to == null || turn.currentState != turn.targetState)) return
+        settling?.cancel(); follow?.cancel()
+        if (aim == null) { x = 0f; aim = to }
+        val page = aim ?: return
+        held = true
+        follow = scope.launch { snapshotFlow { x }.collectLatest { turn.seekTo((it / width).coerceIn(0f, 1f), page) } }
+    }
+
+    fun move(by: Float) { if (held) x = (x + by).coerceIn(0f, width.toFloat()) }
+
+    /** speed 1 = เร็วพอจะนับว่าสะบัด */
+    fun stop(speed: Float, under: Stop?, back: () -> Unit) {
+        if (!held) return
+        held = false
+        val page = aim ?: return
+        leaving = under == page && (speed > 1f || x > width * .35f && speed > -1f)
+        settling = scope.launch {
+            // หยุดตามนิ้วให้เรียบร้อยก่อน ไม่อย่างนั้นสองงานแย่งกันกรอ
+            if (leaving) { follow?.cancelAndJoin(); back(); turn.animateTo(page, tween(220, easing = EaseUp)) }
+            else { animate(x, 0f, animationSpec = tween(200, easing = EaseUp)) { v, _ -> x = v }; follow?.cancelAndJoin(); turn.snapTo(turn.currentState) }
+            leaving = false; aim = null
+        }
+    }
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -129,27 +200,87 @@ private fun Pages(top: Screen?) {
     // จอกว้าง: รายการแชทอยู่ซ้าย ห้องแชทอยู่ขวา เห็นพร้อมกัน
     val split = size.expanded && (top is Screen.Room || (top == null && app.tab == Tab.Chats && app.chats.isNotEmpty()))
     val saved = rememberSaveableStateHolder()
-    SharedTransitionLayout(Modifier.fillMaxSize()) {
-        AnimatedContent(
-            Place(top, app.tab, app.room, split, app.stack.size), Modifier.fillMaxSize(), contentKey = { it.key },
+    val now = remember(top, app.tab, app.room, split, app.stack.size) { Place(top, app.tab, app.room, split, app.stack.size) }
+    val latest by rememberUpdatedState(now)
+    val choosing = app.room?.selected?.isNotEmpty() == true
+    val behind = remember(top, app.tab, app.room, split, app.stack.size, size.compact, choosing) { if (size.compact && !choosing) behind(app, now) else null }
+    val under by rememberUpdatedState(behind)
+
+    val turn = remember { SeekableTransitionState(Stop(now)) }
+    val stop = Stop(now)
+    val scope = rememberCoroutineScope()
+    val pull = remember { PullBack(turn, scope) }
+    val pulled = pull.aim != null
+    val fling = with(LocalDensity.current) { 500.dp.toPx() }
+    LaunchedEffect(now.key, pulled) { if (!pulled && (turn.currentState != stop || turn.targetState != stop)) turn.animateTo(stop) }
+    val swipe = Modifier.onSizeChanged { pull.width = it.width.coerceAtLeast(1) }.draggable(
+        rememberDraggableState(pull::move), Orientation.Horizontal, enabled = pulled || behind != null,
+        onDragStarted = { pull.start(under?.let(::Stop)) }, onDragStopped = { speed -> pull.stop(speed / fling, under?.let(::Stop), app::back) },
+    )
+    SharedTransitionLayout(Modifier.fillMaxSize().then(swipe)) {
+        rememberTransition(turn).AnimatedContent(
+            Modifier.fillMaxSize(), contentKey = { it.at.key },
             transitionSpec = {
-                val a = initialState; val b = targetState
+                val a = initialState.at; val b = targetState.at
                 val move = when {
+                    // ปัดกลับ: เลื่อนเท่าระยะนิ้วพอดี จึงใช้ความเร็วคงที่และเวลาเท่ากันทุกส่วน
+                    pulled -> slideInHorizontally(tween(300, easing = LinearEasing)) { -it / 4 } + fadeIn(tween(300, easing = LinearEasing), .45f) togetherWith slideOutHorizontally(tween(300, easing = LinearEasing)) { it }
                     // รูปบัดดี้ลอยไปเอง หน้าที่เหลือแค่จางสลับ
                     a.screen is Screen.Buddy && b.screen == null || a.screen == null && b.screen is Screen.Buddy -> fadeIn(tween(260)) togetherWith fadeOut(tween(200))
                     b.depth > a.depth -> slideInHorizontally(tween(300, easing = EaseUp)) { it / 5 } + fadeIn(tween(220)) togetherWith slideOutHorizontally(tween(300, easing = EaseUp)) { -it / 12 } + fadeOut(tween(160))
                     b.depth < a.depth -> slideInHorizontally(tween(300, easing = EaseUp)) { -it / 12 } + fadeIn(tween(220)) togetherWith slideOutHorizontally(tween(260, easing = EaseUp)) { it / 5 } + fadeOut(tween(160))
                     else -> slideInVertically(tween(260, easing = EaseUp)) { it / 28 } + fadeIn(tween(220)) togetherWith fadeOut(tween(110))
                 }
-                move using null
+                // หน้าที่กำลังถูกปัดออกอยู่บนหน้าก่อนหน้า
+                move.apply { targetContentZIndex = b.depth.toFloat() } using null
             },
-        ) { at ->
+        ) { seen ->
+            val at = if (seen.at.key == latest.key) latest else seen.at
             CompositionLocalProvider(
-                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, at.tab.name),
+                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, at.tab.name, still = pulled),
                 LocalDock provides if (size.compact && at.screen == null) 88.dp else 0.dp,
             ) {
                 // กลับมาหน้าเดิมแล้วยังอยู่ตำแหน่งที่เลื่อนค้างไว้
-                if (at.screen == null && !at.split) saved.SaveableStateProvider(at.key) { Page(at) } else Page(at)
+                if (at.screen == null && !at.split) saved.SaveableStateProvider(at.key) { Tabs(at) }
+                else Box(Modifier.fillMaxSize().background(palette.paper)) { Page(at) }
+            }
+        }
+    }
+}
+
+/** เมนูหลักเรียงข้างกัน ปัดซ้ายขวาเพื่อสลับ */
+@Composable
+private fun Tabs(at: Place) {
+    val app = app
+    val flight = LocalFlight.current
+    val pager = rememberPagerState(at.tab.ordinal) { Tab.entries.size }
+    val held by pager.interactionSource.collectIsDraggedAsState()
+    val arriving = remember { booleanArrayOf(true) }
+    LaunchedEffect(at.tab) {
+        val to = at.tab.ordinal
+        if (arriving[0]) { arriving[0] = false; if (pager.currentPage != to) pager.scrollToPage(to) }
+        else if (pager.targetPage != to) pager.animateScrollToPage(to, animationSpec = tween(300, easing = EaseUp))
+    }
+    // แถบเมนูเปลี่ยนตามหน้าที่นิ้วพาไป เฉพาะที่เลื่อนด้วยนิ้ว ถ้าแตะปุ่มเมนูแทรกเข้ามาให้ไปตามปุ่ม
+    LaunchedEffect(pager) {
+        var led: Tab? = null
+        snapshotFlow { Triple(held, pager.isScrollInProgress, pager.targetPage) }.collect { (finger, moving, page) ->
+            if (finger && led == null) led = app.tab
+            if (led == null) return@collect
+            if (app.tab != led) { led = null; return@collect }
+            val tab = Tab.entries[if (moving) page else pager.currentPage]
+            app.swipeTo(tab)
+            led = tab.takeIf { finger || moving }
+        }
+    }
+    HorizontalPager(pager, Modifier.fillMaxSize(), key = { Tab.entries[it].name }, userScrollEnabled = !size.expanded && size.visible > size.height - 100.dp) { i ->
+        val tab = Tab.entries[i]
+        CompositionLocalProvider(LocalFlight provides flight?.let { Flight(it.shared, it.page, tab.name, it.still) }) {
+            when (tab) {
+                Tab.Home -> HomeScreen()
+                Tab.Chats -> ChatsScreen()
+                Tab.Lab -> LabScreen()
+                Tab.Profile -> ProfileScreen()
             }
         }
     }
@@ -166,12 +297,6 @@ private fun Page(at: Place) {
                 if (room != null) RoomScreen(room, showBack = false)
                 else Box(Modifier.fillMaxSize(), Alignment.Center) { Empty("chat", "เลือกแชทที่อยากคุยต่อ", "แตะแชทจากรายการด้านซ้าย หรือไปหาบัดดี้ใหม่ที่ลานบัดดี้") }
             }
-        }
-        top == null -> when (at.tab) {
-            Tab.Home -> HomeScreen()
-            Tab.Chats -> ChatsScreen()
-            Tab.Lab -> LabScreen()
-            Tab.Profile -> ProfileScreen()
         }
         top is Screen.Buddy -> BuddyScreen(top.id)
         top is Screen.Room -> at.room?.let { RoomScreen(it, showBack = true) }
